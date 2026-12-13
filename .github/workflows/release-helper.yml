@@ -17,15 +17,20 @@ jobs:
       - name: Show the end of the failed step
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151012567213/logs" > job.log
-          # Keep only the Gradle step, without timestamps, and show it as readable notes.
-          sed -E 's/^[0-9TZ:.-]+ //; s/\x1b\[[0-9;]*m//g' job.log \
-            | awk '/gradlew :core:test/ {on=1} /^Post job cleanup/ {on=0} on' > step.log
-          wc -l step.log
-          tail -n 120 step.log > tail.log
+          note() { echo "::notice title=$1::$(sed 's/%/%25/g' "$2" | awk '{printf "%s%%0A", $0}')"; }
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151012567213/logs" > job.log 2> err.log; then
+            # gh may print the reply body on stdout; show both.
+            head -c 1500 job.log >> err.log; note api-error err.log
+            if ! curl -sSL --fail-with-body -H "Authorization: Bearer $GH_TOKEN" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/151012567213/logs" -o job.log 2> err.log; then
+              head -c 1500 job.log >> err.log; note curl-error err.log; exit 1
+            fi
+          fi
+          sed -E 's/^[^ ]+Z //; s/\x1b\[[0-9;]*m//g' job.log > clean.log
+          grep -n 'exit code 1' clean.log | head -n 1 | cut -d: -f1 > end || true
+          end=$(cat end); [ -n "$end" ] || end=$(wc -l < clean.log)
+          head -n "$end" clean.log | tail -n 120 > tail.log
           split -l 30 tail.log part.
-          for f in part.*; do
-            text=$(sed 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}')
-            echo "::notice title=$f::$text"
-          done
+          for f in part.*; do note "$f" "$f"; done
