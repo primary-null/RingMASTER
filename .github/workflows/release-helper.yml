@@ -33,7 +33,7 @@ jobs:
           gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name ${{ matrix.artifact }} --dir dist
           code=0
           docker run --rm -v "$PWD/dist:/dist" -v "$PWD/.helper:/helper:ro" ${{ matrix.image }} \
-            bash /helper/deb.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
+            bash /helper/linux.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
           tr '\r' '\n' < out.log | grep -vE 'Pull|Download|^$' | tail -n 60 > t.log
           echo "::notice title=${{ matrix.os }}::exit $code%0A$(sed 's/%/%25/g' t.log | awk '{printf "%s%%0A",$0}')"
           exit $code

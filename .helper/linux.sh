@@ -6,7 +6,7 @@ case "$1" in
   debian|ubuntu)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends xvfb x11-utils xauth procps fonts-dejavu-core >/dev/null
+    apt-get install -y -qq --no-install-recommends xvfb x11-utils xauth procps fonts-dejavu-core gnome-menus >/dev/null
     if [ "$1" = debian ]; then f=$(ls ./*debian-13-amd64.deb); else f=$(ls ./*ubuntu-26.04-amd64.deb); fi
     apt-get install -y -qq --no-install-recommends "$f" 2>&1 | tail -n 12
     ver=$(dpkg-query -W -f='${Version}' ringmaster); remove="apt-get purge -y -qq ringmaster" ;;
