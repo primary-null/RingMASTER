@@ -1,36 +1,27 @@
 name: Release helper
 
-# Temporary. Runs only from the release-helper branch: shows why a release build job failed.
+# Temporary. Runs only from the release-helper branch: retries the failed job of one release build, once.
 on:
   push:
     branches: [release-helper]
 
 permissions:
-  actions: read
+  actions: write
 
 jobs:
-  diagnose:
-    name: Read the failed job
+  retry:
+    name: Retry the failed job
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Show the end of the failed step
+      - name: Retry
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: '49092483018'
         shell: bash
         run: |
-          note() { echo "::notice title=$1::$(sed 's/%/%25/g' "$2" | awk '{printf "%s%%0A", $0}')"; }
-          if ! gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151012567213/logs" > job.log 2> err.log; then
-            # gh may print the reply body on stdout; show both.
-            head -c 1500 job.log >> err.log; note api-error err.log
-            if ! curl -sSL --fail-with-body -H "Authorization: Bearer $GH_TOKEN" \
-                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/151012567213/logs" -o job.log 2> err.log; then
-              head -c 1500 job.log >> err.log; note curl-error err.log; exit 1
-            fi
-          fi
-          sed -E 's/^[^ ]+Z //; s/\x1b\[[0-9;]*m//g' job.log > clean.log
-          grep -n 'exit code 1' clean.log | head -n 1 | cut -d: -f1 > end || true
-          end=$(cat end); [ -n "$end" ] || end=$(wc -l < clean.log)
-          head -n "$end" clean.log | tail -n 120 > tail.log
-          split -l 30 tail.log part.
-          for f in part.*; do note "$f" "$f"; done
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion) \(.run_attempt) \(.head_sha)"')
+          echo "::notice title=before::$state"
+          [ "$state" = "completed failure 1 272d5d968a113b9d9754f8ba0551675f8c92234d" ] || { echo "::error::Unexpected state, not retrying"; exit 1; }
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" 2> err.log \
+            || { echo "::error title=retry::$(tr '\n' ' ' < err.log)"; exit 1; }
