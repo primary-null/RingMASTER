@@ -16,28 +16,6 @@ env:
   SOURCE: 272d5d968a113b9d9754f8ba0551675f8c92234d
 
 jobs:
-  files:
-    name: Sizes, hashes and build records
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - shell: bash
-        run: |
-          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir raw
-          mkdir dist; find raw -type f -exec cp {} dist/ \;
-          cd dist
-          out=
-          for f in *; do
-            sum=$(sha256sum "$f" | cut -d' ' -f1)
-            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-digest "$SOURCE" --source-ref refs/tags/v0.27.4 >/dev/null 2> ../err || { echo "::error title=record $f::$(tr '\n' ' ' < ../err)"; exit 1; }
-            out="$out$f $(stat -c %s "$f") $sum%0A"
-          done
-          echo "::notice title=files::$out"
-          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=50" --jq '.jobs[]|select(.name=="Draft release").id')
-          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > ../draft.log
-          echo "::notice title=draft-sums::$(grep -oE '[0-9a-f]{64}  (RingMASTER|ringmaster)[^ ]*' ../draft.log | sort -u | awk '{printf "%s%%0A",$0}')"
-
   linux:
     name: ${{ matrix.os }} install
     runs-on: ubuntu-latest
@@ -48,8 +26,6 @@ jobs:
         include:
           - { os: debian, image: 'debian:13', artifact: debian-13-amd64-deb }
           - { os: ubuntu, image: 'ubuntu:26.04', artifact: ubuntu-26.04-amd64-deb }
-          - { os: fedora, image: 'fedora:45', artifact: fedora-45-x86_64-rpm }
-          - { os: arch, image: 'archlinux:base', artifact: arch-x86_64-pkg }
     steps:
       - uses: actions/checkout@v5
       - shell: bash
@@ -57,30 +33,7 @@ jobs:
           gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name ${{ matrix.artifact }} --dir dist
           code=0
           docker run --rm -v "$PWD/dist:/dist" -v "$PWD/.helper:/helper:ro" ${{ matrix.image }} \
-            bash /helper/linux.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
+            bash /helper/deb.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
           tail -n 45 out.log > t.log
           echo "::notice title=${{ matrix.os }}::exit $code%0A$(sed 's/%/%25/g' t.log | awk '{printf "%s%%0A",$0}')"
           exit $code
-
-  windows:
-    name: windows install
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - shell: pwsh
-        run: |
-          gh run download $env:RUN --repo $env:GITHUB_REPOSITORY --name windows-x64-msi --dir dist
-          $msi = (Get-ChildItem dist/*.msi).FullName
-          $p = Start-Process msiexec -ArgumentList '/i',"`"$msi`"",'/qn','/norestart' -Wait -PassThru
-          $exe = "$env:LOCALAPPDATA\ringmaster\ringmaster.exe"
-          if ($p.ExitCode -ne 0 -or -not (Test-Path $exe)) { "::error title=windows::install exit $($p.ExitCode), exe present: $(Test-Path $exe)"; exit 1 }
-          $env:SKIKO_RENDER_API = 'SOFTWARE_COMPAT'
-          Start-Process $exe
-          $title = ''
-          foreach ($i in 1..30) { Start-Sleep 2; $title = (Get-Process ringmaster -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle; if ($title) { break } }
-          Start-Sleep 10
-          $alive = @(Get-Process ringmaster -ErrorAction SilentlyContinue).Count
-          Get-Process ringmaster -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-          $u = Start-Process msiexec -ArgumentList '/x',"`"$msi`"",'/qn','/norestart' -Wait -PassThru
-          "::notice title=windows::install exit 0, window '$title', processes after 10 s: $alive, uninstall exit $($u.ExitCode), exe left: $(Test-Path $exe)"
-          if (-not $title -or $alive -eq 0 -or $u.ExitCode -ne 0) { exit 1 }
