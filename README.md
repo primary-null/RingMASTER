@@ -103,7 +103,7 @@ gh attestation verify RingMASTER-<version>.msi --repo primary-null/RingMASTER
 - Guest pages: summary, hardware, snapshots (create with RAM, roll back, delete), backups, radios, console and actions.
 - New VM and New container: a guided form with the node's own storages, bridges, ISO images and templates, and one confirmation that lists what will be created.
 - Power actions: start, shut down, reboot, stop, reset, suspend and resume. The confirmation names the server, node, guest and action.
-- Node tools: services, the system log with follow, and available package updates (read-only).
+- Node tools include services and the system log. In Fleet, select a node and open **Proxmox updates**. **Check for updates** refreshes its package lists with `Sys.Modify`. **Upgrade node** opens the interactive Proxmox upgrade terminal for a direct `root@pam` login. Other identities can use the node shell with `Sys.Console` and a root login. Package actions require a direct Proxmox VE connection.
 - Storage: usage and contents of every storage, and, each with its own confirmation, upload an ISO image or template, download one from a URL or the template list, remove a volume, and edit a backup's notes or protection.
 - Permissions: what the signed-in account may do, feature by feature, and which privilege each feature needs.
 - Pins: keep a guest, one of its tabs, or a web page it serves in the sidebar, with a live dot for the guest's state.
@@ -157,7 +157,7 @@ gh attestation verify RingMASTER-<version>.msi --repo primary-null/RingMASTER
 
 **The app**
 - A theme-aware notification-area menu with shortcuts to Fleet, Activity, Notifications, Schedules, other pages and tools, Settings, update checks and About. It shows the running version and schedule status; shortcuts bring the app forward.
-- Its own title bar in the colours of the theme you choose, with dragging, resizing, minimize and maximize. Native Windows Snap Layouts integration is temporarily disabled while a window-restore rendering issue is investigated.
+- Its own title bar in the colours of the theme you choose, with dragging, resizing, minimize and maximize. On 64-bit Windows the native frame supports Snap. Set `RINGMASTER_NATIVE_FRAME=0` or the JVM property `ringmaster.nativeFrame=false` to use the Compose frame.
 - Dark, Pitch Black (true black for OLED screens) and Light themes, or follow the system. Switching crossfades the whole window. A High Contrast theme uses pure black or white with the strongest text and edges, and when the operating system asks for high contrast (Windows contrast themes, a Linux desktop's high-contrast theme) RingMASTER follows it, with the Windows theme's own colours; this can be turned off in Settings. Custom backgrounds, an interface size for each display, and Reduce motion, which follows the operating system unless you set it.
 - Under the Hood: a live trace of every API call, socket, process, refresh and task poll, with latency, counts per source and the slowest and failed operations. Request bodies and secrets are never recorded.
 - Browser mode: start RingMASTER with `--web` and it serves itself to a browser on this computer. Each login link works once; press Enter in the terminal (or New link in Settings) for another. A fixed `RINGMASTER_WEB_KEY` of 24 or more characters can be reused and is never printed. Sessions end after 30 minutes idle or 12 hours, and the page has a Sign out button.

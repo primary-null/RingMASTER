@@ -1,4 +1,4 @@
-﻿package local.ringleader.core
+package local.ringleader.core
 
 import com.jediterm.terminal.*
 import com.jediterm.terminal.model.*
@@ -257,6 +257,7 @@ class TerminalSession internal constructor(
     /** How long a paste waits for any echo before it decides there is none, and for echo that stopped before it gives up; tests shorten them. */
     private val pasteProbeMillis: Long = TERMINAL_PASTE_PROBE_MS,
     private val pasteStallMillis: Long = TERMINAL_PASTE_STALL_MS,
+    private val afterClose: () -> Unit = {},
 ) : AutoCloseable, WebSocket.Listener {
     private val trace = Trace.begin(TraceSource.Terminal, "Terminal websocket", session=true)
     @Volatile var ready = false
@@ -462,17 +463,19 @@ class TerminalSession internal constructor(
         writer?.let { if (it != Thread.currentThread()) it.interrupt() }
         outbox.clear()
         paste = null
-        socket?.abort(); model.close(); http?.shutdownNow()
+        try { socket?.abort(); model.close(); http?.shutdownNow() } finally { afterClose() }
         // The screen shows the reason; nothing else would make it look again, as no more output is coming.
         runCatching { model.onUpdate?.invoke() }
     }
 }
-internal fun openTerminalSession(connection: Connection, target: TerminalTarget, proxy: () -> String): TerminalSession = connection.withSecret { secret ->
+internal fun openTerminalSession(
+    connection: Connection, target: TerminalTarget, afterClose: () -> Unit = {}, proxy: () -> String,
+): TerminalSession = connection.withSecret { secret ->
     val info = parseTermProxy(Trace.call(TraceSource.Terminal, "POST termproxy") { proxy() })
     val origin = serverOrigin(connection.address)
     val uri=URI("wss://${origin.rawAuthority}${target.base()}/vncwebsocket?port=${info.port}&vncticket=${URLEncoder.encode(info.ticket,Charsets.UTF_8)}")
     val http=HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(20)).apply { sslContext(pinnedSslContext(connection.fingerprint) ?: platformSslContext()); sslParameters(tlsFloorParameters()) }.build()
-    val session=TerminalSession(TerminalModel(),http)
+    val session=TerminalSession(TerminalModel(), http, afterClose = afterClose)
     try {
         val header=if(connection.passwordLogin) "Cookie" else "Authorization"
         val value=if(connection.passwordLogin) connection.tickets.get(connection).cookie else authorizationHeader(DIRECT_PVE_KIND,connection.tokenId,secret)

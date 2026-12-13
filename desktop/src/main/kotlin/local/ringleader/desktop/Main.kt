@@ -119,7 +119,6 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
         }
         // Windows snapping needs a real frame. Until that installs (or it is switched off, or it fails) the Compose
         // drag and resize path stays. A failed install is undone inside the attempt and never stops the window opening.
-        val wantNative = remember { nativeFrameRequested() }
         var native by remember { mutableStateOf<WindowsNativeFrame?>(null) }
         var nativeFailed by remember { mutableStateOf(false) }
         var titleBarRect by remember { mutableStateOf<IntRect?>(null) }
@@ -159,7 +158,7 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
         )) }
         MaterialTheme(colorScheme = ringColors) { CompositionLocalProvider(LocalResident provides resident, LocalReduceMotion provides reduce, LocalSetReduceMotion provides { value -> preferences.write(value); reduce=value }) { ThemeCrossfade(Modifier.fillMaxSize()) {  // theme changes crossfade the whole window
             val base = androidx.compose.ui.platform.LocalDensity.current
-            val composeChrome = native == null && (nativeFailed || !wantNative)
+            val composeChrome = native == null
             val fitted = native
             // Read during composition. SideEffect alone does not subscribe, so a later resize would keep stale hit targets.
             val publishedWidth = frameWidth
@@ -331,6 +330,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     // Everything below belongs to the session in view. The key gives each session its own remembered page state
     // (selection, open guest, search), so nothing from one connection is ever applied to another.
     val session = sessionsState.active
+    sessionsState.open.forEach { open -> key(open.id) { NodeUpgradeHost(open.workspace) } }
     key(session.id) {
     val workspace = session.workspace
     val state by workspace.state.collectAsState()

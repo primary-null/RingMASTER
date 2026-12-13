@@ -560,6 +560,13 @@ internal class ProxmoxTransport(
         return exchange(address, tokenId, secret, fingerprint, path, body, DIRECT_PVE_KIND, missing, badRequest, method)
     }
 
+    fun refreshNodePackages(connection: Connection, confirmed: NodeMaintenanceConfirmation): String {
+        requireDirectRequest(connection)
+        require(confirmed.action == NodeMaintenanceAction.Check && confirmed.origin == connection.remoteKey && confirmed.used.get())
+        return connection.withSecret { exchange(connection.address, connection.tokenId, it, connection.fingerprint,
+            aptUpdatePath(confirmed.node), "{}".toByteArray(), connection.kind, auth = connection) }
+    }
+
     fun pdm(address: String, tokenId: String, secret: String, fingerprint: String, path: String): String {
         require(path in PDM_READ_PATHS) { "A PDM request cannot use a direct Proxmox VE path." }
         return exchange(address, tokenId, secret, fingerprint, path, null, PDM_KIND)
@@ -569,7 +576,7 @@ internal class ProxmoxTransport(
     fun storageExchange(auth: Connection, path: String, method: String = "GET", frame: MultipartFrame? = null,
         source: UploadSource? = null, progress: (Long) -> Unit = {}, cancel: UploadCancel = UploadCancel(), body: ByteArray? = null): String {
         requireDirectRequest(auth)
-        require(isDirectPath(path) && !isForbiddenNodeRead(path))
+        require(isDirectPath(path) && !isForbiddenNodeRead(path) && !isAptListRefresh(path, method != "GET"))
         require(method in setOf("GET", "POST", "PUT", "DELETE"))
         require((source == null) == (frame == null))
         require(source == null || (method == "POST" && body == null))
@@ -802,13 +809,6 @@ private fun createErrorFields(input: java.io.InputStream): Set<String> {
 internal const val FORBIDDEN_NODE_READ = "The live node list, the live storage index and live storage status are not requested."
 
 internal const val GUEST_NOT_FOUND = "This guest is no longer at that node. Refresh the inventory."
-
-/**
- * Sending a body to `/nodes/{node}/apt/update` would run `apt-get update` on the node. A GET never does that.
- * A GET can rebuild the cached list from the local apt cache and does not use the network. Lift the POST only
- * behind its own confirmation.
- */
-internal const val APT_REFRESH_REFUSAL = "Refreshing the package lists is not requested. Only the cached list is read."
 
 /** Optional resource-row text. Blank and non-strings are absent. A control character rejects the value. */
 private fun optionalPlain(row: JsonObject, key: String): String? {

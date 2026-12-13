@@ -99,13 +99,14 @@ class WindowsNativeFrameProbeTest {
                                     Box(Modifier.onGloballyPositioned { maximize = it.frameRect() }) { WindowControl(WindowGlyph.Maximize, onClick = null) }
                                     Box(Modifier.onGloballyPositioned { close = it.frameRect() }) { WindowControl(WindowGlyph.Close) {} }
                                 }
-                                Spacer(Modifier.weight(1f).fillMaxWidth())
+                                Spacer(Modifier.weight(1f).fillMaxWidth().background(ProbeColor))
                             }
                         }
                         LaunchedEffect(Unit) {
                             try {
                                 window.isAutoRequestFocus = false
                                 window.focusableWindowState = false
+                                window.isAlwaysOnTop = true
                                 val bounds = window.graphicsConfiguration.bounds
                                 window.setLocation(bounds.x + (bounds.width - 660).coerceAtLeast(0), bounds.y + 8)
                                 val outcome = WindowsNativeFrame.attempt(window, state.placement)
@@ -161,6 +162,7 @@ class WindowsNativeFrameProbeTest {
                                     note("children=${kids.size} caption=$kidCaption left=$kidLeft bottom=$kidBottom max=$kidMax client=$kidClient")
                                     assertTrue((kidCaption + kidLeft + kidBottom + kidMax).all { it == -1 }, "a child window still claims a zone that belongs to the frame")
                                     assertTrue(kidClient.all { it == HTCLIENT }, "a child window gave up ordinary content")
+                                    assertPainted(window, "floating")
                                     val before = installed.windowBox()
                                     applyMaximizedBounds(window)
                                     val frameBounds = (window as? java.awt.Frame)?.maximizedBounds
@@ -205,6 +207,7 @@ class WindowsNativeFrameProbeTest {
                                     note("maximised-edge left=$maxLeft top=$maxTop")
                                     assertTrue(maxLeft == HTCLIENT || maxLeft == HTCAPTION)
                                     assertTrue(maxTop == HTCLIENT || maxTop == HTCAPTION)
+                                    assertPainted(window, "maximized")
                                     installed.postCommand(SC_RESTORE)
                                     await("restored") { state.placement == WindowPlacement.Floating }
                                     delay(120)
@@ -213,6 +216,12 @@ class WindowsNativeFrameProbeTest {
                                     assertEquals(WindowPlacement.Floating, state.placement)
                                     assertEquals(before.width, restored.width)
                                     assertEquals(before.height, restored.height)
+                                    assertPainted(window, "restored from maximize")
+                                    installed.postCommand(SC_MINIMIZE)
+                                    await("minimized") { state.isMinimized }
+                                    installed.postCommand(SC_RESTORE)
+                                    await("restored from minimize") { !state.isMinimized }
+                                    assertPainted(window, "restored from minimize")
                                     state.placement = WindowPlacement.Fullscreen
                                     await("fullscreen") { state.placement == WindowPlacement.Fullscreen }
                                     withFrameNanos { }
@@ -231,6 +240,19 @@ class WindowsNativeFrameProbeTest {
                                     delay(150)
                                     note("after-fullscreen styleBits=${installed.currentStyle() and FRAME_MASK}")
                                     assertEquals(FRAME_MASK, installed.currentStyle() and FRAME_MASK)
+                                    assertPainted(window, "left fullscreen")
+                                    window.isVisible = false
+                                    delay(80)
+                                    window.isVisible = true
+                                    assertPainted(window, "shown again")
+                                    val otherDpi = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
+                                        .map { it.defaultConfiguration }.firstOrNull { it.defaultTransform.scaleX != scale }
+                                    if (otherDpi != null) {
+                                        val bounds = otherDpi.bounds
+                                        window.setLocation(bounds.x + (bounds.width - window.width) / 2, bounds.y + 32)
+                                        await("DPI change") { window.graphicsConfiguration.defaultTransform.scaleX == otherDpi.defaultTransform.scaleX }
+                                        assertPainted(window, "DPI changed to ${installed.monitorWork()?.dpi}")
+                                    }
                                     val styleBefore = installed.originalStyle()
                                     val procBefore = installed.originalProc()
                                     installed.uninstall()
@@ -272,6 +294,16 @@ class WindowsNativeFrameProbeTest {
         }
     }
 
+    private suspend fun assertPainted(window: java.awt.Window, stage: String) {
+        val robot = java.awt.Robot(window.graphicsConfiguration.device)
+        await("paint $stage") {
+            val at = window.locationOnScreen
+            val center = robot.getPixelColor(at.x + window.width / 2, at.y + window.height / 2)
+            center.rgb and 0xFFFFFF == 0x38B995
+        }
+        note("paint $stage OK")
+    }
+
     private suspend fun await(what: String, cond: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 4_000
         while (!cond() && System.currentTimeMillis() < deadline) delay(40)
@@ -290,5 +322,7 @@ class WindowsNativeFrameProbeTest {
 }
 
 private const val FRAME_MASK = 0x00C00000 or 0x00040000 or 0x00010000 or 0x00020000 or 0x00080000
+private val ProbeColor = androidx.compose.ui.graphics.Color(0xFF38B995)
+private const val SC_MINIMIZE = 0xF020
 private const val SC_MAXIMIZE = 0xF030
 private const val SC_RESTORE = 0xF120

@@ -17,7 +17,7 @@ import kotlinx.serialization.json.*
  *                                    `start`: it asks for the last few held lines plus what came after (see [checkSyslogFollow]).
  *  GET /nodes/{node}/apt/update      Sys.Modify on /nodes/{node}. Installed versions against candidates from the node's last
  *                                    `apt-get update`. The GET can rebuild the cached list from the local apt cache. It does
- *                                    not run `apt-get update` and the list has no refresh time. RingMASTER never sends the POST.
+ *                                    not run `apt-get update` and the list has no refresh time.
  */
 
 private const val NODE_API = "/api2/json/nodes/"

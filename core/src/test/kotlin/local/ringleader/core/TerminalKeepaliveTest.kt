@@ -5,7 +5,7 @@ import java.net.http.HttpClient
 import java.net.http.WebSocket
 import java.time.Duration
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,16 +42,16 @@ class TerminalKeepaliveTest {
         var connection: WsConn? = null
         MiniWsServer(null) { conn -> connection = conn; conn.ignorePings = true; greet(conn); Thread.sleep(30_000) }.use { server ->
             val live = open(server)
-            val redraws = AtomicInteger()
-            live.session.model.onUpdate = { redraws.incrementAndGet() }
+            val disconnectRedrawn = AtomicBoolean()
+            live.session.model.onUpdate = {
+                if (live.session.reason == TERMINAL_NO_ANSWER && !live.session.ready) disconnectRedrawn.set(true)
+            }
             try {
                 waitFor("the prompt") { live.session.ready }
-                val before = redraws.get()
-                waitFor("the session to give up") { live.session.reason != null }
+                waitFor("the screen to be told about the lost connection") { disconnectRedrawn.get() }
                 assertEquals(TERMINAL_NO_ANSWER, live.session.reason)
                 assertTrue("lost" in live.session.reason!! && "Reconnect" in live.session.reason!!, live.session.reason)
                 assertFalse(live.session.ready)
-                assertTrue(redraws.get() > before, "the screen is told, so the toolbar shows the sentence while no output is coming")
                 // The beats stop with the session: nothing is sent into the closed channel afterwards.
                 val seen = pingsSeen(connection!!)
                 Thread.sleep(2500)

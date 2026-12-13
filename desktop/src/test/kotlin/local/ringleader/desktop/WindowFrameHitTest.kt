@@ -78,13 +78,13 @@ class WindowFrameHitTest {
         assertEquals(-400 to -20, unpackHitPoint(packed or -0x1_0000_0000L))
     }
 
-    @Test fun theReliableComposeFrameIsDefaultAndNativeHooksRequireOptIn() {
+    @Test fun nativeFrameDefaultsOnFor64BitWindowsAndCanBeDisabled() {
         assertFalse(nativeFrameRequested(osName = "Windows 11", property = "false", environment = null, pointerBytes = 8))
         assertFalse(nativeFrameRequested(osName = "Windows 11", property = null, environment = "0", pointerBytes = 8))
         assertFalse(nativeFrameRequested(osName = "Windows 11", property = "true", environment = "0", pointerBytes = 8))
         assertFalse(nativeFrameRequested(osName = "Linux", property = null, environment = null, pointerBytes = 8))
         assertFalse(nativeFrameRequested(osName = "Windows 10", property = null, environment = null, pointerBytes = 4))
-        assertFalse(nativeFrameRequested(osName = "Windows 11", property = null, environment = null, pointerBytes = 8))
+        assertTrue(nativeFrameRequested(osName = "Windows 11", property = null, environment = null, pointerBytes = 8))
         assertTrue(nativeFrameRequested(osName = "Windows 11", property = "true", environment = null, pointerBytes = 8))
         assertTrue(nativeFrameRequested(osName = "Windows 11", property = null, environment = "1", pointerBytes = 8))
         assertFalse(nativeFrameRequested(osName = "Windows 11", property = "false", environment = "1", pointerBytes = 8))

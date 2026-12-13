@@ -30,6 +30,14 @@ class NativeTraySmokeTest {
         fun GetWindowTextW(hwnd: Pointer?, text: CharArray, max: Int): Int
         fun IsWindowVisible(hwnd: Pointer?): Boolean
         fun IsIconic(hwnd: Pointer?): Boolean
+        fun IsZoomed(hwnd: Pointer?): Boolean
+        fun IsWindowArranged(hwnd: Pointer): Boolean
+        fun GetForegroundWindow(): Pointer?
+        fun SetForegroundWindow(hwnd: Pointer): Boolean
+        fun SetCursorPos(x: Int, y: Int): Boolean
+        fun SendMessageW(hwnd: Pointer, msg: Int, w: Long, l: Long): Long
+        fun GetWindowRect(hwnd: Pointer, rect: RECT): Boolean
+        fun GetClientRect(hwnd: Pointer, rect: RECT): Boolean
         fun ShowWindow(hwnd: Pointer?, command: Int): Boolean
         fun SetWindowPos(hwnd: Pointer?, after: Pointer?, x: Int, y: Int, width: Int, height: Int, flags: Int): Boolean
         fun PostMessageW(hwnd: Pointer?, msg: Int, w: Pointer?, l: Pointer?): Boolean
@@ -56,6 +64,54 @@ class NativeTraySmokeTest {
         val deadline = System.nanoTime() + seconds * 1_000_000_000L
         while (System.nanoTime() < deadline) { if (condition()) return; Thread.sleep(250) }
         error("Timed out: $what")
+    }
+
+    private fun snapWithKeyboard(hwnd: Pointer) {
+        user32.ShowWindow(hwnd, 9) // SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        waitFor("probe window in foreground", 3) { user32.GetForegroundWindow() == hwnd }
+        val robot = java.awt.Robot()
+        val windows = java.awt.event.KeyEvent.VK_WINDOWS
+        val left = java.awt.event.KeyEvent.VK_LEFT
+        robot.keyPress(windows)
+        try {
+            robot.keyPress(left)
+            robot.keyRelease(left)
+        } finally {
+            robot.keyRelease(windows)
+        }
+        waitFor("Win+Left snap", 4) { user32.IsWindowArranged(hwnd) }
+        Thread.sleep(750) // DisplayFit must leave the OS snap in place after its settle timer.
+        assertTrue(user32.IsWindowArranged(hwnd))
+        println("Win+Left snap and settle passed")
+        dragOutOfSnap(hwnd, robot)
+    }
+
+    private fun dragOutOfSnap(hwnd: Pointer, robot: java.awt.Robot) {
+        val snapped = RECT()
+        check(user32.GetWindowRect(hwnd, snapped) && user32.GetForegroundWindow() == hwnd)
+        val x = (snapped.left + snapped.right) / 2
+        val y = snapped.top + 30
+        assertEquals(HTCAPTION, user32.SendMessageW(hwnd, 0x0084, 0L, packHitPoint(x, y)).toInt())
+        val pointer = java.awt.MouseInfo.getPointerInfo().location
+        val button = java.awt.event.InputEvent.BUTTON1_DOWN_MASK
+        check(user32.SetCursorPos(x, y))
+        try {
+            robot.mousePress(button)
+            try {
+                Thread.sleep(100)
+                check(user32.SetCursorPos(x + 60, y + 80))
+                Thread.sleep(100)
+                check(user32.SetCursorPos(x + 240, y + 240))
+                Thread.sleep(100)
+            } finally {
+                robot.mouseRelease(button)
+            }
+            waitFor("drag out of snap", 4) { !user32.IsWindowArranged(hwnd) }
+            println("Title-bar drag out of snap passed")
+        } finally {
+            robot.mouseMove(pointer.x, pointer.y)
+        }
     }
 
     private fun launch(config: Path, cache: Path, log: Path, nativeFrame: String? = null): Process {
@@ -125,6 +181,11 @@ class NativeTraySmokeTest {
             assertTrue(user32.SetWindowPos(hwnd, Pointer(-1L), 0, 0, 0, 0, 0x0013)) // TOPMOST, no move/size/activate
             Thread.sleep(800)
             val gc = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
+            val outer = RECT()
+            val client = RECT()
+            check(user32.GetWindowRect(hwnd, outer) && user32.GetClientRect(hwnd, client))
+            println("$name zoomed=${user32.IsZoomed(hwnd)} window=[${outer.left},${outer.top},${outer.right},${outer.bottom}] " +
+                "client=${client.right}x${client.bottom}")
             val image = java.awt.Robot(gc.device).createMultiResolutionScreenCapture(gc.bounds).resolutionVariants.last() as java.awt.image.BufferedImage
             javax.imageio.ImageIO.write(image, "png", root.resolve("$name.png").toFile())
             val pixels = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
@@ -152,6 +213,7 @@ class NativeTraySmokeTest {
                 capture(hwnd, "$cycle-minimize")
                 assertTrue(first.isAlive)
             }
+            if (System.getenv("RINGMASTER_NATIVE_SNAP_KEYS") == "1") snapWithKeyboard(hwnd)
         } finally {
             first.destroy()
             if (!first.waitFor(10, TimeUnit.SECONDS)) first.destroyForcibly()

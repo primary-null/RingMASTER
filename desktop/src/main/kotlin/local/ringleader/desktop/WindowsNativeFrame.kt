@@ -139,7 +139,9 @@ internal class WindowsNativeFrame private constructor(private val window: Window
             snapshot = snapshot.copy(mode = frameMode(placement))
             if (snapshot.mode == FrameMode.Fullscreen) removeFrameBits()
             installed = true
-            synchronized(active) { active.add(window) }
+            // AWT otherwise clamps WM_WINDOWPOSCHANGING using its rounded logical maximizedBounds.
+            (window as? java.awt.Frame)?.maximizedBounds = null
+            synchronized(active) { active[window] = this }
         } catch (thrown: Throwable) {
             runCatching { releaseChildren() }
             if (subclassed) runCatching { user32.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, previous) }
@@ -193,7 +195,6 @@ internal class WindowsNativeFrame private constructor(private val window: Window
         // A system maximise can land before Compose publishes the new placement. Full screen stays as published.
         val mode = when {
             seen.mode == FrameMode.Fullscreen -> FrameMode.Fullscreen
-            seen.mode == FrameMode.Maximized -> FrameMode.Maximized
             user32.IsZoomed(hwnd) && !user32.IsIconic(hwnd) -> FrameMode.Maximized
             else -> FrameMode.Floating
         }
@@ -222,10 +223,11 @@ internal class WindowsNativeFrame private constructor(private val window: Window
         val proposedTop = memory.getInt(4)
         val proposedRight = memory.getInt(8)
         val proposedBottom = memory.getInt(12)
-        val zoomed = snapshot.mode != FrameMode.Fullscreen && (
-            snapshot.mode == FrameMode.Maximized || user32.IsZoomed(hwnd) ||
-                (user32.GetWindowLongPtrW(hwnd, GWL_STYLE).toInt() and WS_MAXIMIZE) != 0)
-        val box = if (zoomed) monitorPlacement(hwnd)?.box else null
+        // This message precedes the AWT event that updates Compose placement on maximize and restore.
+        val zoomed = snapshot.mode != FrameMode.Fullscreen && user32.IsZoomed(hwnd)
+        // During restore the HWND can still have its iconified coordinates. The first RECT is the proposed window.
+        val monitor = if (zoomed) user32.MonitorFromRect(memory, MONITOR_DEFAULTTONEAREST) else null
+        val box = monitor?.let { monitorPlacement(hwnd, it)?.box }
         if (box == null || proposedRight - proposedLeft < box.width || proposedBottom - proposedTop < box.height) {
             clientInsetX = 0
             clientInsetY = 0
@@ -240,8 +242,8 @@ internal class WindowsNativeFrame private constructor(private val window: Window
         posTrace = "client ${box.x},${box.y} ${box.width}x${box.height} inset=$clientInsetX,$clientInsetY"
     }
 
-    private fun monitorPlacement(hwnd: Pointer): MonitorPlacement? {
-        val monitor = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) ?: return null
+    private fun monitorPlacement(hwnd: Pointer, monitor: Pointer? = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)): MonitorPlacement? {
+        if (monitor == null) return null
         val info = MONITORINFO()
         info.cbSize = MONITORINFO_SIZE
         if (!user32.GetMonitorInfoW(monitor, info)) return null
@@ -322,10 +324,6 @@ internal class WindowsNativeFrame private constructor(private val window: Window
     }
 
     private fun applyMode(mode: FrameMode) {
-        if (mode != FrameMode.Maximized) {
-            clientInsetX = 0
-            clientInsetY = 0
-        }
         if (!restyling.compareAndSet(false, true)) return
         try {
             ensureProc()
@@ -461,9 +459,13 @@ internal class WindowsNativeFrame private constructor(private val window: Window
 
     companion object {
         private val live = Collections.synchronizedSet(mutableSetOf<WindowsNativeFrame>())
-        private val active = Collections.newSetFromMap(IdentityHashMap<Window, Boolean>())
+        private val active = IdentityHashMap<Window, WindowsNativeFrame>()
 
         fun isActive(window: Window): Boolean = synchronized(active) { window in active }
+        fun isArranged(window: Window): Boolean {
+            val frame = synchronized(active) { active[window] } ?: return false
+            return runCatching { user32.IsWindowArranged(frame.hwnd) }.getOrDefault(false)
+        }
 
         /**
          * Installs the frame, or returns null when it is switched off, the peer is not ready, or a step failed.
@@ -525,7 +527,6 @@ private const val SWP_NOZORDER = 4
 private const val SWP_NOACTIVATE = 0x10
 private const val SWP_FRAMECHANGED = 0x0020
 private const val WM_GETMINMAXINFO = 0x0024
-private const val WS_MAXIMIZE = 0x01000000
 private const val WM_NCCALCSIZE = 0x0083
 private const val WM_NCHITTEST = 0x0084
 private const val WM_SYSCOMMAND = 0x0112
@@ -565,9 +566,11 @@ internal interface User32 : StdCallLibrary {
     fun GetWindowRect(hwnd: Pointer, rect: RECT): Boolean
     fun IsZoomed(hwnd: Pointer): Boolean
     fun IsIconic(hwnd: Pointer): Boolean
+    fun IsWindowArranged(hwnd: Pointer): Boolean
     fun GetSystemMetricsForDpi(index: Int, dpi: Int): Int
     fun GetDpiForWindow(hwnd: Pointer): Int
     fun MonitorFromWindow(hwnd: Pointer, flags: Int): Pointer?
+    fun MonitorFromRect(rect: Pointer, flags: Int): Pointer?
     fun GetMonitorInfoW(monitor: Pointer, info: MONITORINFO): Boolean
     fun TrackMouseEvent(event: TRACKMOUSEEVENT): Boolean
     fun PostMessageW(hwnd: Pointer, msg: Int, wParam: Long, lParam: Long): Boolean

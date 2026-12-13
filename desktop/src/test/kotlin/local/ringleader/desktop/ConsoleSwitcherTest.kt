@@ -107,8 +107,7 @@ class ConsoleSwitcherTest {
         assertTrue(template.resource !in switcherGuests(fleet, template.resource, runningOnly = false, filter = "").map { it.resource })
     }
 
-    // The scene runs in this test's event loop, so the rail's scroll effect cannot resume on the AWT thread mid-layout (see ConsoleImmersiveTest).
-    @Test fun aKeyedConsoleStartsEmptyForTheNextGuest() = runBlocking<Unit> {
+    @Test fun aKeyedConsoleStartsEmptyForTheNextGuest() = runSceneTest {
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         val workspace = sampleWorkspace(scope)
         val seen = mutableListOf<ResourceId>()

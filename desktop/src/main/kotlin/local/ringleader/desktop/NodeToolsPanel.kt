@@ -25,8 +25,7 @@ internal val NODE_TOOL_TABS = listOf("Services", "Log", "Updates")
 private fun requirementLabel(id: String): String = FEATURE_REQUIREMENTS.single { it.id == id }.needs.joinToString("  +  ") { it.label() }
 
 /**
- * Read-only node tabs for the node inspector: Services, Log and Updates. Put it below the node's facts in the Fleet inspector.
- * Each tab loads when first shown. The Log tab follows only while it is the tab on screen. Nothing here changes the node.
+ * Node tools load their data when first shown. The Log tab follows only while it is on screen.
  */
 @Composable fun NodeToolsPanel(
     state: WorkspaceState, workspace: Workspace, node: String, modifier: Modifier = Modifier,

@@ -141,6 +141,8 @@ case ${1:-} in
     dir=$(mktemp -d)
     printf '%s\n' '[Desktop Entry]' 'Name=ringmaster' 'Categories=System' 'Type=Application' > "$dir/a.desktop"
     printf '%s\n' '[Desktop Entry]' 'Type=Application' > "$dir/b.desktop"
+    # The modes a package carries, whatever this shell's umask is.
+    chmod 644 "$dir/a.desktop" "$dir/b.desktop"
     sh "$0" --dir "$dir"
     guarded=$(printf '%s\n' '%preun -p /bin/sh' 'package_type=rpm' 'xdg-desktop-menu uninstall /opt/x/lib/x.desktop' | sh "$0" --guard-preun)
     printf '%s\n' "$guarded" | grep -qx 'if \[ "$1" = 0 \]; then xdg-desktop-menu uninstall /opt/x/lib/x.desktop; fi'

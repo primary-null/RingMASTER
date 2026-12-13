@@ -261,11 +261,10 @@ class Workspace(
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(WorkspaceState())
     val state = mutableState.asStateFlow()
+    val nodeMaintenance = NodeMaintenance(scope, { state.value }, { connection }, { mutationLeases }, ::nodeToolsRefusal,
+        { epoch -> if (state.value.connectionEpoch == epoch) expire() }, { node -> if ((updatesTarget ?: node) == node) loadNodeUpdates(node) })
 
-    /**
-     * Where this session is connected and as whom, for the Watcher: kind, origin, account and certificate pin. No secret.
-     * Null when not connected. Pair it with [WorkspaceState.connectionEpoch] read before and after the call.
-     */
+    /** Where this session is connected and as whom, for the Watcher. No secret; null when not connected. */
     fun watchScope(profileId: String? = null): WatchScope? {
         return watchScopeOf(mutableState.value, profileId)
     }
@@ -2178,6 +2177,7 @@ class Workspace(
     private var servicesGeneration = 0L
     private var servicesJob: Job? = null
     private var updatesGeneration = 0L
+    private var updatesTarget: String? = null
     private var updatesJob: Job? = null
     private var syslogGeneration = 0L
     private var syslogJob: Job? = null
@@ -2195,7 +2195,7 @@ class Workspace(
     private fun cancelReadViews() {
         permissionsGeneration++; servicesGeneration++; updatesGeneration++; syslogGeneration++; storageGeneration++
         permissionsJob?.cancel(); servicesJob?.cancel(); updatesJob?.cancel(); storageJob?.cancel()
-        storageWorkbench.cancel()
+        storageWorkbench.cancel(); nodeMaintenance.reset(); updatesTarget = null
         storageActionWorkbench.cancel()
         storageSendOwner = null
         syslogJob?.cancel(); syslogMoreJob?.cancel(); syslogLoop?.cancel()
@@ -2268,11 +2268,11 @@ class Workspace(
             { message, denied -> mutableState.update { it.copy(nodeServices = it.nodeServices.failed(message, denied)) } })
     }
 
-    /** The node's cached package update list (`GET /nodes/{node}/apt/update`). The POST that refreshes the lists is never sent. */
     fun loadNodeUpdates(node: String) {
         val state = mutableState.value
         if (!state.connected) return
         updatesJob?.cancel()
+        updatesTarget = node
         val expected = ++updatesGeneration
         val previous = state.nodeUpdates.takeIf { it.value?.node == node } ?: ReadSection()
         val refusal = nodeToolsRefusal(state, node)

@@ -890,24 +890,9 @@ private fun guestLockMark(guest: Guest): GuestMark? {
 
 @Composable private fun NodeInspector(state: WorkspaceState, member: RecordedMember, workspace: Workspace) {
     var shell by remember(member.name) { mutableStateOf(false) }
-    // Drawn inside the main window. Escape and outside clicks belong to the terminal, so only Close ends it. It is still
-    // recorded as open, so window shortcuts do not act behind it; Escape is not offered to it.
-    if (shell) RegisterModal(ModalKind.Shell, null)
-    if (shell) androidx.compose.ui.window.Dialog(onDismissRequest = { shell = false },
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(.9f).fillMaxHeight(.88f).widthIn(max = 1400.dp), color = ringColors.surface, shape = Tech.Plate,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Tech.Edge), shadowElevation = 12.dp) {
-            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(14.dp, 3.dp).background(Tech.Amber))
-                    Text("NODE SHELL", fontFamily = Tech.Mono, fontSize = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = Tech.Muted)
-                    Text(member.name, Modifier.weight(1f).identity(), fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Ink)
-                    MiniAction("Close") { shell = false }
-                }
-                TerminalView(state, workspace, TerminalTarget(member.name), Modifier.weight(1f))
-            }
-        }
-    }
+    var packageUpdates by remember(member.name, state.connectionEpoch) { mutableStateOf(false) }
+    if (shell) NodeTerminalDialog(state, workspace, TerminalTarget(member.name), { shell = false })
+    if (packageUpdates) NodePackageUpdatesDialog(state, workspace, member, { packageUpdates = false })
     val storage = state.overview?.storage.orEmpty().filter { it.remote == member.remote && it.node == member.name }
     val report = sharedStorageReport(state.overview?.storage.orEmpty().filter { it.remote == member.remote })
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -926,6 +911,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             if (liveNodeReadAvailable(state)) MiniAction("Refresh", primary = true, enabled = !state.nodeStatusLoading, onClick = workspace::refreshNodeStatus)
             Spacer(Modifier.weight(1f))
             if (state.kind != PDM_KIND && member.status == "online") MiniAction("Shell") { shell = true }
+            MiniAction("Proxmox updates") { packageUpdates = true }
             // SSH through Tailscale, only for a node that is itself a tailnet machine publishing host keys (the SSH contract).
             NodeSshButton(state, member.name)
             WebUiAction(if (state.kind == PDM_KIND) null else PveWebUi.node(state.address, member.name))

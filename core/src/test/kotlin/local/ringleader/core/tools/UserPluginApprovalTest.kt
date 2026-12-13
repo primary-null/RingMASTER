@@ -21,6 +21,7 @@ class UserPluginApprovalTest {
 
     @Test fun approvedRunSucceeds() = runBlocking {
         val ping = findExecutable("ping") ?: return@runBlocking
+        assumePingAllowed()
         val command = if (windowsOs()) listOf(ping, "-n", "{count}", "-w", "1000", "{host}")
                       else listOf(ping, "-c", "{count}", "-W", "1", "{host}")
         val inputs = listOf(

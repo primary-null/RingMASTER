@@ -63,6 +63,31 @@ class PveTicketTest {
     @Test fun twoFactorRequired() = fixture({ 200 to challenge }) { c ->
         assertFailsWith<TwoFactorRequiredException> { ProxmoxTransport().direct(c, "/api2/json/test") }
     }
+
+    @Test fun rootUpgradeUsesInteractiveTermproxyWithCookieAndCsrf() {
+        val terminalRequests = mutableListOf<List<String?>>()
+        fixture({ exchange ->
+            val body = exchange.requestBody.bufferedReader().use { it.readText() }
+            val path = exchange.requestURI.path
+            if (path == "/api2/json/access/ticket") 200 to success
+            else {
+                terminalRequests += listOf(
+                    exchange.requestMethod, path, body, exchange.requestHeaders.getFirst("Cookie"),
+                    exchange.requestHeaders.getFirst("CSRFPreventionToken"),
+                )
+                403 to "{}"
+            }
+        }) { root ->
+            Connection(root.address, "root@pam!token", "fixture-only", root.fingerprint).use { token ->
+                assertFailsWith<IllegalArgumentException> { openNodeUpgrade(token, "node-a") {} }
+            }
+            val refusal = assertFailsWith<IllegalStateException> { openNodeUpgrade(root, "node-a") {} }
+            assertContains(refusal.message.orEmpty(), "Sys.Console")
+        }
+        assertEquals<List<List<String?>>>(listOf(listOf("POST", "/api2/json/nodes/node-a/termproxy", """{"cmd":"upgrade"}""",
+            "PVEAuthCookie=ticket%2Bvalue", "csrf")), terminalRequests)
+    }
+
     /** Every ticket POST (sign-in, two-factor step, renewal) states new-format=1; PVE 8 and 9 ignore it and assume 1. */
     @Test fun everyTicketPostSendsNewFormat() {
         val bodies = mutableListOf<Map<String, String>>()

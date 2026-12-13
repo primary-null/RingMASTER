@@ -212,7 +212,7 @@ class ReadOnlyClientTest {
         }
     }
 
-    @Test fun theNodeIsNeverAskedToRefreshItsPackageLists() {
+    @Test fun genericTransportNeverRefreshesPackageLists() {
         withServer(::good) { address, pin, seen ->
             val transport = ProxmoxTransport()
             connection(address, pin).use { c ->
@@ -223,6 +223,7 @@ class ReadOnlyClientTest {
                     assertFailsWith<IllegalArgumentException> { transport.direct(c, "$path?quiet=1", body, method = "POST") }
                     assertFailsWith<IllegalArgumentException> { transport.direct(address, "fixture@pve!read", "test-only", pin, path, body) }
                 }
+                assertFailsWith<IllegalArgumentException> { transport.storageExchange(c, path, method = "POST", body = ByteArray(0)) }
                 assertTrue(seen.isEmpty(), "Nothing was sent")
                 assertEquals(1, PveClient().nodeUpdates(c, "node-a").size)
             }
@@ -242,6 +243,21 @@ class ReadOnlyClientTest {
                 assertEquals("local:iso/a.iso", PveClient().storageContent(c, "node-a", "local").single().volid)
             }
             assertEquals(listOf("/api2/json/nodes/node-a/storage/local/content"), seen.map { it.target })
+        }
+    }
+
+    @Test fun aConfirmedNodeCheckUsesOnePost() {
+        val upid = "UPID:node-a:0000086D:000008A0:6553F100:aptupdate::fixture@pve!read:"
+        withServer({ Reply(body = """{"data":"$upid"}""") }) { address, pin, seen ->
+            connection(address, pin).use { current ->
+                val transport = ProxmoxTransport()
+                val request = NodeMaintenanceConfirmation("node-a", current.remoteKey, NodeMaintenanceAction.Check, 1)
+                assertFailsWith<IllegalArgumentException> { transport.refreshNodePackages(current, request) }
+                assertTrue(seen.isEmpty())
+                request.used.set(true)
+                assertEquals(upid, parseNodeRefreshTask(transport.refreshNodePackages(current, request), request.node))
+            }
+            assertEquals(listOf("POST" to aptUpdatePath("node-a")), seen.map { it.method to it.target })
         }
     }
 

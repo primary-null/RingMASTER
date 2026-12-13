@@ -339,6 +339,7 @@ class ToolsTest {
         assertTrue(unconfirmed.summary.contains("Confirm"))
         assertEquals(before, RunningTools.lastCommand)
         plugin.approval = plugin.approvalFor(mapOf("host" to "127.0.0.1", "count" to "1"))
+        assumePingAllowed()
         val ran = plugin.run(mapOf("host" to "127.0.0.1", "count" to "1")) {}
         assertTrue(ran.ok, ran.summary)
         assertFalse(RunningTools.lastCommand.any { it.contains(";") || it.contains("|") || it == "cmd.exe" || it == "sh" })
@@ -458,8 +459,10 @@ class ToolsTest {
         val ping = withContext(Dispatchers.IO) {
             PingPlugin().run(mapOf("host" to "127.0.0.1", "count" to "2", "timeout" to "1000")) { if (it is ToolEvent.Line) pingLines += it.text }
         }
-        assertTrue(ping.ok, ping.summary + "\n" + pingLines.joinToString("\n"))
-        assertTrue(ping.metrics.getValue("received").toInt() >= 1, ping.summary)
+        if (!pingForbidden) {
+            assertTrue(ping.ok, ping.summary + "\n" + pingLines.joinToString("\n"))
+            assertTrue(ping.metrics.getValue("received").toInt() >= 1, ping.summary)
+        }
 
         val traceLines = mutableListOf<String>()
         val trace = withContext(Dispatchers.IO) {

@@ -29,6 +29,7 @@ class MutationLeases {
     private val lock = Any()
     private val providers = mutableListOf<WeakReference<ForegroundMutations>>()
     private val scheduled = mutableMapOf<GuestKey, String>()
+    private val nodeUpdates = mutableMapOf<Pair<String, String>, Any>()
 
     fun register(provider: ForegroundMutations) = synchronized(lock) {
         providers.removeAll { it.get() == null || it.get() === provider }
@@ -41,6 +42,7 @@ class MutationLeases {
 
     /** Null when [owner] now holds [key]; otherwise why it could not (nothing was claimed). */
     fun acquireScheduled(key: GuestKey, owner: String): String? = synchronized(lock) {
+        if (nodeUpdates.keys.any { it.first == key.origin }) return "A node package action is running on this server."
         scheduled[key]?.let { return if (it == owner) null else "Another scheduled action is running on this guest." }
         providers.removeAll { it.get() == null }
         providers.forEach { ref -> ref.get()?.busy(key)?.let { return it } }
@@ -58,6 +60,15 @@ class MutationLeases {
     /** Runs [mark] (which must only flag the foreground mutation as in flight) unless a scheduled run holds [key]. */
     fun <T> foreground(key: GuestKey, mark: () -> T): T? = synchronized(lock) {
         if (key in scheduled) null else mark()
+    }
+
+    /** Scheduled guest keys carry no node, so interlock with schedules on the same origin. */
+    internal fun acquireNodeUpdate(origin: String, node: String): AutoCloseable? = synchronized(lock) {
+        val key = origin to node
+        if (scheduled.keys.any { it.origin == origin } || key in nodeUpdates) return null
+        val owner = Any()
+        nodeUpdates[key] = owner
+        AutoCloseable { synchronized(lock) { nodeUpdates.remove(key, owner) } }
     }
 
     companion object {

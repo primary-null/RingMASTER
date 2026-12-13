@@ -7,6 +7,6 @@ package local.ringleader.core
  */
 object ReleaseKeys {
     val publicKeys: List<String> = listOf(
-        "MCowBQYDK2VwAyEARULXnvwpmVlm/bDGtVvNLvD5/1ytBriBdRmOyhiuS+I=", // generated 2026-11-10
+        "MCowBQYDK2VwAyEA0vHL//lqWXUDJdqbj/gDX99YN/yA3mrnrERjLgBoBmI=", // generated 2026-12-13; 0.27.3 and earlier trust only the key before it
     )
 }

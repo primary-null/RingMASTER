@@ -189,7 +189,7 @@ private val onWindows = System.getProperty("os.name").orEmpty().lowercase().star
  * Linux window managers maximise into their own work area, so nothing is set there.
  */
 fun applyMaximizedBounds(window: Window) {
-    if (!onWindows) return
+    if (!onWindows || WindowsNativeFrame.isActive(window)) return
     val frame = window as? java.awt.Frame ?: return
     val gc = window.graphicsConfiguration ?: return
     val insets = runCatching { Toolkit.getDefaultToolkit().getScreenInsets(gc) }.getOrNull() ?: java.awt.Insets(0, 0, 0, 0)
@@ -230,7 +230,10 @@ fun applyMaximizedBounds(window: Window) {
                 frame.extendedState = java.awt.Frame.NORMAL
                 frame.extendedState = java.awt.Frame.MAXIMIZED_BOTH
             }
-            if (state.placement != WindowPlacement.Floating || state.isMinimized) { lastKey = display.key; return }
+            if (state.placement != WindowPlacement.Floating || state.isMinimized || WindowsNativeFrame.isArranged(window)) {
+                lastKey = display.key
+                return
+            }
             val current = window.bounds
             val wanted = if (lastKey != null && lastKey != display.key) {
                 WindowMemory.size(display.key)?.let { (w, h) -> Rectangle(current.x, current.y, w, h) } ?: current

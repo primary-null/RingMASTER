@@ -1,4 +1,4 @@
-﻿package local.ringleader.desktop
+package local.ringleader.desktop
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -33,14 +33,16 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
     return if(i<16) Color(0xff000000L or ansi[i].toLong()) else if(i<232) { val n=i-16; fun part(v:Int): Int { return if(v==0) 0 else 55+40*v }; Color(part(n/36),part(n/6%6),part(n%6)) } else { val v=8+10*(i-232); Color(v,v,v) }
 }
 
-@Composable internal fun TerminalView(state: WorkspaceState, workspace: Workspace, target: TerminalTarget, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null) {
+@Composable internal fun TerminalView(state: WorkspaceState, workspace: Workspace, target: TerminalTarget, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null,
+    openUpgrade: (suspend () -> TerminalSession)? = null,
+) {
     var retry by remember(target) { mutableStateOf(0) }
     var session by remember(target,retry,state.connectionEpoch) { mutableStateOf<TerminalSession?>(null) }
     var reason by remember(target,retry,state.connectionEpoch) { mutableStateOf("Connecting") }
     DisposableEffect(target,retry,state.connectionEpoch) {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
         var opened: TerminalSession?=null
-        scope.launch { try { opened=workspace.openTerminal(target); session=opened } catch(e: CancellationException) { throw e } catch(e: Exception) { reason=e.message?.takeIf { !it.contains("ticket",true) && !it.contains("wss:") } ?: "The terminal could not connect." } }
+        scope.launch { try { opened=openUpgrade?.invoke() ?: workspace.openTerminal(target); session=opened } catch(e: CancellationException) { throw e } catch(e: Exception) { reason=e.message?.takeIf { !it.contains("ticket",true) && !it.contains("wss:") } ?: "The terminal could not connect." } }
         onDispose { scope.cancel(); opened?.close(); VncKeyboard.captured=false }
     }
     LaunchedEffect(state.overview,target,session) {
@@ -49,10 +51,10 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
     val model=session?.model
     val fallback=remember(target,retry) { TerminalModel() }
     DisposableEffect(fallback) { onDispose { fallback.close() } }
-    TerminalPane(model ?: fallback, session, reason, { retry++ }, modifier, onHostShortcut, onGuests)
+    TerminalPane(model ?: fallback, session, reason, if (openUpgrade == null) ({ retry++ }) else null, modifier, onHostShortcut, onGuests)
 }
 
-@Composable internal fun TerminalPane(model: TerminalModel, session: TerminalSession?, initialStatus: String, reconnect: () -> Unit, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null) {
+@Composable internal fun TerminalPane(model: TerminalModel, session: TerminalSession?, initialStatus: String, reconnect: (() -> Unit)?, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null) {
     var font by remember { mutableStateOf(13) }
     var tick by remember { mutableStateOf(0) }
     var offset by remember { mutableStateOf(0) }
@@ -114,7 +116,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
             Text(if (tick < 0) "" else session?.reason ?: pasteNotice ?: if(pasteLeft>0) "Pasting $pastePercent %" else if(session?.ready==true) "Connected $cols×$rows" else initialStatus,Modifier.weight(1f),color=if(ended || pasteNotice!=null) Tech.Amber else Tech.Muted,fontFamily=Tech.Mono,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             if (pasteLeft > 0) MiniAction("Stop paste",primary=true) { session?.stopPaste() }
             MiniAction("Copy") { copy() }; MiniAction("Paste",enabled=session?.ready==true && pasteLeft==0) { paste() }
-            MiniAction("Reconnect",primary=ended,onClick=reconnect)
+            if (reconnect != null) MiniAction("Reconnect", primary = ended, onClick = reconnect)
             MiniAction("−",enabled=font>9) { font-- }; Text("$font",color=Tech.Muted,fontSize=11.sp); MiniAction("+",enabled=font<28) { font++ }
             if (immersiveNow) {
                 if (onGuests != null) MiniAction("Guests ▾") { onGuests() }
