@@ -1,0 +1,31 @@
+name: Release helper
+
+# Temporary. Runs only from the release-helper branch: shows why a release build job failed.
+on:
+  push:
+    branches: [release-helper]
+
+permissions:
+  actions: read
+
+jobs:
+  diagnose:
+    name: Read the failed job
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Show the end of the failed step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151012567213/logs" > job.log
+          # Keep only the Gradle step, without timestamps, and show it as readable notes.
+          sed -E 's/^[0-9TZ:.-]+ //; s/\x1b\[[0-9;]*m//g' job.log \
+            | awk '/gradlew :core:test/ {on=1} /^Post job cleanup/ {on=0} on' > step.log
+          wc -l step.log
+          tail -n 120 step.log > tail.log
+          split -l 30 tail.log part.
+          for f in part.*; do
+            text=$(sed 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=$f::$text"
+          done
