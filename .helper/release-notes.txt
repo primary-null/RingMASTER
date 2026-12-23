@@ -1,0 +1,9 @@
+RingMASTER 0.28.1
+
+Improved
+- Browser mode: small changes on screen, such as typing or moving over a button, reach the browser with much less work for the computer running RingMASTER.
+
+Fixed
+- When a VPN tool prints more than RingMASTER accepts, the message now always says so. It could show an unrelated "stream closed" error instead.
+
+Validation scope: the automated tests passed on Windows, Debian 13, Ubuntu 26.04, Fedora 45 and Arch. Each package was installed, opened and removed on its system (the Linux ones in containers with a virtual screen). Browser mode was checked in the Windows app with a scripted browser session. The Engine is unchanged at version 0.2.0.
