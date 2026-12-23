@@ -1,0 +1,16 @@
+RingMASTER 0.28.0
+
+New
+- RingMASTER Engine for WSL. On Windows, RingMASTER can pair with an Engine inside one local WSL 2 distribution and list the Bluetooth and Wi-Fi radios it sees. It listens on this computer only and needs no Proxmox connection. Open Settings > RingMASTER Engine > "Set up WSL Engine…". Keep a WSL terminal open while you use it: Windows stops a distribution seconds after the last one closes.
+- Engine 0.2.0. Upgrading a guest keeps its pairing, and an upgrade that does not start goes back to the version that worked.
+- Lost the pairing token? Run the Engine's installer again with --new-token.
+
+Fixed
+- Engine setup can be retried after a failed pairing, and a dropped download no longer uses up the one-time link.
+- A radio check that timed out or was cut short now says so.
+- The Engine drops stalled connections, and wrong tokens from an address no longer lock out the right one.
+- Browser mode: the picture keeps up on high-density screens, where it could fall many seconds behind.
+- Browser mode: sign-in works on the standard ports 80 and 443, and signing out or stopping the server ends every open session.
+- Browser mode: a browser session no longer uses the Bluetooth, clipboard or service links of the computer running RingMASTER.
+
+Validation scope: the automated tests passed on Windows, Debian 13, Ubuntu 26.04, Fedora 45 and Arch. Each package was installed, opened and removed on its system (the Linux ones in containers with a virtual screen). The Engine's install, upgrade, rollback, new token and removal were run on real x86-64 and ARM64 Linux machines, and installing, restarting and removing it were checked in WSL. Browser mode was checked in a real browser. Not tested: installing the Engine into a VM from the app's own button, pairing the Windows app with a WSL Engine, and scans with real radios.
