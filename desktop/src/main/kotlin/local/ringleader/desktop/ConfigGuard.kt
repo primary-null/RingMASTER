@@ -82,7 +82,9 @@ class ConfigGuard(private val config: Path = profileFile().parent, private val v
         grantOwnerOnly(staging)
         try {
             val files = if (Files.isDirectory(config)) Files.walk(config).use { s -> s.filter { Files.isRegularFile(it,LinkOption.NOFOLLOW_LINKS) }
-                .filter { config.relativize(it).getName(0).toString() !in setOf("backups","plugins") }.toList() } else emptyList()
+                .filter { config.relativize(it).getName(0).toString() !in setOf("backups","plugins") }
+                // A run marker says that one process is running now. It comes and goes, and restored later it would report a crash that never was.
+                .filter { !CrashLog.isMarkerFileName(it.fileName.toString()) }.toList() } else emptyList()
             val backgrounds = files.filter { config.relativize(it).getName(0).toString() == "backgrounds" }
             val includeBackgrounds = backgrounds.sumOf { Files.size(it) } <= 20L * 1024 * 1024
             files.filter { includeBackgrounds || it !in backgrounds }.forEach {

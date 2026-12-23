@@ -21,7 +21,8 @@ data class ScanNetwork(val source: ScanInterface, val cidr: String?, val reason:
     /** The ports to probe on this network's addresses. Null: the scan's own. */
     val ports: List<Int>? = null)
 data class NetworkPlan(val networks: List<ScanNetwork>) {
-    val addresses get() = networks.flatMap { it.addresses }.distinct()
+    /** Every address of the plan once, in plan order. Worked out on first use and kept: a running scan asks for it with every update. */
+    val addresses: List<String> by lazy { networks.flatMap { it.addresses }.distinct() }
 }
 enum class ScanKind { PVE, PBS, PDM, PIHOLE, ADGUARD, HOME_ASSISTANT, WEB }
 data class ScanHit(val ip: String, val port: Int, val secure: Boolean, val kind: ScanKind,

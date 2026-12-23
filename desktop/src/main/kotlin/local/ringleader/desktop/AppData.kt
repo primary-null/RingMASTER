@@ -62,6 +62,7 @@ object AppData {
         "Configuration backups",
         "Schedules, background access and run history",
         "Watched resources, notification history and alert preferences",
+        "Crash log, if one was written",
         "A leftover console browser profile, if one is in the cache",
         REMEMBERED,
     )

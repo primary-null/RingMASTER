@@ -3,8 +3,9 @@ package local.ringleader.desktop
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import local.ringleader.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 /**
  * The line over the results. A network that was only cut down (the /24 around this computer, of a /22) never ends as "Complete": the
@@ -185,7 +187,11 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
     val knownNow = if (known == ScanKnown.NONE) ScanKnown(origins = origins) else known
     SideEffect { session.known = knownNow }
     // The plan is read once when the page opens with nothing scanned yet; a finished scan keeps its page, and Start reads again when the last read is old.
-    LaunchedEffect(Unit) { if (session.progress == null && !session.running) session.refresh() }
+    // Its answers wait until the page has come in: rows that arrive during the change would make it jerk.
+    val settled = LocalPageSettled.current
+    LaunchedEffect(Unit) {
+        if (session.progress == null && !session.running) session.refresh(settled = { snapshotFlow { settled() }.first { it } })
+    }
     // The page takes the keyboard when it opens, so F5 and Enter reach it; Tab goes on from there.
     val pageFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { pageFocus.requestFocus() } }
@@ -233,7 +239,10 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
             Column(Modifier.focusGlow(scanLit, scanLit != 0L), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
                 Text(scanStatusLine(p, session.running, session.durationSeconds, devices.size), style=MaterialTheme.typography.bodySmall)
                 p.notes.forEach { Text(it, color = Tech.Amber, fontSize = 12.sp) }
-                TechProgress(fraction = if (p.total == 0) 0f else p.scanned.toFloat() / p.total)
+                TechProgress(
+                    fraction = if (p.total == 0) 0f else p.scanned.toFloat() / p.total,
+                    waiting = session.running && p.phase != ScanPhase.Sweeping,
+                )
             }
             ScanNetworkChips(p, session.running)
             Row(horizontalArrangement=Arrangement.spacedBy(Tech.Space8)) { listOf("All","Proxmox","Services").forEachIndexed { i,label -> MiniAction("$label ${scanDeviceCounts(devices, p.hits)[i]}",primary=filter==i) {filter=i} } }
@@ -257,7 +266,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
                     }
                 }
             }
-            val services = sortedServices(p.hits,addressSort)
+            val services = remember(p.hits, addressSort) { sortedServices(p.hits, addressSort) }
             if(filter != 1 && services.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { SectionLabel("Services"); MiniAction("Sort: ${if(addressSort) "Address" else "Name"}") { addressSort = !addressSort } }
                 TechPanel(Modifier.fillMaxWidth()) {
@@ -352,13 +361,23 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
                         Text(if (swept) (if (cut) "${n.cidr} of ${n.realCidr}" else n.cidr.orEmpty()) else n.reason.orEmpty().lowercase(), Modifier.identity(), fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Muted)
                         progress?.let { Text(it, fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Muted) }
                     }
-                    if (swept && tally != null) Canvas(Modifier.fillMaxWidth().height(2.dp)) {
-                        drawRect(Tech.Edge)
-                        drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(size.width * (if (done) 1f else if (tally.total == 0) 0f else tally.scanned.toFloat() / tally.total), size.height))
+                    if (swept && tally != null) {
+                        val target = if (done) 1f else if (tally.total == 0) 0f else tally.scanned.toFloat() / tally.total
+                        key(n.cidr) { ScanNetworkBar(target) }
                     }
                 }
             }
         }
+    }
+}
+
+/** Smooth 2 dp fill under one network chip, reading its animated state only at draw time. */
+@Composable private fun ScanNetworkBar(fraction: Float) {
+    val smooth = rememberSmoothFraction(fraction)
+    Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+        drawRect(Tech.Edge)
+        val fill = size.width * smooth.value
+        if (fill > 0f) drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(fill, size.height))
     }
 }
 
@@ -506,9 +525,73 @@ internal class ScanGridLayout(plan: NetworkPlan) {
     }
     /** Cell numbers (row * 64 + column) in the order the scanner takes the addresses. */
     val order: IntArray = plan.addresses.map { cell(it).let { (col, row) -> row * 64 + col } }.toIntArray()
+    /** Every cell `0 until rows * 64` once: first the distinct in-range cells of [order] in sweep order, then the rest ascending. */
+    val drawOrder: IntArray
+    private val sweptPrefix: IntArray
+
+    init {
+        val total = rows * 64
+        val seen = BooleanArray(total)
+        val draw = IntArray(total)
+        val prefix = IntArray(order.size + 1)
+        var count = 0
+        for (i in order.indices) {
+            val idx = order[i]
+            if (idx in 0 until total && !seen[idx]) {
+                seen[idx] = true
+                draw[count++] = idx
+            }
+            prefix[i + 1] = count
+        }
+        for (idx in 0 until total) if (!seen[idx]) draw[count++] = idx
+        drawOrder = draw
+        sweptPrefix = prefix
+    }
+
+    /** Distinct in-range cells covered by the first [done] addresses; `drawOrder[0 until sweptCells(done)]` is that exact set. */
+    fun sweptCells(done: Int): Int = sweptPrefix[done.coerceIn(0, order.size)]
 }
 private val SINGLE_GRID = ScanGridLayout(NetworkPlan(emptyList()))
 private const val DOT_FADE_MS = 150L
+
+/** Cached dot centres in [ScanGridLayout.drawOrder] order, rebuilt only when the layout or canvas size changes. */
+private class GridPointCache {
+    private var layout: ScanGridLayout? = null
+    private var width: Float = -1f
+    private var height: Float = -1f
+    private var points: List<Offset> = emptyList()
+
+    fun pointsFor(layout: ScanGridLayout, width: Float, height: Float): List<Offset> {
+        if (this.layout === layout && this.width == width && this.height == height) return points
+        this.layout = layout
+        this.width = width
+        this.height = height
+        val rows = layout.rows
+        val order = layout.drawOrder
+        val cellW = width / 64f
+        val cellH = height / rows
+        points = List(order.size) { i ->
+            val n = order[i]
+            Offset((n % 64 + .5f) * cellW, (n / 64 + .5f) * cellH)
+        }
+        return points
+    }
+}
+
+private class HitSpot(val hit: ScanHit, val col: Int, val row: Int)
+
+private fun dotFade(
+    origin: String,
+    known: Set<String>,
+    births: Map<String, Long>,
+    clockNs: Long,
+    reduced: Boolean,
+): Float {
+    if (reduced) return 1f
+    if (origin !in known) return 0f
+    val bornNs = births[origin] ?: return 1f
+    return ((clockNs - bornNs) / 1_000_000f / DOT_FADE_MS).coerceIn(0f, 1f)
+}
 
 /** The hit whose dot is within [reach] pixels of [pos] on a grid canvas of [width] x [height], nearest first. */
 internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: Float, reach: Float, layout: ScanGridLayout = SINGLE_GRID): ScanHit? {
@@ -519,31 +602,79 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
 
 @Composable private fun ScanGrid(p: NetworkProgress, running: Boolean, hovered: String?, onHover: (String?) -> Unit, onPick: (String) -> Unit) {
     val motion = LocalMotion.current
-    val progress by animateFloatAsState(if(p.total == 0) 0f else p.scanned.toFloat()/p.total, if (motion.reduced) snap() else motion.productive(MotionDur.Standard))
+    val reduced = LocalReduceMotion.current || motion.reduced
+    val smoothProgress = rememberSmoothFraction(if (p.total == 0) 0f else p.scanned.toFloat() / p.total)
     // Radar ping: every new hit fades in and sends out one ring (at most 12 alive, 6 on Lite, none under Reduced, one per 30 ms).
-    // Hits already listed when this page opens are not announced again, and the frame loop ends with the last ring.
+    // Hits already listed when this page opens are not announced again, and the frame loop suspends while nothing is animating.
     val field = remember(motion.ringBudget) { PingField(motion.ringBudget) }
     val layout = remember(p.plan) { ScanGridLayout(p.plan) }
+    val spots = remember(p.hits, layout) {
+        p.hits.map { hit ->
+            val (col, row) = layout.cell(hit.ip)
+            HitSpot(hit, col, row)
+        }
+    }
+    val pointCache = remember { GridPointCache() }
     val known = remember { HashSet<String>().also { set -> p.hits.forEach { set.add(it.origin) } } }
     val births = remember { HashMap<String, Long>() }
-    var frameMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(p.hits.size, field) {
-        if (p.hits.isEmpty()) known.clear()
-        val fresh = p.hits.filter { known.add(it.origin) }
-        if (fresh.isEmpty()) return@LaunchedEffect
+    var frameNanos by remember { mutableLongStateOf(Long.MIN_VALUE) }
+    val hits by rememberUpdatedState(p.hits)
+    val grid by rememberUpdatedState(layout)
+    val currentReduced by rememberUpdatedState(reduced)
+    LaunchedEffect(field) {
         val kinds = ScanKind.entries
-        val first = withFrameNanos { it } / 1_000_000L
-        for (hit in fresh) {
-            births[hit.origin] = first
-            val (col, row) = layout.cell(hit.ip)
-            field.enqueue((col + .5f) / 64f, (row + .5f) / layout.rows, kinds.indexOf(hit.kind))
+        val fadeNanos = DOT_FADE_MS * 1_000_000L
+        var hasBirth = false
+        var lastBirthNs = 0L
+
+        fun ingest(current: List<ScanHit>, nowNs: Long) {
+            if (current.isEmpty()) {
+                known.clear()
+                births.clear()
+                hasBirth = false
+                return
+            }
+            val lay = grid
+            val noMotion = currentReduced
+            var added = false
+            for (hit in current) {
+                if (!known.add(hit.origin)) continue
+                if (!noMotion) {
+                    births[hit.origin] = nowNs
+                    val (col, row) = lay.cell(hit.ip)
+                    field.enqueue((col + .5f) / 64f, (row + .5f) / lay.rows, kinds.indexOf(hit.kind))
+                    added = true
+                }
+            }
+            if (added) {
+                lastBirthNs = nowNs
+                hasBirth = true
+            }
         }
-        var now = first
-        while (isActive && (field.busy || now - first < DOT_FADE_MS)) {
-            field.step(now); frameMs = now
-            now = withFrameNanos { it } / 1_000_000L
+
+        while (isActive) {
+            snapshotFlow { hits to currentReduced }.first { (current, noMotion) ->
+                if (current.isEmpty()) {
+                    known.clear()
+                    births.clear()
+                    hasBirth = false
+                    false
+                } else if (noMotion) {
+                    current.forEach { known.add(it.origin) }
+                    false
+                } else {
+                    current.any { it.origin !in known }
+                }
+            }
+            var nowNs = withFrameNanos { it }
+            while (isActive) {
+                ingest(hits, nowNs)
+                field.step(Math.floorDiv(nowNs, 1_000_000L))
+                frameNanos = nowNs
+                if (currentReduced || (!field.busy && (!hasBirth || nowNs - lastBirthNs >= fadeNanos))) break
+                nowNs = withFrameNanos { it }
+            }
         }
-        frameMs = now
     }
     TechPanel(Modifier.fillMaxWidth(), padding=8.dp) {
         var canvasWidth by remember { mutableStateOf(1f) }
@@ -556,47 +687,67 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
                 Modifier.weight(1f).then(if (readout != null) Modifier.identity() else Modifier), fontFamily=Tech.Mono, fontSize=11.sp, color=if (readout != null) Tech.Ink else Tech.Muted,
                 maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign=androidx.compose.ui.text.style.TextAlign.End)
         }
-        val hits by rememberUpdatedState(p.hits)
-        val grid by rememberUpdatedState(layout)
         // One 64 x 4 strip per swept network, each as tall as the single grid was.
         Canvas(Modifier.fillMaxWidth().height(64.dp * layout.strips).onSizeChanged { canvasWidth=it.width.toFloat();canvasHeight=it.height.toFloat() }
             .pointerHoverIcon(if (readout != null) PointerIcon.Hand else PointerIcon.Default)
             .onPointerEvent(PointerEventType.Move) { event -> onHover(gridHitAt(hits, event.changes.firstOrNull()?.position, canvasWidth, canvasHeight, 12.dp.toPx(), grid)?.origin) }
             .onPointerEvent(PointerEventType.Exit) { onHover(null) }
             .pointerInput(Unit) { detectTapGestures(onTap = { pos -> gridHitAt(hits, pos, canvasWidth, canvasHeight, 12.dp.toPx(), grid)?.let { onPick(it.origin) } }) }) {
-            val cols=64; val rows=layout.rows
+            val cols = 64
+            val rows = layout.rows
+            val progress = smoothProgress.value
             // Amber marks the addresses already taken, in the scanner's order.
-            val swept = BooleanArray(cols*rows)
+            val points = pointCache.pointsFor(layout, size.width, size.height)
             val done = (progress * layout.order.size).toInt().coerceIn(0, layout.order.size)
-            for (i in 0 until done) layout.order[i].takeIf { it in swept.indices }?.let { swept[it] = true }
-            repeat(cols*rows) { n ->
-                val x=(n%cols+.5f)*size.width/cols; val y=(n/cols+.5f)*size.height/rows
-                drawCircle(if(swept[n]) Tech.Amber.copy(alpha=.6f) else Tech.Edge,1.dp.toPx(),Offset(x,y))
+            val sweptCount = layout.sweptCells(done)
+            val dotWidth = 2.dp.toPx()
+            if (sweptCount > 0) {
+                drawPoints(points.subList(0, sweptCount), PointMode.Points, Tech.Amber.copy(alpha = .6f), strokeWidth = dotWidth, cap = StrokeCap.Round)
             }
-            for (s in 1 until layout.strips) { val y = s*size.height/layout.strips; drawLine(Tech.Edge, Offset(0f,y), Offset(size.width,y), 1.dp.toPx()) }
-            val clock = frameMs
-            p.hits.forEach { hit ->
-                val (col, row) = layout.cell(hit.ip)
-                val color=hit.kind.tint
-                val center=Offset((col+.5f)*size.width/cols,(row+.5f)*size.height/rows)
-                val born = births[hit.origin]
-                val fade = if (born == null) 1f else ((clock - born).toFloat() / DOT_FADE_MS).coerceIn(0f, 1f)
-                // Sizes in dp, so the dots keep their size on high-density displays and at larger interface sizes.
-                drawCircle(color.copy(alpha=fade),if(hovered==hit.origin) 5.dp.toPx() else 3.dp.toPx(),center); drawCircle(color.copy(alpha=(if(hovered==hit.origin) .7f else .3f)*fade),5.5.dp.toPx(),center,style=Stroke(1.dp.toPx()))
+            if (sweptCount < points.size) {
+                drawPoints(points.subList(sweptCount, points.size), PointMode.Points, Tech.Edge, strokeWidth = dotWidth, cap = StrokeCap.Round)
             }
-            // One thin ring per new hit, growing from 0.85 to 2.5 times the dot while it fades (Polaris pulse), additive light.
-            if (field.busy) {
-                val kinds = ScanKind.entries
-                val gain = motion.lightGain * lightScale()
-                field.forEachAlive(clock) { x, y, kind, t ->
-                    drawCircle(kinds[kind.coerceIn(0, kinds.lastIndex)].tint, 6.dp.toPx() * pingScale(t), Offset(x * size.width, y * size.height), alpha = pingAlpha(t) * gain, style = Stroke(1.dp.toPx()), blendMode = lightBlend())
+            for (s in 1 until layout.strips) {
+                val y = s * size.height / layout.strips
+                drawLine(Tech.Edge, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            }
+            val clockNs = frameNanos
+            spots.forEach { spot ->
+                val hit = spot.hit
+                val fade = dotFade(hit.origin, known, births, clockNs, reduced)
+                if (fade > 0f) {
+                    val color = hit.kind.tint
+                    val center = Offset((spot.col + .5f) * size.width / cols, (spot.row + .5f) * size.height / rows)
+                    val isHovered = hovered == hit.origin
+                    // Sizes in dp, so the dots keep their size on high-density displays and at larger interface sizes.
+                    drawCircle(color.copy(alpha = fade), if (isHovered) 5.dp.toPx() else 3.dp.toPx(), center)
+                    drawCircle(color.copy(alpha = (if (isHovered) .7f else .3f) * fade), 5.5.dp.toPx(), center, style = Stroke(1.dp.toPx()))
                 }
             }
-            if(running) {
+            // One thin ring per new hit, growing from 0.85 to 2.5 times the dot while it fades (Polaris pulse), additive light.
+            if (!reduced && field.busy) {
+                val kinds = ScanKind.entries
+                val gain = motion.lightGain * lightScale()
+                val clockMs = Math.floorDiv(clockNs, 1_000_000L)
+                val subStep = (clockNs - clockMs * 1_000_000L) / 1_000_000f / field.lifeMs
+                field.forEachAlive(clockMs) { x, y, kind, t ->
+                    val smoothT = (t + subStep).coerceIn(0f, 1f)
+                    drawCircle(
+                        kinds[kind.coerceIn(0, kinds.lastIndex)].tint,
+                        6.dp.toPx() * pingScale(smoothT),
+                        Offset(x * size.width, y * size.height),
+                        alpha = pingAlpha(smoothT) * gain,
+                        style = Stroke(1.dp.toPx()),
+                        blendMode = lightBlend(),
+                    )
+                }
+            }
+            if (running) {
                 val total = progress * layout.strips
                 val strip = total.toInt().coerceIn(0, layout.strips - 1)
-                val x = (total - strip).coerceIn(0f, 1f) * size.width; val top = strip * size.height / layout.strips
-                drawLine(Tech.Amber,Offset(x,top),Offset(x,top + size.height/layout.strips),1.dp.toPx())
+                val x = (total - strip).coerceIn(0f, 1f) * size.width
+                val top = strip * size.height / layout.strips
+                drawLine(Tech.Amber, Offset(x, top), Offset(x, top + size.height / layout.strips), 1.dp.toPx())
             }
         }
     }

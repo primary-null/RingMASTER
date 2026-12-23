@@ -62,4 +62,37 @@ class ScanGridLayoutTest {
     @Test fun helpTextNamesEveryProbedPort() {
         for (port in LAN_SCAN_PORTS) assertTrue(port.toString() in SCAN_HELP, "$port")
     }
+
+    private fun checkDrawOrderMatchesBooleanArray(layout: ScanGridLayout) {
+        val total = layout.rows * 64
+        assertEquals(total, layout.drawOrder.size)
+        assertEquals((0 until total).toSet(), layout.drawOrder.toSet(), "drawOrder is a permutation of all cells")
+        val points = listOf(-1, 0, 1, layout.order.size / 2, layout.order.size, layout.order.size + 10)
+        for (done in points) {
+            val expected = BooleanArray(total)
+            val clamped = done.coerceIn(0, layout.order.size)
+            for (i in 0 until clamped) layout.order[i].takeIf { it in expected.indices }?.let { expected[it] = true }
+            val expectedSet = (0 until total).filter { expected[it] }.toSet()
+            val sweptCount = layout.sweptCells(done)
+            val actualSet = (0 until sweptCount).map { layout.drawOrder[it] }.toSet()
+            assertEquals(expectedSet.size, sweptCount, "sweptCells($done)")
+            assertEquals(expectedSet, actualSet, "swept set at done=$done")
+        }
+    }
+
+    @Test fun drawOrderAndSweptCellsMatchBooleanArrayReference() {
+        val one = ScanRules.plan(listOf(ScanInterface("Ethernet", "192.0.2.2", 24)))
+        val duplicates = NetworkPlan(listOf(
+            ScanNetwork(
+                ScanInterface("lo", "10.0.0.1", 24),
+                cidr = null,
+                reason = null,
+                addresses = listOf("10.0.0.5", "10.0.0.9", "10.0.1.5", "10.0.0.12"),
+            ),
+        ))
+        checkDrawOrderMatchesBooleanArray(ScanGridLayout(one))
+        checkDrawOrderMatchesBooleanArray(ScanGridLayout(twoNetworks))
+        checkDrawOrderMatchesBooleanArray(ScanGridLayout(NetworkPlan(emptyList())))
+        checkDrawOrderMatchesBooleanArray(ScanGridLayout(duplicates))
+    }
 }

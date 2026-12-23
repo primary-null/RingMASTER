@@ -142,16 +142,22 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
     /**
      * Reads this computer's cards, adapters and routes. Once per visit to the page, and again on request; while the page is open
      * the answer is kept. A read that fails leaves the cards' own networks on the plan and says so ([ScanPlanView.problem]).
+     * The reading starts at once; its answers are shown when [settled] returns, so a page that is still coming in does not grow
+     * rows on the way. It waits [SETTLE_WAIT_MS] at most: a page that left before it settled must not hold the read.
      */
-    fun refresh(force: Boolean = false) {
+    fun refresh(force: Boolean = false, settled: suspend () -> Unit = {}) {
         if (reading) return
         if (!force && cards != null && !readIsOld()) return
         reading = true
         reader = scope.launch {
             try {
-                approved = withContext(Dispatchers.IO) { runCatching { env.approvedCertificates() }.getOrDefault(emptyMap()) }
-                cards = withContext(Dispatchers.IO) { runCatching { env.cards() }.getOrDefault(emptyList()) }
-                facts = try { env.facts() } catch (e: CancellationException) { throw e } catch (e: Exception) { NetworkFactsRead(null, "This computer's routes could not be read.") }
+                val (certificates, own) = withContext(Dispatchers.IO) {
+                    runCatching { env.approvedCertificates() }.getOrDefault(emptyMap()) to runCatching { env.cards() }.getOrDefault(emptyList())
+                }
+                withTimeoutOrNull(SETTLE_WAIT_MS) { settled() }
+                approved = certificates; cards = own
+                // Off the window's thread as a whole: what the system answers is also taken apart there.
+                facts = try { withContext(Dispatchers.IO) { env.facts() } } catch (e: CancellationException) { throw e } catch (e: Exception) { NetworkFactsRead(null, "This computer's routes could not be read.") }
                 readAt = System.nanoTime()
             } finally { reading = false }
         }
@@ -189,6 +195,7 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
         /** A read of this computer's networks is good for this long. */
         const val READ_VALID_NANOS = 30_000_000_000L
         const val START_WAITS_MS = 30_000L
+        const val SETTLE_WAIT_MS = 1_000L
     }
 }
 
