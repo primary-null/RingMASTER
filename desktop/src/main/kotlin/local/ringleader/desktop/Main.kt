@@ -35,16 +35,19 @@ fun main(args: Array<String>) {
     // HTTP request, and then never re-sends a POST whose answer was lost. Mutations already use a one-shot socket and the
     // login posts in streaming mode, which the JDK never re-sends either.
     System.setProperty("sun.net.http.retryPost", "false")
+    val crashes = runCatching { CrashLog(AppData.configDir, AppVersion.value).also { it.install() } }.getOrNull()
     ConfigGuard().startup()
     val options = local.ringleader.desktop.web.parseWebArgs(args.toList())
     if (options != null) {
         System.setProperty("java.awt.headless", "true")
         Appearance.load()
         Appearance.useBrowserDisplay()
+        crashes?.watchRun()
         local.ringleader.desktop.web.WebServer(options).start(true)
     } else {
         // One process per config store owns the scheduler. A second launch asks the owner to show its window and exits.
         val resident = ResidentRuntime.start() ?: return
+        crashes?.watchRun()
         desktopMain(resident)
     }
 }
