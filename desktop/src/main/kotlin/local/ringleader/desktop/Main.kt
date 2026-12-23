@@ -28,6 +28,10 @@ import kotlinx.coroutines.withContext
 import local.ringleader.core.*
 
 fun main(args: Array<String>) {
+    if (args.size == 1 && args[0] == "--mcp") {
+        McpBridge.start()
+        return
+    }
     // First, before anything resolves a name or connects: one proxy policy and the name-lookup hook (see NetworkDefaults).
     // This is the only entry point: the window, the resident process and the browser-hosted mode all start here.
     NetworkDefaults.install()
@@ -273,6 +277,10 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
         Sessions(scope) { Workspace(scope, guestBluetoothGateway = GuestEngine.hub.bluetoothGateway(), guestRadioGateway = GuestEngine.hub.radioGateway()) }
     }
     val desk = remember { ProfileDesk(sessions.state.value.active.workspace, ProfileStore(profileFile()).apply { onNewerSchema = SaveStatus::notice }, vault = SystemVault.forHost(host.web), rememberedProfiles = RememberedProfiles(profileFile().resolveSibling("remembered.json"))).also(sessions::bind) }
+    SideEffect { desk.aiSharing = resident?.aiSharing }
+    val aiSharingController = remember(resident) {
+        resident?.sharingController(sessions)
+    }
     DisposableEffect(sessions) { onDispose { desk.close(); sessions.close() } }
     val sessionsState by sessions.state.collectAsState()
     DisposableEffect(residentAlerts, sessions) {
@@ -364,11 +372,22 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     LaunchedEffect(residentAlerts, deskState.profiles) {
         residentAlerts?.let { owner -> withContext(kotlinx.coroutines.Dispatchers.IO) { owner.watcher.profilesChanged(deskState.profiles) } }
     }
+    LaunchedEffect(resident, deskState.profiles, deskState.trustGeneration) {
+        resident?.aiSharing?.refresh()
+    }
     val alerts = LocalAlerts.current ?: alertsSource?.let { rememberAlertsUi(it, inViewScope, deskState.profiles) }
     val watcherOn = alerts?.watcher != null
     LaunchedEffect(watcherOn) { if (!watcherOn && page == WATCHER_PAGE) page = "Desk" }
     LaunchedEffect(alerts?.notices != null) { if (alerts?.notices == null) noticesOpen = false }
-    if (settingsOpen) CompositionLocalProvider(LocalDiagnosticSessions provides diagnosticSessions, LocalEngineHub provides GuestEngine.hub) { SettingsDialog(state, workspace, settingsSection, { settingsSection = it }, { settingsOpen = false }) { host.windowControls?.quit?.invoke() } }
+    if (settingsOpen) CompositionLocalProvider(
+        LocalDiagnosticSessions provides diagnosticSessions,
+        LocalEngineHub provides GuestEngine.hub,
+        LocalAiSharing provides aiSharingController,
+    ) {
+        SettingsDialog(state, workspace, settingsSection, { settingsSection = it }, { settingsOpen = false }) {
+            host.windowControls?.quit?.invoke()
+        }
+    }
     if (resident != null) {
         val immersive = LocalImmersive.current
         LaunchedEffect(resident.trayRequest) {

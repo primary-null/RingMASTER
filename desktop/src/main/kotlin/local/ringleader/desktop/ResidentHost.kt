@@ -182,7 +182,15 @@ internal class ResidentRuntime(
     private val consoles: () -> Unit = { ConsoleHost.close() },
     val alerts: DesktopAlerts? = null,
     private val browserServer: () -> Unit = { DesktopBrowserServer.close() },
+    val aiSharing: AiSharingService? = null,
+    val aiActivity: AiActivityLog? = null,
+    aiInventory: AiInventoryService = LiveAiInventoryService(),
 ) {
+    private val mcpHandler: LiveMcpHandler? = aiSharing?.let { LiveMcpHandler(it, aiInventory, aiActivity) }
+
+    init {
+        aiSharing?.onProfileRevoked = { profileId -> mcpHandler?.cancelConnection(profileId) }
+    }
     var windowVisible by mutableStateOf(true); private set
     /** Bumped to raise the window over others. */
     var raiseToken by mutableStateOf(0); private set
@@ -197,6 +205,9 @@ internal class ResidentRuntime(
     var quitPrompt by mutableStateOf(false)
     private var tray: TrayPort? = null
     private var channel: InstanceChannel? = null
+    private val mcpGate = Any()
+    private var mcpDir: Path? = null
+    private var mcpChannel: McpChannel? = null
     private var exit: (() -> Unit)? = null
     @Volatile private var quitting = false
 
@@ -213,7 +224,44 @@ internal class ResidentRuntime(
     /** The lock owner listens for a second launch, which only ever asks this process to show its window. */
     internal fun serve(dir: Path) {
         channel = InstanceChannel.serve(dir) { request -> show(if (request == "SHOW-SCHEDULES") "Schedules" else null) }
+        if (lock != null) {
+            synchronized(mcpGate) { mcpDir = dir }
+            syncMcpChannel(aiSharing?.isEnabled ?: AiSharingStore.isEnabledIn(dir), sweepWhenOff = true)
+        }
     }
+
+    /** Starts or stops the local MCP channel without a restart. Only the instance-lock owner may listen. */
+    internal fun syncMcpChannel(enabled: Boolean, sweepWhenOff: Boolean = false) {
+        if (!enabled || quitting) mcpHandler?.cancelAll()
+        // Closing stays inside the gate: a channel cleans up its socket and token, which must not be its successor's.
+        synchronized(mcpGate) {
+            val dir = mcpDir
+            if (lock == null || dir == null || quitting || !enabled) {
+                if (mcpChannel == null && sweepWhenOff && lock != null && dir != null && !quitting) {
+                    McpChannel.startIfEnabled(dir, enabled = false)
+                }
+                mcpChannel?.close()
+                mcpChannel = null
+            } else {
+                if (mcpChannel == null) {
+                    val activeHandler = mcpHandler ?: McpHandler { McpReply.Error(McpError.SHARING_OFF) }
+                    mcpChannel = McpChannel.startIfEnabled(dir, enabled = true, handler = activeHandler)
+                }
+            }
+        }
+    }
+
+    /** Ends active MCP sessions via [McpChannel.disconnectAll] and stops the channel. */
+    internal fun disconnectMcp(): Boolean {
+        mcpHandler?.cancelAll()
+        return synchronized(mcpGate) {
+            val current = mcpChannel ?: return false
+            mcpChannel = null
+            current.disconnectAll().also { current.close() }
+        }
+    }
+
+    internal fun isMcpRunning(): Boolean = synchronized(mcpGate) { mcpChannel != null }
 
     /** Call on the UI thread once the window exists. Installs the tray when the platform offers one. */
     fun installTray() {
@@ -285,6 +333,9 @@ internal class ResidentRuntime(
         windowVisible = false
         tray?.remove()
         Thread({
+            closeMcpChannel()
+            mcpHandler?.awaitIdle(500L)
+            aiActivity?.flushAndClose(Duration.ofSeconds(2))
             stopEngine(Duration.ofSeconds(5))
             runCatching { browserServer() }
             javax.swing.SwingUtilities.invokeLater {
@@ -302,16 +353,30 @@ internal class ResidentRuntime(
         return stopped && (alerts?.shutdown(timeout) ?: true)
     }
 
-    suspend fun clearData(clear: () -> List<String>, timeout: Duration = Duration.ofSeconds(5)): List<String> =
-        if (prepareForClear(timeout)) clear()
-        else listOf("Background work is still stopping. Nothing was cleared. Quit RingMASTER and retry after it stops.")
+    suspend fun clearData(clear: () -> List<String>, timeout: Duration = Duration.ofSeconds(5)): List<String> {
+        if (!prepareForClear(timeout)) return listOf("Background work is still stopping. Nothing was cleared. Quit RingMASTER and retry after it stops.")
+        disconnectMcp()
+        aiSharing?.disconnectAi()
+        aiActivity?.shutdownForClear(timeout)
+        return clear()
+    }
 
     private fun stopEngine(timeout: Duration) {
         runCatching { runBlocking { engine?.shutdown(timeout); alerts?.shutdown(timeout) } }
         runCatching { engineScope?.cancel() }
     }
 
-    private fun release() {
+    private fun closeMcpChannel() {
+        mcpHandler?.cancelAll()
+        synchronized(mcpGate) {
+            mcpChannel?.close()
+            mcpChannel = null
+        }
+    }
+
+    @Synchronized private fun release() {
+        closeMcpChannel()
+        aiActivity?.flushAndClose(Duration.ofSeconds(1))
         channel?.close()
         lock?.release()
     }
@@ -343,7 +408,21 @@ internal class ResidentRuntime(
                         approvedCertificates = { CertificateTrustStore(dir.resolve("certificates.json")).load() },
                     )
                     engine.start()
-                    ResidentRuntime(engine, null, outcome.lock, scope, alerts = DesktopAlerts(dir, engine.state)).also { runtime ->
+                    val sharing = AiSharingService(
+                        store = AiSharingStore(AiSharingStore.inDirectory(dir)),
+                        vault = SystemVault.instance,
+                        gateway = LiveReadOnlyTokenGateway(),
+                        profiles = { ProfileStore(dir.resolve("profiles.json")).load() },
+                        approvedCertificates = { CertificateTrustStore(dir.resolve("certificates.json")).load() },
+                    )
+                    val activity = AiActivityLog(AiActivityStore(AiActivityStore.inDirectory(dir)), scope)
+                    ResidentRuntime(
+                        engine, null, outcome.lock, scope,
+                        alerts = DesktopAlerts(dir, engine.state),
+                        aiSharing = sharing,
+                        aiActivity = activity,
+                    ).also { runtime ->
+                        sharing.onEnabledChanged = { on -> runtime.syncMcpChannel(on) }
                         runtime.alerts?.onOpen = { runtime.show() }
                         runtime.serve(dir)
                     }

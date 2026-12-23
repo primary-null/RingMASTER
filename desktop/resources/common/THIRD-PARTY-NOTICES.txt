@@ -38,6 +38,35 @@ Apache HttpComponents Core 5.4.4 (org.apache.httpcomponents.core5:httpcore5)
   https://hc.apache.org/httpcomponents-core-5.4.x/
   https://www.apache.org/licenses/LICENSE-2.0
 
+MCP Kotlin SDK (io.modelcontextprotocol:kotlin-sdk-server and kotlin-sdk-core 0.16.0)
+  Implements the MCP stdio protocol for the RingMASTER trial.
+  Copyright (c) 2024-2026 Model Context Protocol a Series of LF Projects, LLC.
+  License: Apache-2.0 and MIT, as described in the SDK's licensing transition.
+  See MCP-KOTLIN-SDK-LICENSE.txt for the upstream licence text.
+  https://github.com/modelcontextprotocol/kotlin-sdk/blob/0.16.0/LICENSE
+
+kotlin-logging (io.github.oshai:kotlin-logging 8.0.4)
+  Logging facade used by the MCP Kotlin SDK.
+  License: Apache License 2.0.
+  https://github.com/oshai/kotlin-logging
+  https://www.apache.org/licenses/LICENSE-2.0
+
+Ktor modules used by the MCP Kotlin SDK (3.5.2)
+  ktor-server-sse, ktor-sse, ktor-server-content-negotiation,
+  ktor-serialization-kotlinx-json and ktor-serialization-kotlinx.
+  Copyright JetBrains s.r.o. and contributors.
+  License: Apache License 2.0.
+  https://github.com/ktorio/ktor
+  https://www.apache.org/licenses/LICENSE-2.0
+
+kotlinx libraries used by the MCP Kotlin SDK
+  kotlinx-collections-immutable (0.5.2) and kotlinx-serialization-json-io (1.11.0).
+  Copyright JetBrains s.r.o. and contributors.
+  License: Apache License 2.0.
+  https://github.com/Kotlin/kotlinx.collections.immutable
+  https://github.com/Kotlin/kotlinx.serialization
+  https://www.apache.org/licenses/LICENSE-2.0
+
 Other libraries (Kotlin, kotlinx, Compose Multiplatform, AndroidX, Ktor,
 Netty, Gson, Typesafe Config, Apache Commons, JCEF, Skiko) are
 distributed under the Apache License 2.0 or BSD-style licenses. SLF4J

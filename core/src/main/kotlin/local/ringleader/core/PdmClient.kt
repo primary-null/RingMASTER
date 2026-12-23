@@ -17,7 +17,7 @@ const val PDM_REQUEST_REFUSAL = "A direct connection cannot use the PDM resource
 
 data class PdmRemoteRecord(val id: String, val product: String, val error: String? = null)
 
-data class PdmResourceGroup(val scope: String, val error: String?, val guests: List<Guest>)
+data class PdmResourceGroup(val scope: String, val error: String?, val guests: List<Guest>, val nodes: List<String> = emptyList())
 
 data class PdmFleetDocument(
     val version: String,
@@ -125,7 +125,7 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
     val remoteById = document.remotes.associateBy { it.id }
     val groupById = document.groups.associateBy { it.scope }
     val previousGuests = previous?.guests.orEmpty().filter { it.remote == origin }.groupBy { it.scope }
-    val previousProduct = previous?.remotes.orEmpty().associate { it.scope to it.product }
+    val previousRemotes = previous?.remotes.orEmpty().associateBy { it.scope }
     val scopes = LinkedHashSet<String>()
     document.remotes.forEach { scopes += it.id }
     document.groups.forEach { scopes += it.scope }
@@ -134,15 +134,16 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
     for (scope in scopes) {
         val record = remoteById[scope]
         val group = groupById[scope]
-        val product = record?.product ?: previousProduct[scope] ?: "pve"
+        val product = record?.product ?: previousRemotes[scope]?.product ?: "pve"
         when {
             group?.error != null || record?.error != null -> {
                 guests += previousGuests[scope].orEmpty()
-                remotes += FleetRemote(scope, product, stale = true, error = group?.error ?: record?.error)
+                val nodes = previousRemotes[scope]?.nodes.orEmpty()
+                remotes += FleetRemote(scope, product, stale = true, error = group?.error ?: record?.error, nodes = nodes)
             }
             group != null -> {
                 guests += group.guests
-                remotes += FleetRemote(scope, product, stale = false, error = null)
+                remotes += FleetRemote(scope, product, nodes = group.nodes)
             }
             record != null -> remotes += FleetRemote(scope, record.product, stale = false, error = null)
         }
@@ -182,7 +183,7 @@ private fun parseGroup(element: JsonElement, origin: String): PdmResourceGroup {
         is JsonArray -> resources.map { parsePdmGuest(it, origin, scope) }.filterNotNull()
         else -> error("The server returned an invalid resource list.")
     }
-    return PdmResourceGroup(scope, null, guests)
+    return PdmResourceGroup(scope, null, guests, pdmInventoryNodeNames(row["resources"] as? JsonArray))
 }
 
 private fun parsePdmGuest(element: JsonElement, origin: String, scope: String): Guest? {
@@ -244,10 +245,8 @@ private fun dataElement(body: String, failure: String): JsonElement {
     return root["data"] ?: error(failure)
 }
 
-private fun requiredString(row: JsonObject, key: String): String {
-    val value = stringField(row, key)?.takeIf { it.isNotBlank() } ?: error("The server returned no version.")
-    return value
-}
+private fun requiredString(row: JsonObject, key: String): String =
+    stringField(row, key)?.takeIf { it.isNotBlank() } ?: error("The server returned no version.")
 
 private fun requiredScope(row: JsonObject, key: String): String {
     val value = stringField(row, key) ?: error("The server returned an invalid remote identity.")

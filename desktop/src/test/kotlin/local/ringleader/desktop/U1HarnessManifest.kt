@@ -168,7 +168,7 @@ internal val u1RequiredStateNames = setOf(
     "guest-summary", "guest-console-rail-open", "guest-console-rail-folded", "guest-hardware", "guest-snapshots", "guest-backups", "guest-bluetooth", "guest-actions", "guest-ct-console",
     "storage", "activity-log", "scan-results", "bluetooth-results", "vpn", "tools-result", "hood",
     "settings-appearance", "settings-size", "settings-motion", "settings-background", "settings-browser", "settings-updates", "settings-about",
-    "settings-engine",
+    "settings-engine", "settings-aiapps",
     "dlg-power-hardstop", "dlg-pin-service", "dlg-clear", "dlg-chart-lens", "dlg-update-prompt",
     "create-vm", "create-ct",
 )
@@ -243,6 +243,7 @@ internal fun matrixStateContract(name: String): MatrixStateContract {
                 "size" -> "Size and text"
                 "motion" -> "Motion and refresh"
                 "browser" -> "Browser access"
+                "aiapps" -> "AI apps"
                 "engine" -> "RingMASTER Engine"
                 "updates" -> "Updates"
                 "about" -> "About"

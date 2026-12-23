@@ -26,12 +26,12 @@ class Connection(
     val knownSpki: String? = null,
 ) : AutoCloseable {
     val address = serverOrigin(address).toString()
-    /** Canonical HTTPS origin. Stable for this server; node routing and PDM remote id are not part of it. */
-    val remoteKey: String get() = address
-    /** Canonical ([canonicalOptionalPin]), so a pasted openssl line or spaced pin is the same pin everywhere. */
-    val fingerprint = canonicalOptionalPin(fingerprint).orEmpty()
+    val remoteKey: String get() = address // Canonical HTTPS origin, stable for this server. Node routing and PDM remote id are not part of it.
+    val fingerprint = canonicalOptionalPin(fingerprint).orEmpty() // Canonical, so a pasted openssl line or spaced pin is the same pin.
     val passwordLogin: Boolean get() = '!' !in tokenId
     internal val tickets = TicketStore()
+    internal var hiddenFromAi: Set<AiHiddenItem> = emptySet()
+    val hasAiHiddenItems: Boolean get() = hiddenFromAi.isNotEmpty()
     private var code: CharArray? = otp?.toCharArray()
     internal fun takeOtp(): String? = synchronized(this) {
         code?.concatToString().also { code?.fill('\u0000'); code = null }

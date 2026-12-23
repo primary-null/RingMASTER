@@ -18,7 +18,7 @@ import local.ringleader.core.*
 
 internal enum class SettingsSection(val label: String) {
     Appearance("Appearance"), Size("Size and text"), Motion("Motion and refresh"), Background("Background and tray"),
-    Browser("Browser access"), Engine("RingMASTER Engine"), Updates("Updates"), About("About")
+    Browser("Browser access"), AiApps("AI apps"), Engine("RingMASTER Engine"), Updates("Updates"), About("About")
 }
 
 @Composable internal fun SettingsDialog(state: WorkspaceState, workspace: Workspace, section: SettingsSection,
@@ -47,9 +47,11 @@ internal fun settingsSheetSize(maxWidth: androidx.compose.ui.unit.Dp, maxHeight:
 /** Shared by the modal and the offline probe: no native window or live connection required. */
 @Composable internal fun SettingsSheet(state: WorkspaceState, workspace: Workspace, section: SettingsSection,
     onSection: (SettingsSection) -> Unit, onClose: () -> Unit, onWiped: () -> Unit, modifier: Modifier = Modifier, initialScroll: Int = 0, updatesChecker: UpdateChecker? = null, updatePreview: UpdateState? = null,
-    modal: Boolean = false, initialFocus: androidx.compose.ui.focus.FocusRequester? = null) {
+    modal: Boolean = false, initialFocus: androidx.compose.ui.focus.FocusRequester? = null,
+    aiAppsInitialForm: AiAppsInitialForm? = null) {
     val web = LocalAppHost.current.web
-    val selected = if (web && (section == SettingsSection.Browser || section == SettingsSection.Background)) SettingsSection.Appearance else section
+    val webHidden = setOf(SettingsSection.Browser, SettingsSection.Background, SettingsSection.AiApps)
+    val selected = if (web && section in webHidden) SettingsSection.Appearance else section
     // As a modal it carries TechDialog's 12dp shadow and amber rail, so it reads as above the page on Dark and Pitch Black.
     Surface(modifier, color = ringColors.surface, contentColor = Tech.Ink, shape = Tech.Plate, border = BorderStroke(1.dp, Tech.Edge), shadowElevation = if (modal) 12.dp else 0.dp) {
         Row {
@@ -66,7 +68,7 @@ internal fun settingsSheetSize(maxWidth: androidx.compose.ui.unit.Dp, maxHeight:
                 val sectionScroll = rememberScrollState()
                 Box(Modifier.width(176.dp).fillMaxHeight().background(Tech.Black)) {
                 Column(Modifier.fillMaxSize().padding(end=10.dp).verticalScroll(sectionScroll).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SettingsSection.entries.filter { !web || (it != SettingsSection.Browser && it != SettingsSection.Background) }.forEach { item ->
+                    SettingsSection.entries.filter { !web || it !in webHidden }.forEach { item ->
                         val active = selected == item
                         val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         val focused by interaction.collectIsFocusedAsState()
@@ -91,6 +93,7 @@ internal fun settingsSheetSize(maxWidth: androidx.compose.ui.unit.Dp, maxHeight:
                             SettingsSection.Motion -> MotionSettingsSection(state, workspace)
                             SettingsSection.Background -> BackgroundSettingsSection(LocalResident.current)
                             SettingsSection.Browser -> BrowserSettingsSection()
+                            SettingsSection.AiApps -> AiAppsSettingsSection(aiAppsInitialForm)
                             SettingsSection.Updates -> UpdatesSettings(updatesChecker ?: DesktopUpdates.checker, updatePreview)
                             SettingsSection.Engine -> EngineSettingsSection(state, workspace)
                             SettingsSection.About -> AboutSettingsSection(onWiped)
