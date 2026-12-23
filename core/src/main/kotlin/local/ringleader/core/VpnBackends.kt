@@ -53,27 +53,32 @@ internal fun readCapped(stream: java.io.InputStream, limit: Int, over: () -> Uni
 
 fun runVpnCommand(command: List<String>, timeout: Long): String = runVpnCommand(command, timeout, VPN_OUTPUT_LIMIT)
 
-internal fun runVpnCommand(command: List<String>, timeout: Long, limit: Int): String {
+internal fun runVpnCommand(command: List<String>, timeout: Long, limit: Int, start: (ProcessBuilder) -> Process = ProcessBuilder::start): String {
     val trace = Trace.begin(TraceSource.Vpn, command.firstOrNull().orEmpty(), Redact.commandDetails(command))
     try {
     val builder = ProcessBuilder(command).redirectInput(java.io.File(if(System.getProperty("os.name").startsWith("Windows")) "NUL" else "/dev/null"))
     applyVpnCommandEnvironment(builder, command)
-    val p = builder.start()
+    val p = start(builder)
     val overflow = java.util.concurrent.atomic.AtomicBoolean(false)
     fun stop() { overflow.set(true); p.descendants().forEach { it.destroyForcibly() }; p.destroyForcibly() }
     val out = CompletableFuture.supplyAsync { p.inputStream.use { readCapped(it, limit, ::stop) } }
     val err = CompletableFuture.supplyAsync { p.errorStream.use { readCapped(it, limit, ::stop) } }
+    // Stopping the process closes both streams, so a read can fail because the other one went over the limit: the limit is then the reason.
+    fun text(read: CompletableFuture<String>): String {
+        val result = runCatching { read.get(5, TimeUnit.SECONDS) }
+        if(overflow.get()) throw VpnOutputLimitException(limit)
+        return result.getOrThrow()
+    }
     try {
         if(!p.waitFor(timeout, TimeUnit.SECONDS)) throw if(overflow.get()) VpnOutputLimitException(limit) else VpnCommandTimeoutException()
         if(overflow.get()) throw VpnOutputLimitException(limit)
-        val stderr = err.get(5, TimeUnit.SECONDS)
+        val stderr = text(err)
         if(p.exitValue() != 0) {
             val line = stderr.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
             throw IllegalStateException(vpnFailureMessage(line))
         }
         // Read stdout before ending the span, so a failed read still ends it as an error.
-        val stdout = out.get(5, TimeUnit.SECONDS)
-        if(overflow.get()) throw VpnOutputLimitException(limit)
+        val stdout = text(out)
         trace.endProcess(p.exitValue())
         return stdout
     } finally { if(p.isAlive) { p.descendants().forEach { it.destroyForcibly() }; p.destroyForcibly() } }
