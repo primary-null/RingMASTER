@@ -37,4 +37,5 @@ errors=$(grep -ciE 'exception|fatal' /tmp/app.log || true)
 pkill -u tester || true; sleep 2
 $remove >/dev/null
 [ ! -e /opt/ringmaster/bin/ringmaster ]
+grep -iE "exception|fatal" /tmp/app.log | head -n 5 || true
 echo "RESULT installed $ver, window:$(echo "$win" | tr -s ' '), still running after 10 s, log error lines: $errors, removed cleanly"
