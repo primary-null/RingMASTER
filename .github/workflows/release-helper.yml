@@ -16,47 +16,19 @@ env:
   SOURCE: 03ba792d0f7ef7fb1e394288df8d721cb5828171
 
 jobs:
-  files:
-    name: Sizes, hashes and build records
+  arch:
+    name: Arch ${{ matrix.v }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - shell: bash
-        run: |
-          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir raw
-          mkdir dist; find raw -type f -exec cp {} dist/ \;
-          cd dist
-          out=
-          for f in *; do
-            sum=$(sha256sum "$f" | cut -d' ' -f1)
-            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-digest "$SOURCE" --source-ref refs/tags/v0.28.0 >/dev/null 2> ../err || { echo "::error title=record $f::$(tr '\n' ' ' < ../err)"; exit 1; }
-            out="$out$f $(stat -c %s "$f") $sum%0A"
-          done
-          echo "::notice title=files::$out"
-          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=50" --jq '.jobs[]|select(.name=="Draft release").id')
-          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > ../draft.log
-          echo "::notice title=draft-sums::$(grep -oE '[0-9a-f]{64}  (RingMASTER|ringmaster)[^ ]*' ../draft.log | sort -u | awk '{printf "%s%%0A",$0}')"
-
-  linux:
-    name: ${{ matrix.os }} install
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: debian, image: 'debian:13', artifact: debian-13-amd64-deb }
-          - { os: arch, image: 'archlinux:base', artifact: arch-x86_64-pkg }
+        v: ['0.27.4', '0.28.0']
     steps:
       - uses: actions/checkout@v5
       - shell: bash
         run: |
-          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name ${{ matrix.artifact }} --dir dist
-          code=0
-          docker run --rm -v "$PWD/dist:/dist" -v "$PWD/.helper:/helper:ro" ${{ matrix.image }} \
-            bash /helper/linux.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
-          tr '\r' '\n' < out.log | grep -vE 'Pull|Download|^$' | tail -n 60 > t.log
-          echo "::notice title=${{ matrix.os }}::exit $code%0A$(sed 's/%/%25/g' t.log | awk '{printf "%s%%0A",$0}')"
-          exit $code
-
+          if [ ${{ matrix.v }} = 0.28.0 ]; then gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name arch-x86_64-pkg --dir dist
+          else gh release download v0.27.4 --repo "$GITHUB_REPOSITORY" --pattern '*arch-x86_64.pkg.tar.zst' --dir dist; fi
+          docker run --rm -v "$PWD/dist:/dist" -v "$PWD/.helper:/helper:ro" archlinux:base bash /helper/archcmp.sh > out.log 2>&1 || true
+          echo "::notice title=arch ${{ matrix.v }}::$(tr '\r' '\n' < out.log | grep -vE 'Pull|Download|^$' | tail -n 50 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
