@@ -1,0 +1,14 @@
+RingMASTER 0.28.2
+
+New
+- Crash log: if RingMASTER runs into an unexpected error, it is saved to crash.log in the settings folder, with passwords and tokens masked. If the app ends without closing, the next start notes that too. The log stays on your computer and is never sent anywhere. Clearing RingMASTER's data removes it.
+
+Improved
+- Changing pages is smoother. The fade now starts when the new page is ready, so a page that takes a moment to open, such as Scan the first time, no longer snaps into place.
+- Scan: the progress bars and the discovery grid move steadily instead of in small jumps. A soft highlight shows that the scan is still working while it waits for the network.
+- Scan: the list of networks appears once the page is in place and grows smoothly as more networks are found.
+
+Fixed
+- Switching to another page and straight back could leave a faint picture of the old page on screen.
+
+Validation scope: the automated tests passed on Windows, Debian 13, Ubuntu 26.04, Fedora 45 and Arch. Each package was installed, opened and removed on its system (the Linux ones in containers with a virtual screen). The smoother motion was measured on a simulated 144 Hz screen, not on a physical monitor. The Engine is unchanged at version 0.2.0.
