@@ -555,23 +555,50 @@ internal const val DIALOG_MORE_TAG = "dialog-more-below"
 }
 
 /**
- * Thin progress bar in the Tech language. With a [fraction] it fills amber to that point; without one an amber
- * segment sweeps along the hairline (a still half bar under Reduce motion).
+ * Thin progress bar in the Tech language. With a [fraction] it fills amber smoothly to that point, and while
+ * [waiting] is true a soft highlight travels along the filled part only (never past it). Without a [fraction] an
+ * amber segment sweeps along the hairline (a still half bar under Reduce motion).
  */
-@Composable fun TechProgress(modifier: Modifier = Modifier, fraction: Float? = null) {
+@Composable fun TechProgress(modifier: Modifier = Modifier, fraction: Float? = null, waiting: Boolean = false) {
     // Still (not sweeping) under Reduce motion and while the window is in the background: an endless animation would
     // otherwise keep repainting an unfocused window.
-    val reduce = LocalReduceMotion.current || !LocalWindowActive.current
-    val sweep = if (fraction == null && !reduce) rememberInfiniteTransition(label = "progress").animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "sweep").value else 0f
-    Canvas(modifier.fillMaxWidth().height(2.dp)) {
-        drawRect(Tech.Edge)
-        when {
-            fraction != null -> drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(size.width * fraction.coerceIn(0f, 1f), size.height))
-            reduce -> drawRect(Tech.Amber.copy(alpha = .7f), size = androidx.compose.ui.geometry.Size(size.width * .5f, size.height))
-            else -> {
-                val segment = size.width * .28f
-                val start = (-segment + (size.width + segment) * sweep).coerceAtLeast(0f)
-                val end = (-segment + (size.width + segment) * sweep + segment).coerceAtMost(size.width)
+    val reduce = LocalReduceMotion.current || LocalMotion.current.reduced || !LocalWindowActive.current
+    if (fraction != null) {
+        val smooth = rememberSmoothFraction(fraction)
+        val waitSweep = if (waiting && !reduce && clampProgress(fraction) > 0f) {
+            rememberInfiniteTransition(label = "progress-wait").animateFloat(
+                0f, 1f, infiniteRepeatable(tween(WAITING_SWEEP_MS, easing = LinearEasing)), label = "wait"
+            )
+        } else null
+        Canvas(modifier.fillMaxWidth().height(2.dp)) {
+            drawRect(Tech.Edge)
+            val fill = size.width * smooth.value
+            if (fill > 0f) {
+                drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(fill, size.height))
+                if (waitSweep != null) {
+                    val (start, end) = sweepSpan(fill, waitSweep.value)
+                    if (end > start) {
+                        drawRect(
+                            Tech.Ink.copy(alpha = .35f),
+                            Offset(start, 0f),
+                            androidx.compose.ui.geometry.Size(end - start, size.height),
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        val sweep = if (!reduce) {
+            rememberInfiniteTransition(label = "progress").animateFloat(
+                0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "sweep"
+            )
+        } else null
+        Canvas(modifier.fillMaxWidth().height(2.dp)) {
+            drawRect(Tech.Edge)
+            if (sweep == null) {
+                drawRect(Tech.Amber.copy(alpha = .7f), size = androidx.compose.ui.geometry.Size(size.width * .5f, size.height))
+            } else {
+                val (start, end) = sweepSpan(size.width, sweep.value)
                 if (end > start) drawRect(Tech.Amber, Offset(start, 0f), androidx.compose.ui.geometry.Size(end - start, size.height))
             }
         }

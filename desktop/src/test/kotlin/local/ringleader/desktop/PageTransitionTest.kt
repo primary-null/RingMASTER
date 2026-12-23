@@ -118,7 +118,7 @@ class PageTransitionTest {
         val target = mutableStateOf("A"); val life = Life()
         host(target, life) {
             target.value = "B"
-            val trace = (0 until 16).map { sample() }
+            val trace = (0 until 20).map { sample() }
             val first = trace.first()
             assertTrue(first[0] > .9f && first[2] < .1f && first[3] > .95f, "first frame after the change is still page A: ${first.toList()}")
             trace.forEachIndexed { i, c -> assertTrue(c[3] >= .8f, "frame $i covers ${c[3]}: never a blank or see-through frame") }
@@ -135,7 +135,7 @@ class PageTransitionTest {
         val target = mutableStateOf("A"); val life = Life()
         host(target, life) {
             target.value = "B"
-            repeat(4) { sample() }
+            repeat(4 + PAGE_WARM_FRAMES) { sample() }
             val before = sample()
             target.value = "C"
             val after = sample()
@@ -144,7 +144,7 @@ class PageTransitionTest {
             // change takes its picture), never a jump to C or to nothing.
             for (c in listOf(after, next)) assertTrue(kotlin.math.abs(before[0] - c[0]) < .22f && kotlin.math.abs(before[2] - c[2]) < .22f && c[1] < .15f && c[3] > .8f,
                 "continuous: ${before.toList()} -> ${c.toList()}")
-            val trace = (0 until 16).map { sample() }
+            val trace = (0 until 20).map { sample() }
             trace.forEach { assertTrue(it[3] >= .8f) }
             val last = trace.last()
             assertTrue(last[1] > .45f && last[0] < .05f && last[2] < .05f, "ends on C: ${last.toList()}")
@@ -192,7 +192,7 @@ class PageTransitionTest {
         }
     }
 
-    /** Page B with a 4 px green stripe at x = 40 on nothing; where is the stripe one frame into the fade? */
+    /** Page B with a 4 px green stripe at x = 40 on nothing; where is the stripe in the fade's first visible frames? */
     private fun stripeAt(tier: MotionTier): Int {
         var found = -1
         val target = mutableStateOf("A")
@@ -209,7 +209,7 @@ class PageTransitionTest {
             try {
                 val run = Run(scene); repeat(3) { run.frame() }
                 target.value = "B"
-                run.frame(); run.frame()
+                repeat(2 + PAGE_WARM_FRAMES) { run.frame() }
                 run.clock += 16_000_000L
                 val image = scene.render(run.clock)
                 val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)

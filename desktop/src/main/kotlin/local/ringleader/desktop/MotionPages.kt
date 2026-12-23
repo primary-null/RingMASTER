@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -15,6 +16,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -37,11 +40,24 @@ import androidx.compose.ui.unit.dp
  * second console, poller, focus owner or pointer target on the way out, and the first frame after the change still shows
  * the old page (no blank frame). A change during a fade starts from what is on screen. Reduce motion cuts at once, as before.
  *
+ * The fade's clock starts only when the new page has been built and drawn ([PAGE_WARM_FRAMES]). Building a page takes several
+ * frames' worth of time, and a clock that already ran would skip that part of the fade: the page then jumps in half way.
+ * Work that can wait for the end of the change (a page's first read of this computer) asks [LocalPageSettled].
+ *
  * AnimatedContent (used here before) keeps the outgoing page composed and live for the whole exit; see PageTransitionTest
  * for what that meant for effects and input.
  */
 
 internal const val PAGE_TRANSITION_MS = 180
+
+/** Frames the old picture stays whole over the new page: one builds and draws it, one takes what its first effects changed. */
+internal const val PAGE_WARM_FRAMES = 2
+
+/** The new page's opacity while it waits under the whole old picture: not visible, but drawn, so its text and shapes are ready. */
+internal const val PAGE_WARM_ALPHA = 1f / 255f
+
+/** False while the page this is read in is still coming in. True outside a [PageTransitionHost] and when nothing moves. */
+internal val LocalPageSettled = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 /** Page change slide in dp: 12 on the Full tier, none on Lite (fade only) and none under Reduce motion. */
 internal fun pageSlideDp(reduceMotion: Boolean, motion: RmMotion): Float = if (reduceMotion) 0f else motion.travel(12f)
@@ -98,15 +114,23 @@ internal fun pageDirection(from: String, to: String): Int = pageOrder(to).compar
     val instant = ms <= 0
     if (instant && shown != target) SideEffect { if (shown != target) { fade.changes++; fade.picture = null; fade.progress = 1f; shown = target } }
     val visible = if (instant) target else shown
+    val settled = remember(fade) { { fade.progress >= 1f } }
     LaunchedEffect(target, instant, Appearance.showcase) {
         if (instant) { fade.picture = null; fade.progress = 1f; shown = target; return@LaunchedEffect }
-        if (target == shown) return@LaunchedEffect
+        if (target == shown) {
+            // The change was taken back before it began (there and back within a frame or two). It cancelled the fade that was
+            // running, so that one is finished here: otherwise its picture would stay on the page.
+            if (fade.progress < 1f) animate(fade.progress, 1f, animationSpec = tween(ms, easing = MotionEase.Standard)) { value, _ -> fade.progress = value }
+            fade.picture = null
+            return@LaunchedEffect
+        }
         fade.changes++
         val picture = freezePage(layer, fade)
         fade.direction = direction(shown, target)
         fade.picture = picture
         fade.progress = 0f
         shown = target
+        repeat(PAGE_WARM_FRAMES) { withFrameNanos { } }
         animate(0f, 1f, animationSpec = tween(ms, easing = MotionEase.Standard)) { value, _ -> fade.progress = value }
         // Only a finished fade lets its picture go. A newer change cancels this one first and then folds this picture, at
         // its current strength, into its own (freezePage); clearing it on cancellation made an interrupted change jump.
@@ -123,10 +147,10 @@ internal fun pageDirection(from: String, to: String): Int = pageOrder(to).compar
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val p = fade.progress
                 if (fade.picture != null && p < 1f) {
-                    alpha = pageInAlpha(p)
+                    alpha = maxOf(PAGE_WARM_ALPHA, pageInAlpha(p))
                     translationX = fade.direction * slidePx * (1f - p)
                 }
-            }) { content(visible) }
+            }) { CompositionLocalProvider(LocalPageSettled provides settled) { content(visible) } }
         }
     }
 }

@@ -2,6 +2,8 @@
 package local.ringleader.desktop
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,7 +69,11 @@ internal fun planRowSize(row: PlanNetwork): String = when {
 @Composable internal fun ScanPlanPanel(session: ScanSession, modifier: Modifier = Modifier, editable: Boolean = true) {
     val plan = session.plan
     var showSkipped by remember { mutableStateOf(false) }
-    TechPanel(modifier.fillMaxWidth()) {
+    val motion = LocalMotion.current
+    // Networks arrive in two or three steps while the page is open. The panel grows into them instead of jumping to each new height.
+    val growth = if (motion.reduced || LocalReduceMotion.current) Modifier
+        else Modifier.animateContentSize(tween(motion.ms(MotionDur.Standard), easing = MotionEase.Enter))
+    TechPanel(modifier.fillMaxWidth().then(growth)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Networks to scan")
             if (editable) {
@@ -77,15 +83,14 @@ internal fun planRowSize(row: PlanNetwork): String = when {
         }
         Spacer(Modifier.height(6.dp))
         Text(planSummary(plan, session.reading, session.cards != null), Modifier.semantics { }, fontSize = 12.sp, color = if (!plan.hasWork && session.cards != null) Tech.Amber else Tech.Muted)
-        // The cards are known at once; what the system says about adapters and routes follows. Until then the list can still change.
-        if (session.reading && session.cards != null) Text("Reading adapter details and routes… this list can still change.", fontSize = 11.sp, color = Tech.Muted, modifier = Modifier.padding(top = 4.dp))
         plan.problem?.let { Text(it, fontSize = 12.sp, color = Tech.Amber, modifier = Modifier.padding(top = 4.dp)) }
         val tickable = plan.rows.filter { it.sweepable }
         val skipped = plan.rows.filter { !it.sweepable }
         if (tickable.isNotEmpty()) Spacer(Modifier.height(8.dp))
         tickable.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(color = Tech.Edge.copy(alpha = .6f))
-            PlanRow(row, editable && row.choosable) { session.setChoice(row.id, it) }
+            // A network that joins above another keeps that one's row: its tick does not run its colour change again.
+            key(row.id) { PlanRow(row, editable && row.choosable) { session.setChoice(row.id, it) } }
         }
         if (plan.routesLeftOut > 0) Text("${plan.routesLeftOut} more ${if (plan.routesLeftOut == 1) "route is" else "routes are"} not listed. Type a network to scan one of them.", fontSize = 11.sp, color = Tech.Muted, modifier = Modifier.padding(top = 6.dp))
         if (skipped.isNotEmpty()) {
@@ -95,6 +100,11 @@ internal fun planRowSize(row: PlanNetwork): String = when {
                 HorizontalDivider(color = Tech.Edge.copy(alpha = .6f), modifier = Modifier.padding(top = 4.dp))
                 PlanRow(row, false) {}
             }
+        }
+        // The cards are known at once; what the system says about adapters and routes follows. Until then the list can still change.
+        // Last in the panel, so that no network moves when the line goes.
+        if (session.reading && session.cards != null) {
+            Text("Reading adapter details and routes… this list can still change.", Modifier.padding(top = 6.dp), fontSize = 11.sp, color = Tech.Muted)
         }
     }
 }
