@@ -19,20 +19,45 @@ import local.ringleader.desktop.*
 import org.jetbrains.skia.*
 import java.nio.ByteBuffer
 
-class TileDiff {
-    private val previous = mutableMapOf<Pair<Int, Int>, ByteArray>()
-    fun reset() = previous.clear()
-    fun frame(image: Image, width: Int = image.width, height: Int = image.height): List<ByteArray> = buildList {
-        for(y in 0 until height step 64) for(x in 0 until width step 64) {
-            val w = minOf(64, width-x); val h = minOf(64, height-y)
-            val png = Surface.makeRasterN32Premul(w,h).use { tile -> tile.canvas.drawImage(image, -x.toFloat(), -y.toFloat()); tile.makeImageSnapshot().use { it.encodeToData(EncodedImageFormat.PNG)!!.use { it.bytes } } }
-            if(previous[x to y]?.contentEquals(png) != true) {
-                previous[x to y] = png
-                add(ByteBuffer.allocate(16+png.size).putInt(x).putInt(y).putInt(w).putInt(h).put(png).array())
+/** The tiles that changed since the last frame. Pixels are compared first, so only a changed tile is encoded. */
+class TileDiff(private val encode: (Image, Int, Int, Int, Int) -> ByteArray = ::encodeTile) {
+    /** The last frame's pixels, one entry per row of tiles. */
+    private var previous = emptyList<ByteArray?>()
+    private var width = 0
+    private var height = 0
+    fun reset() { previous = emptyList() }
+    fun frame(image: Image, width: Int = image.width, height: Int = image.height): List<ByteArray> {
+        if(width != this.width || height != this.height) { reset(); this.width = width; this.height = height }
+        val current = ArrayList<ByteArray?>()
+        val changed = buildList {
+            for(y in 0 until height step TILE) {
+                val h = minOf(TILE, height-y)
+                val before = previous.getOrNull(y / TILE); val now = rowPixels(image, y, width, h)
+                current += now
+                for(x in 0 until width step TILE) {
+                    val w = minOf(TILE, width-x)
+                    if(before != null && now != null && sameTile(before, now, width, x, w, h)) continue
+                    val png = encode(image, x, y, w, h)
+                    add(ByteBuffer.allocate(16+png.size).putInt(x).putInt(y).putInt(w).putInt(h).put(png).array())
+                }
             }
         }
+        previous = current
+        return changed
+    }
+    /** Null when the pixels cannot be read: the row is then sent as changed. */
+    private fun rowPixels(image: Image, y: Int, width: Int, h: Int): ByteArray? = Bitmap().use { row ->
+        if(row.allocN32Pixels(width, h) && image.readPixels(row, 0, y)) row.readPixels(row.imageInfo, width * 4, 0, 0) else null
+    }
+    private fun sameTile(a: ByteArray, b: ByteArray, width: Int, x: Int, w: Int, h: Int): Boolean = (0 until h).all { line ->
+        val from = (line * width + x) * 4
+        java.util.Arrays.equals(a, from, from + w * 4, b, from, from + w * 4)
     }
 }
+private const val TILE = 64
+private fun encodeTile(image: Image, x: Int, y: Int, w: Int, h: Int): ByteArray =
+    Surface.makeRasterN32Premul(w,h).use { tile -> tile.canvas.drawImage(image, -x.toFloat(), -y.toFloat()); tile.makeImageSnapshot().use { it.encodeToData(EncodedImageFormat.PNG)!!.use { data -> data.bytes } } }
+
 /** [onInput] runs after an input message is handled; the server counts it as session activity. */
 class WebScene(private val hostActions: Boolean = false, private val onInput: () -> Unit = {}) : AutoCloseable {
     private val dispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r,"browser-scene").apply { isDaemon=true } }.asCoroutineDispatcher()
