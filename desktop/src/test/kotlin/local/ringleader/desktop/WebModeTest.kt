@@ -326,6 +326,29 @@ class WebModeTest {
             surface.makeImageSnapshot().use { assertEquals(1,diff.frame(it).size) }
         }
     }
+    @Test fun onlyChangedTilesAreEncoded() {
+        Surface.makeRasterN32Premul(200,140).use { surface ->
+            surface.canvas.clear(Color.BLACK)
+            val encoded = mutableListOf<Pair<Int, Int>>()
+            // The scene's image is larger than the page: the frame is a part of it.
+            val diff = TileDiff { _, x, y, _, _ -> encoded += x to y; byteArrayOf(1) }
+            fun frame(width: Int = 130, height: Int = 70): List<Pair<Int, Int>> {
+                encoded.clear()
+                val sent = surface.makeImageSnapshot().use { diff.frame(it, width, height) }
+                assertEquals(encoded.size, sent.size)
+                return encoded.toList()
+            }
+            fun dot(x: Float, y: Float) = Paint().use { it.color = Color.WHITE; surface.canvas.drawRect(Rect.makeXYWH(x, y, 1f, 1f), it) }
+            assertEquals(6, frame().size)
+            assertEquals(emptyList(), frame())
+            dot(63f, 63f); assertEquals(listOf(0 to 0), frame(), "the last pixel of a tile")
+            dot(64f, 63f); assertEquals(listOf(64 to 0), frame(), "the first column of the next tile")
+            dot(129f, 69f); assertEquals(listOf(128 to 64), frame(), "the cut-off corner tile")
+            dot(150f, 100f); assertEquals(emptyList(), frame(), "outside the page")
+            assertEquals(6, frame(100, 140).size, "another size starts over")
+            diff.reset(); assertEquals(6, frame(100, 140).size)
+        }
+    }
     @Test fun typing() = runBlocking {
         var text by mutableStateOf("")
         val focus=FocusRequester()

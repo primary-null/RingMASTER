@@ -3,6 +3,8 @@ package local.ringleader.core
 import java.net.InetAddress
 import java.nio.file.Files
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import local.ringleader.core.tools.*
@@ -69,6 +71,35 @@ class VpnRobustnessTest {
             assertEquals("The VPN command printed more than 4096 bytes, so it was stopped.", e.message)
             assertEquals(64 * 1024, runVpnCommand(command, 20, VPN_OUTPUT_LIMIT).trimEnd().length, "under the limit nothing changes")
         } finally { dir.toFile().deleteRecursively() }
+    }
+
+    /** The process has ended, stderr is still being read, and only then stdout turns out to be too long. */
+    @Test fun aStreamClosedByTheOutputLimitIsReportedAsTheLimit() {
+        val e = assertFailsWith<VpnOutputLimitException> { runVpnCommand(listOf("helper"), 20, 4096) { LateOutput(ByteArray(8192)) } }
+        assertEquals("The VPN command printed more than 4096 bytes, so it was stopped.", e.message)
+    }
+
+    private class LateOutput(output: ByteArray) : Process() {
+        private val waited = CountDownLatch(1)
+        private val stopped = CountDownLatch(1)
+        private val stdout = object : java.io.ByteArrayInputStream(output) {
+            // Long enough for the caller to pass its wait and block on stderr.
+            override fun readNBytes(len: Int): ByteArray { waited.await(5, TimeUnit.SECONDS); Thread.sleep(200); return super.readNBytes(len) }
+        }
+        private val stderr = object : java.io.InputStream() {
+            override fun read(): Int { stopped.await(5, TimeUnit.SECONDS); throw java.io.IOException("Stream closed") }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = read()
+        }
+        override fun getOutputStream(): java.io.OutputStream = java.io.OutputStream.nullOutputStream()
+        override fun getInputStream(): java.io.InputStream = stdout
+        override fun getErrorStream(): java.io.InputStream = stderr
+        override fun waitFor(): Int { waited.countDown(); return 0 }
+        override fun waitFor(timeout: Long, unit: TimeUnit): Boolean { waited.countDown(); return true }
+        override fun exitValue() = 0
+        override fun isAlive() = false
+        override fun descendants(): java.util.stream.Stream<ProcessHandle> = java.util.stream.Stream.empty()
+        override fun destroy() { stopped.countDown() }
+        override fun destroyForcibly(): Process { destroy(); return this }
     }
 
     // ------------------------------------------------------------------ F6: the WireGuard/Tailscale tool
