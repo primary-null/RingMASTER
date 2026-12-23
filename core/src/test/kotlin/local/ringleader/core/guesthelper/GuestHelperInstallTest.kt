@@ -11,6 +11,9 @@ import local.ringleader.core.AmbiguousPowerResultException
 import local.ringleader.core.Connection
 import local.ringleader.core.Guest
 import local.ringleader.core.GuestRefusal
+import local.ringleader.core.guestRadioRefusal
+import local.ringleader.core.hardwareFromPending
+import local.ringleader.core.parseHardware
 import kotlin.test.*
 
 /** Where the bundles come from, the install through the guest agent, the one-time link and the ways in. */
@@ -105,7 +108,60 @@ class GuestHelperInstallTest {
         assertTrue(command.indexOf("mktemp -d") < command.indexOf("wget -qO"))
         assertFalse("/var/tmp/rme.tgz" in command)
         assertTrue("curl -fsSo \"\$work/bundle.tgz\"" in command)
+        assertFalse("-fsSL" in command)
+        assertFalse("--location" in command)
+        assertFalse("--proto-redir" in command)
+        assertTrue(command.indexOf("sha256sum -c -") < command.indexOf("tar -xzf"))
         assertTrue("d".repeat(64) in command)
+    }
+
+    @Test fun theReleaseCommandFollowsHttpsRedirectsOnlyAndChecksHashBeforeExtracting() {
+        val file = bundle(arch = "aarch64")
+        val sha = "e".repeat(64)
+        val packaged = GuestHelperBundle("aarch64", "0.1.0", file, sha, packaged = true)
+        val command = releaseCommand("0.27.4", packaged)
+        val expectedUrl = "https://github.com/primary-null/RingMASTER/releases/download/v0.27.4/ringmaster-engine-0.1.0-linux-aarch64.tar.gz"
+        assertFalse('\n' in command)
+        assertTrue(command.startsWith("( set -e; umask 077; work=$(mktemp -d "))
+        assertTrue("trap 'rm -rf -- \"\$work\"' EXIT" in command)
+        assertTrue("wget -qO \"\$work/bundle.tgz\" '$expectedUrl'" in command)
+        assertTrue("curl -fsSL --proto '=https' --proto-redir '=https' -o \"\$work/bundle.tgz\" '$expectedUrl'" in command)
+        assertTrue(command.indexOf("mktemp -d") < command.indexOf("wget -qO"))
+        assertTrue(command.indexOf("wget -qO") < command.indexOf("curl -fsSL"))
+        assertTrue(command.indexOf("curl -fsSL") < command.indexOf("sha256sum -c -"))
+        assertTrue(command.indexOf("sha256sum -c -") < command.indexOf("tar -xzf"))
+        assertTrue(command.indexOf("tar -xzf") < command.indexOf("install.sh"))
+        assertTrue(sha in command)
+        assertFailsWith<IllegalArgumentException> {
+            releaseCommand("0.27.4", packaged.copy(sha256 = "not-a-hash"))
+        }
+    }
+
+    @Test fun inspectionPreservesGuestArchitectureForBundleSelection() {
+        val x86 = GuestHelperBundle("x86_64", "0.1.0", dir, "0".repeat(64), true)
+        val arm = GuestHelperBundle("aarch64", "0.1.0", dir, "1".repeat(64), true)
+        val vmConfig = parseHardware("""{"data":{"cores":2,"arch":"aarch64","ostype":"l26","agent":"1"}}""")
+        assertEquals("aarch64", vmConfig.fields["arch"])
+        assertEquals(arm, bundleFor(listOf(x86, arm), vmConfig.fields["arch"]))
+
+        val lxcConfig = parseHardware("""{"data":{"cores":2,"arch":"arm64","rootfs":"local:subvol,size=8G"}}""")
+        assertEquals("arm64", lxcConfig.fields["arch"])
+        assertEquals(arm, bundleFor(listOf(x86, arm), lxcConfig.fields["arch"]))
+
+        val pendingArm = hardwareFromPending("""{"data":[{"key":"cores","value":"2"},{"key":"arch","value":"aarch64"}]}""")
+        assertEquals("aarch64", pendingArm.fields["arch"])
+        assertEquals(arm, bundleFor(listOf(x86, arm), pendingArm.fields["arch"]))
+
+        val pendingX86 = hardwareFromPending("""{"data":[{"key":"cores","value":"2"},{"key":"arch","value":"amd64"}]}""")
+        assertEquals("amd64", pendingX86.fields["arch"])
+        assertEquals(x86, bundleFor(listOf(x86, arm), pendingX86.fields["arch"]))
+    }
+
+    @Test fun windowsGuestRefusalDoesNotOfferLinuxEngine() {
+        val windows = parseHardware("""{"data":{"agent":"1","ostype":"win11"}}""")
+        val refusal = assertNotNull(guestRadioRefusal(vm, directPve = true, hardware = windows))
+        assertEquals(GuestRefusal.WindowsGuest, refusal)
+        assertFalse(refusal.engineCouldHelp)
     }
 
     // The guest agent way.

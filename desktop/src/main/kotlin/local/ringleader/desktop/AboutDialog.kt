@@ -54,14 +54,15 @@ import java.nio.file.Path
         HorizontalDivider(color = Tech.Edge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel("Diagnostics and support", Modifier.weight(1f))
-            MiniAction("Export diagnostics…") {
+            if (!host.web) MiniAction("Export diagnostics…") {
                 exportDiagnosticsBundle(scope, host, clipboard, diagnosticSessions()) {
                     diagStatus = it
                 }
             }
         }
         diagStatus?.let { Text(it, color = Tech.Amber, fontSize = 11.sp, fontFamily = Tech.Mono) }
-        Text("One file for a bug report: app, system and display facts, each open server's address, sign-in type, route and a fresh reachability and certificate check, and the redacted trace. It names your servers. It never holds a user name, password, token or ticket.", fontSize = 11.sp, color = Tech.Muted)
+        if (host.web) Text(DIAGNOSTICS_DESKTOP_ONLY, fontSize = 11.sp, color = Tech.Muted)
+        else Text("One file for a bug report: app, system and display facts, each open server's address, sign-in type, route and a fresh reachability and certificate check, and the redacted trace. It names your servers. It never holds a user name, password, token or ticket.", fontSize = 11.sp, color = Tech.Muted)
         HorizontalDivider(color = Tech.Edge)
         SectionLabel("Stored on this computer")
         Place("Settings and connections", AppData.configDir, host.web)
@@ -161,6 +162,8 @@ internal const val LICENCE_SUMMARY = "RingMASTER is free software. Copyright 202
             // Off the UI thread: forgetting remembered secrets can wait on the password safe.
             scope.launch {
                 val left = withContext(Dispatchers.IO) {
+                    // A browser session could write settings back while they are being removed.
+                    DesktopBrowserServer.stop()
                     resident?.clearData({ AppData.clearAll() }) ?: AppData.clearAll()
                 }
                 if (left.isEmpty()) onWiped() else {

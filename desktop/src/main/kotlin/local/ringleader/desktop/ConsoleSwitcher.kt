@@ -108,7 +108,10 @@ internal fun Modifier.blockPointerPassThrough(): Modifier = pointerInput(Unit) {
 }
 
 internal object ConsoleKeys {
-    var handler: ((KeyEvent) -> Boolean)? = null
+    /** The desktop window's [WindowInput.consoleHandler]. A page uses its own host's. */
+    var handler: ((KeyEvent) -> Boolean)?
+        get() = WindowInput.desktop.consoleHandler
+        set(value) { WindowInput.desktop.consoleHandler = value }
 }
 
 /** A copy of a shown frame, or null when the view never drew one. The view's own buffer is left untouched. */

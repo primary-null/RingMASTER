@@ -146,6 +146,40 @@ class GuestHelperGatewaysTest {
         assertNull(pairings.token(saved.id))
     }
 
+    @Test fun aPairingWhoseTokenEndedWithAnEarlierRunLeavesTheGuestAgentInCharge() {
+        val file = java.nio.file.Files.createTempDirectory("engine-lapsed").resolve("guest-helpers.json")
+        val now = GuestHelperPairings(GuestHelperStore(file), NoVault("No safe in this test."), wire)
+        now.save(link(vm, 1), token.toCharArray()).getOrThrow()
+        assertNotNull(now.finder().pairingFor(vm))
+        val later = GuestHelperPairings(GuestHelperStore(file), NoVault("No safe in this test."), wire)
+        assertFalse(later.hasToken(later.list().single()), "the record stays, so Settings can say what to do")
+        assertNull(later.finder().pairingFor(vm))
+        file.parent.toFile().deleteRecursively()
+    }
+
+    private fun cutShort(timedOut: Boolean, exit: String, output: String) =
+        run("probe", output).replace("\"exit\":0,\"timed_out\":false", "\"exit\":$exit,\"timed_out\":$timedOut")
+            .replace("\"truncated\":false", "\"truncated\":${!timedOut}")
+
+    @Test fun anEngineRunThatWasCutShortSaysSo() {
+        val objects = "RINGMASTER-BLUEZ:OBJECTS\n{\"data\":[{"
+        val server = ScriptedServer(AuditCerts.serverContext(store)) { r ->
+            if (r.line == "GET /v1/radios") Reply.json(200, cutShort(timedOut = true, exit = "null", output = probeText))
+            else Reply.json(200, cutShort(timedOut = false, exit = "0", output = objects).replace("\"probe\"", "\"bt-scan\""))
+        }
+        server.use { s ->
+            val finder = GuestHelperFinder { g -> link(g, s.port) }
+            val probe = runBlocking { GuestHelperRadioGateway(finder, clients()) { at }.probe(connection, vm, null) }
+            assertEquals(GUEST_HELPER_RUN_TIMED_OUT, probe.note)
+            assertFalse(probe.complete)
+            assertEquals(3, probe.radios.size, "what was read is still shown")
+            val e = assertFailsWith<IllegalStateException> {
+                runBlocking { GuestHelperBluetoothGateway(finder, clients()) { at }.scan(connection, vm, 4) }
+            }
+            assertEquals(GUEST_HELPER_RUN_TRUNCATED, e.message)
+        }
+    }
+
     private class Recording : GuestRadioGateway {
         val calls = mutableListOf<String>()
         override suspend fun probe(connection: Connection, guest: Guest, hardware: HardwareSummary?): GuestRadioProbe {

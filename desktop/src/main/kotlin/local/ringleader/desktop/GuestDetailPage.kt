@@ -96,12 +96,13 @@ internal var guestHeaderProbe: (() -> Unit)? = null
         }
         true
     }
+    val input = LocalAppHost.current.input
     DisposableEffect(tab) {
         // Captured here: onDispose runs after tab has already moved, and must still know this effect was the Console one.
         val onConsole = tab == "Console"
-        if (onConsole) ConsoleKeys.handler = { shortcutHandler.value(it) }
+        if (onConsole) input.consoleHandler = { shortcutHandler.value(it) }
         onDispose {
-            ConsoleKeys.handler = null
+            input.consoleHandler = null
             // Leaving the Console tab, or the page leaving the composition, cannot leave immersive on.
             if (onConsole) immersive?.exit()
         }

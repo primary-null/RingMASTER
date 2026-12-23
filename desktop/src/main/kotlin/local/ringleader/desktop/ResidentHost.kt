@@ -181,6 +181,7 @@ internal class ResidentRuntime(
     private val trayFactory: (onOpen: () -> Unit, onNavigate: (TrayDestination) -> Unit, onQuit: () -> Unit) -> TrayPort = ::TrayHost,
     private val consoles: () -> Unit = { ConsoleHost.close() },
     val alerts: DesktopAlerts? = null,
+    private val browserServer: () -> Unit = { DesktopBrowserServer.close() },
 ) {
     var windowVisible by mutableStateOf(true); private set
     /** Bumped to raise the window over others. */
@@ -276,7 +277,7 @@ internal class ResidentRuntime(
 
     private fun enabledSchedules(): Int = engine?.state?.value?.document?.plans?.count { it.enabled && it.invalidReason == null } ?: 0
 
-    /** Explicit Quit: stops the scheduler (bounded), closes consoles and the tray, releases the store, then exits. */
+    /** Explicit Quit: stops the scheduler (bounded) and the browser server, closes consoles and the tray, releases the store, then exits. */
     fun quit() {
         if (quitting) return
         quitting = true
@@ -285,6 +286,7 @@ internal class ResidentRuntime(
         tray?.remove()
         Thread({
             stopEngine(Duration.ofSeconds(5))
+            runCatching { browserServer() }
             javax.swing.SwingUtilities.invokeLater {
                 runCatching { consoles() }
                 release()

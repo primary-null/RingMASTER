@@ -36,6 +36,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
 @Composable internal fun TerminalView(state: WorkspaceState, workspace: Workspace, target: TerminalTarget, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null,
     openUpgrade: (suspend () -> TerminalSession)? = null,
 ) {
+    val input = LocalAppHost.current.input
     var retry by remember(target) { mutableStateOf(0) }
     var session by remember(target,retry,state.connectionEpoch) { mutableStateOf<TerminalSession?>(null) }
     var reason by remember(target,retry,state.connectionEpoch) { mutableStateOf("Connecting") }
@@ -43,7 +44,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
         var opened: TerminalSession?=null
         scope.launch { try { opened=openUpgrade?.invoke() ?: workspace.openTerminal(target); session=opened } catch(e: CancellationException) { throw e } catch(e: Exception) { reason=e.message?.takeIf { !it.contains("ticket",true) && !it.contains("wss:") } ?: "The terminal could not connect." } }
-        onDispose { scope.cancel(); opened?.close(); VncKeyboard.captured=false }
+        onDispose { scope.cancel(); opened?.close(); input.captured=false }
     }
     LaunchedEffect(state.overview,target,session) {
         if(target.kind!="node" && state.overview?.guests?.any { it.node==target.node && it.id.toString()==target.vmid.toString() && it.status=="running" } != true) { session?.close(); reason=if(target.kind=="lxc") "The container is stopped." else "The VM is stopped." }
@@ -55,6 +56,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
 }
 
 @Composable internal fun TerminalPane(model: TerminalModel, session: TerminalSession?, initialStatus: String, reconnect: (() -> Unit)?, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null) {
+    val input = LocalAppHost.current.input
     var font by remember { mutableStateOf(13) }
     var tick by remember { mutableStateOf(0) }
     var offset by remember { mutableStateOf(0) }
@@ -81,7 +83,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
     val windowActive = LocalWindowActive.current
     LaunchedEffect(reduce, focused, windowActive) { blink = true; while(!reduce && focused && windowActive) { delay(530); blink=!blink } }
     LaunchedEffect(cols,rows,session?.ready) { delay(150); if(session!=null) session.resize(cols,rows) else model.resize(cols,rows) }
-    DisposableEffect(Unit) { onDispose { VncKeyboard.captured=false } }
+    DisposableEffect(Unit) { onDispose { input.captured=false } }
     fun selected(): String {
         val a=start ?: return ""; val b=end ?: return ""
         val (lo,hi)=if(a.second*10000+a.first<=b.second*10000+b.first) a to b else b to a
@@ -137,7 +139,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
         }
         ContextMenuArea(items={ listOf(ContextMenuItem("Copy") { copy() }) }) { Box(Modifier.fillMaxSize().crtPowerOn(if(session?.ready==true) session else null)) {
             Canvas(Modifier.fillMaxSize().onSizeChanged { cols=(it.width/cw).toInt().coerceIn(2,1000); rows=(it.height/ch).toInt().coerceIn(2,500) }
-                .focusRequester(focus).onFocusChanged { focused=it.isFocused; VncKeyboard.captured=it.isFocused }.focusable()
+                .focusRequester(focus).onFocusChanged { focused=it.isFocused; input.captured=it.isFocused }.focusable()
                 .onPreviewKeyEvent { e ->
                     if (!focused) false else {
                     val host = if (onHostShortcut != null) consoleShortcut(e) else null

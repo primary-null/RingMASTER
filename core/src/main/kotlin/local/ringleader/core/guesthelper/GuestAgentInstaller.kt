@@ -107,11 +107,11 @@ class GuestAgentInstaller(private val channel: GuestAgentChannel = LiveGuestAgen
         // If exec delivery is ambiguous the process may still be using this directory; its own trap owns cleanup.
         val status = channel.run(connection, guest, listOf("sh", "-c", script), 2, 120)
         val output = status.out + "\n" + status.err
-        val installed = parseInstallerOutput(output)
-        if (!status.exited || status.exitCode != 0 || installed == null) {
+        if (!status.exited || status.exitCode != 0 || status.truncated) {
             throw IllegalStateException("The installer did not finish. Its last line: " + lastLine(output))
         }
-        return installed
+        return parseInstallerOutput(output)
+            ?: throw IllegalStateException("The installer did not finish. Its last line: " + lastLine(output))
     }
 
     /** Runs the uninstaller in the guest. Throws with the uninstaller's last line when it did not remove everything. */
@@ -123,5 +123,11 @@ class GuestAgentInstaller(private val channel: GuestAgentChannel = LiveGuestAgen
         }
     }
 
-    private fun lastLine(output: String) = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }?.take(200) ?: "(none)"
+    private fun lastLine(output: String) = output.lineSequence().map { it.trim() }
+        .lastOrNull { it.isNotEmpty() && !it.startsWith("RINGMASTER-ENGINE-PAIRING ") && !pairingToken.containsMatchIn(it) }
+        ?.take(200) ?: "(none)"
+
+    private companion object {
+        val pairingToken = Regex("""(?i)\btoken\s*=|\b[A-Z0-9]{5}(?:-[A-Z0-9]{5}){4}\b""")
+    }
 }

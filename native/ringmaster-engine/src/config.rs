@@ -19,15 +19,22 @@ pub enum Allow {
     Networks(Vec<(IpAddr, u8)>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listen {
+    All,
+    Loopback,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub port: u16,
     pub allow: Allow,
+    pub listen: Listen,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { port: DEFAULT_PORT, allow: Allow::Lan }
+        Config { port: DEFAULT_PORT, allow: Allow::Lan, listen: Listen::All }
     }
 }
 
@@ -52,6 +59,11 @@ pub fn parse(text: &str) -> Result<Config, String> {
         match key.trim() {
             "port" => config.port = value.trim().parse().ok().filter(|p| *p > 0).ok_or("port must be 1 to 65535.")?,
             "allow" => config.allow = parse_allow(value.trim())?,
+            "listen" => config.listen = match value.trim() {
+                "all" => Listen::All,
+                "loopback" => Listen::Loopback,
+                _ => return Err("listen must be all or loopback.".into()),
+            },
             other => return Err(format!("{CONFIG_FILE} has an unknown setting: {other}.")),
         }
     }
@@ -163,5 +175,12 @@ mod tests {
         assert!(allowed(&c.allow, "2001:db8:1::5".parse().unwrap()));
         assert!(parse("allow=nonsense").is_err());
         assert!(parse("shell=/bin/sh").is_err());
+    }
+
+    #[test]
+    fn the_listener_can_be_restricted_to_loopback() {
+        assert_eq!(Config::default().listen, Listen::All);
+        assert_eq!(parse("listen = loopback").unwrap().listen, Listen::Loopback);
+        assert!(parse("listen=lan").is_err());
     }
 }

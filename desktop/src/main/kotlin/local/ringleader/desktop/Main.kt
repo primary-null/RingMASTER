@@ -56,6 +56,7 @@ fun desktopMain() = desktopMain(null)
 internal fun desktopMain(resident: ResidentRuntime?) = application {
     remember { ConfigGuard().startup(); Appearance.load() }
     // Every close path goes through the resident policy: hide to the tray when it is installed and enabled, otherwise quit.
+    // Without a resident the browser server ends with the process: its own shutdown hook closes it, off this thread.
     val closeWindow: () -> Unit = { if (resident != null) resident.closeRequested() else { ConsoleHost.close(); exitApplication() } }
     val quitApp: () -> Unit = { if (resident != null) resident.quit() else { ConsoleHost.close(); exitApplication() } }
     remember { resident?.attach(::exitApplication) }
@@ -247,13 +248,13 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     var webReduceMotion by remember { mutableStateOf(motionPreferences.read()) }
     val reduceMotion = if (host.web) webReduceMotion else LocalReduceMotion.current
     val setReduceMotion = if (host.web) { value: Boolean -> motionPreferences.write(value); webReduceMotion = value } else LocalSetReduceMotion.current
-    CompositionLocalProvider(LocalAppHost provides host, LocalReduceMotion provides reduceMotion, LocalSetReduceMotion provides setReduceMotion, LocalImmersive provides immersiveState, LocalModalStack provides modalStack) {
+    CompositionLocalProvider(LocalAppHost provides host, LocalReduceMotion provides reduceMotion, LocalSetReduceMotion provides setReduceMotion, LocalImmersive provides immersiveState, LocalModalStack provides modalStack) { SessionClipboardScope {
     MaterialTheme(colorScheme = ringColors) {
     val base = androidx.compose.ui.platform.LocalDensity.current
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(if(host.web) base.density * Appearance.uiScale else base.density, if (host.web) base.fontScale * Appearance.textScale else base.fontScale)) {
     // The motion system (tier, tokens, operating-system preference, the spark overlay) wraps the desktop app.
     if (!host.web) ProvideMotionSystem { RingLeader(host, minimized || hidden, focused, hidden) } else ThemeCrossfade(Modifier.fillMaxSize()) { BackdropHost { Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Ink) { Column { if (!immersiveState.active) Row(Modifier.fillMaxWidth().background(Tech.Raised).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text("RingMASTER / Browser", color = Tech.Amber, fontSize = 11.sp) }; Box(Modifier.weight(1f)) { RingLeader(host, minimized, focused) } } } } }
-    } } }
+    } } } }
 }
 
 @Composable private fun RingLeader(host: AppHost, minimized:Boolean, focused:Boolean, hidden: Boolean = false) {
@@ -285,10 +286,10 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     // A picked result goes into the Connect form at the moment it is picked; what the person types after it is theirs and is never replaced.
     remember(scannedAt) { scannedSelection?.let { applyScanPick(desk, it) } }
     val scanSession = remember { ScanSession(scope) }
-    val bluetoothScanner = remember { localBluetoothScanner() }
+    val bluetoothScanner = remember { if (host.web) null else localBluetoothScanner() }
     val wifiScanner = remember { if (host.web) null else localWifiScanner() }
     val vpnSession = remember { VpnSession(scope, local.ringleader.core.localVpnBackend(host.hostActions), host.hostActions) }
-    SideEffect { vpnSession.minimized = minimized; TailnetSsh.session = vpnSession.takeUnless { host.web } }
+    SideEffect { vpnSession.minimized = minimized; if (!host.web) TailnetSsh.session = vpnSession }
     // The tailnet's subnet routes join the Scan page's list of networks this computer can reach. Every offered route is
     // listed; the scan's own source turns one on only when the OS really routes it through Tailscale, and says why not otherwise.
     remember(scanSession, vpnSession) { scanSession.connect(local.ringleader.core.TailnetSubnetRoutes {
@@ -417,7 +418,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     ProvideMotionBook(state) {
     // Shortcuts are handled at the window, so they work even when nothing inside the page has focus.
     val pageKeys by rememberUpdatedState<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>({
-        if (page == "Fleet" && ConsoleKeys.handler?.invoke(it) == true) true
+        if (page == "Fleet" && host.input.consoleHandler?.invoke(it) == true) true
         else if (it.type == KeyEventType.KeyDown && it.key == Key.F5) {
             when (page) {
                 "Fleet" -> { workspace.refresh(force = true); true }
@@ -430,7 +431,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
             if(it.key==Key.N && page=="Fleet") { openCreateFromFleet(state, workspace, if(it.isShiftPressed) local.ringleader.core.NewGuestKind.Container else local.ringleader.core.NewGuestKind.Vm);true } else if(it.key==Key.Comma) { settingsOpen = true;true } else if(it.key==Key.F && page=="Fleet") { runCatching { searchFocus.requestFocus() };true } else if(target!=null) { page=target;true } else if(it.key==Key.B && it.isShiftPressed) { Appearance.toggleShowcase();true } else if(it.key==Key.Equals || it.key==Key.Plus || it.key==Key.NumPadAdd) { Appearance.zoom(1);true } else if(it.key==Key.Minus || it.key==Key.NumPadSubtract) { Appearance.zoom(-1);true } else if(it.key==Key.Zero || it.key==Key.NumPad0) { Appearance.chooseScale(null);true } else if(it.key==Key.B) { railToggle++;true } else false
         } else false
     })
-    DisposableEffect(host) { host.shortcuts = { Shortcuts.handle(it, pageKeys, modals) }; if (!host.web) desktopShortcuts = host.shortcuts; onDispose { host.shortcuts = null; if(!host.web) desktopShortcuts = null } }
+    DisposableEffect(host) { host.shortcuts = { Shortcuts.handle(it, pageKeys, modals, host.input) }; if (!host.web) desktopShortcuts = host.shortcuts; onDispose { host.shortcuts = null; if(!host.web) desktopShortcuts = null } }
     val connectionKey = pinConnectionKey(deskState.connectedProfileId, state.address)
     // Pins saved on a manual connection live under the origin. When this session moves from that manual connection to
     // the saved profile for the same server, kind and account, they move onto the profile once. Profile to profile never adopts.
@@ -453,6 +454,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     var linkNote by remember { mutableStateOf<String?>(null) }
     fun openPin(pin: Pin) {
         if (pin.target == PIN_SERVICE) {
+            // The link and the clipboard would both be those of the computer RingMASTER runs on.
+            if (host.web) { linkNote = SERVICE_PIN_DESKTOP_ONLY; return }
             val url = pin.serviceUrl ?: return
             scope.launch {
                 linkNote = when (withContext(kotlinx.coroutines.Dispatchers.IO) { openInBrowser(url) }) {
@@ -601,6 +604,9 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     }
 }
 
+/** Browser mode: the service link itself is in the pin's menu, under Edit address. */
+internal const val SERVICE_PIN_DESKTOP_ONLY = "Service pins open from the desktop app. To see this link, open the pin's menu and choose Edit address."
+
 /** Pages that show one connection's data. The heading names the session in view on these when several are open. */
 private val sessionPages = setOf("Fleet", "Storage", "Activity", "Under the Hood")
 
@@ -622,13 +628,14 @@ internal fun consoleOwnsKeys(captured: Boolean, top: ModalKind?): Boolean = capt
 
 /** Window shortcuts. Page keys wait while an overlay is open; Ctrl+, closes Settings when it is on top. */
 object Shortcuts {
-    fun handle(e: androidx.compose.ui.input.key.KeyEvent, page: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, modals: ModalStack? = null): Boolean {
-        if (e.key == Key.AltLeft || e.key == Key.AltRight) Appearance.revealHeld = e.type == KeyEventType.KeyDown
+    internal fun handle(e: androidx.compose.ui.input.key.KeyEvent, page: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null, modals: ModalStack? = null,
+        input: WindowInput = WindowInput.desktop): Boolean {
+        if (e.key == Key.AltLeft || e.key == Key.AltRight) input.revealHeld = e.type == KeyEventType.KeyDown
         if (e.type != KeyEventType.KeyDown) return false
         val top = modals?.top
         // While a VM console or the node shell has the keyboard, every key belongs to it (Ctrl+B, Ctrl+1-9, F5, zoom and
         // Ctrl+, included), unless a dialog or overlay is open above it.
-        if (consoleOwnsKeys(VncKeyboard.captured, top?.kind)) return false
+        if (consoleOwnsKeys(input.captured, top?.kind)) return false
         if (e.isCtrlPressed) when {
             e.key == Key.B && e.isShiftPressed -> { Appearance.toggleShowcase(); return true }
             e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd -> { Appearance.zoom(1); return true }

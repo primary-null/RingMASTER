@@ -43,7 +43,7 @@ import local.ringleader.core.ReadSection
             }.clickable(enabled = enabled && !loading) { show() }.padding(9.dp)) {
             Text(if (loading) "Reading choices\u2026" else selected?.let(render) ?: "Choose\u2026", Modifier.identity(),
                 color = if (enabled) Tech.Ink else Tech.Muted, fontSize = 12.sp, fontFamily = Tech.Mono)
-            if (open && enabled && !loading) Popup(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+            if (open && enabled && !loading) Popup(onDismissRequest = { open = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) { SessionClipboardScope {
                 RegisterModal(ModalKind.Dialog) { open = false }
                 Column(Modifier.widthIn(min = 260.dp, max = 480.dp).background(ringColors.surface)
                     .border(1.dp, Tech.Amber).padding(10.dp).onPreviewKeyEvent { e ->
@@ -66,7 +66,7 @@ import local.ringleader.core.ReadSection
                         }
                     }
                 }
-            }
+            } }
         }
         error?.let { Text(it, Modifier.identity(), color = Tech.Red, fontSize = 11.sp) }
         hint?.let { HelpTip(it) { Text("?", color = Tech.Amber, fontSize = 12.sp) } }

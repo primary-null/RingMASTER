@@ -52,6 +52,16 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def download_digest(opener: urllib.request.OpenerDirector, url: str) -> tuple[int, str]:
+    h = hashlib.sha256()
+    size = 0
+    with opener.open(url, timeout=60) as response:
+        for block in iter(lambda: response.read(1024 * 1024), b""):
+            size += len(block)
+            h.update(block)
+    return size, h.hexdigest()
+
+
 def verify_signature(manifest: Path) -> None:
     keys = re.findall(r'"(MCow[A-Za-z0-9+/=]+)"',
                       (ROOT / "core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt").read_text(encoding="utf-8"))
@@ -120,8 +130,8 @@ def run(args: argparse.Namespace) -> dict:
     packages = verify_manifest_assets(manifest, release, args.repo, args.tag)
     engine_source = ROOT / "native/ringmaster-engine/Cargo.toml"
     engine_version = tomllib.loads(engine_source.read_text(encoding="utf-8"))["package"]["version"]
-    expected = {p["name"] for p in packages} | {"SHA256SUMS"}
-    expected |= {f"ringmaster-engine-{engine_version}-linux-{arch}.tar.gz" for arch in ENGINE_ARCHITECTURES}
+    engine_names = [f"ringmaster-engine-{engine_version}-linux-{arch}.tar.gz" for arch in ENGINE_ARCHITECTURES]
+    expected = {p["name"] for p in packages} | {"SHA256SUMS"} | set(engine_names)
     feed_names = {"ringmaster-update.json", "ringmaster-update.json.sig"}
     asset_names = [a["name"] for a in release["assets"]]
     if len(asset_names) != len(set(asset_names)):
@@ -145,6 +155,13 @@ def run(args: argparse.Namespace) -> dict:
             command("gh", "attestation", "verify", str(folder / name), "--repo", args.repo,
                     "--signer-workflow", args.repo + "/.github/workflows/release.yml",
                     "--source-digest", ref["sha"], "--source-ref", "refs/tags/" + args.tag)
+        engine_assets = [
+            {"name": name,
+             "url": f"https://github.com/{args.repo}/releases/download/{args.tag}/{name}",
+             "size": (folder / name).stat().st_size,
+             "sha256": sums[name]}
+            for name in engine_names
+        ]
         for name, local in [("ringmaster-update.json", manifest_path), ("ringmaster-update.json.sig", signature_path)]:
             if (folder / name).exists() and (folder / name).read_bytes() != local.read_bytes():
                 raise ValueError("Existing feed asset differs; it will not be overwritten")
@@ -158,17 +175,20 @@ def run(args: argparse.Namespace) -> dict:
             release = api(args.repo, "releases/" + str(release["id"]), payload={
                 "draft": False, "prerelease": False, "make_latest": "true", "body": notes})
         proof = []
+        engine_proof = []
         if not release["draft"]:
             # Separate opener: no GitHub CLI credentials, cookies or Authorization headers.
             opener = urllib.request.build_opener()
             for package in packages:
-                h = hashlib.sha256(); size = 0
-                with opener.open(package["url"], timeout=60) as response:
-                    for block in iter(lambda: response.read(1024 * 1024), b""):
-                        size += len(block); h.update(block)
-                if size != package["size"] or h.hexdigest() != package["sha256"]:
+                size, sha256 = download_digest(opener, package["url"])
+                if size != package["size"] or sha256 != package["sha256"]:
                     raise ValueError("Published anonymous download failed verification")
-                proof.append({"file": package["name"], "bytes": size, "sha256": h.hexdigest()})
+                proof.append({"file": package["name"], "bytes": size, "sha256": sha256})
+            for asset in engine_assets:
+                size, sha256 = download_digest(opener, asset["url"])
+                if size != asset["size"] or sha256 != asset["sha256"]:
+                    raise ValueError("Published anonymous Engine download failed verification")
+                engine_proof.append({"file": asset["name"], "bytes": size, "sha256": sha256})
             latest = api(args.repo, "releases/latest")
             if latest["tag_name"] != args.tag:
                 raise ValueError("The verified release is not the public latest release")
@@ -180,7 +200,8 @@ def run(args: argparse.Namespace) -> dict:
                     raise ValueError("The public update feed differs from the verified offline feed")
     return {"release": release["html_url"], "draft": release["draft"], "source": ref["sha"],
             "signature_verified": True, "build_attestations_verified": True,
-            "anonymous_installer_downloads": proof}
+            "anonymous_installer_downloads": proof,
+            "anonymous_engine_downloads": engine_proof}
 
 
 def main() -> None:

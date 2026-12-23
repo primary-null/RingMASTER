@@ -45,6 +45,11 @@ fun SshKeyFile(
     error: String? = null,
     onError: (String?) -> Unit = {},
 ) {
+    // The chooser would open on the computer RingMASTER runs on and read a file there.
+    if (!LocalAppHost.current.filePicker) {
+        Text("Loading a key file needs the desktop app.", color = Tech.Muted, fontSize = 11.sp)
+        return
+    }
     val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
 

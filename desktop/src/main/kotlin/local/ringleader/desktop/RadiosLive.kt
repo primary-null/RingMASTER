@@ -161,7 +161,7 @@ internal class LiveGuestRadios(
         val base = super.view(guest, hardware, board)
         val taken = base.lines.map { it.entry }.toSet()
         val loose = looseRadioLines(feed.fleet, guest).filter { it.entry !in taken }
-        return base.copy(lines = base.lines + loose, throughEngine = engine?.pairingFor(guest) != null)
+        return base.copy(lines = base.lines + loose, throughEngine = engine?.engineFor(guest) != null)
     }
 
     /**
@@ -169,7 +169,7 @@ internal class LiveGuestRadios(
      * Engine answers instead, so there is nothing to refuse; a refusal the Engine would get around offers to set it up.
      */
     override fun probeRefusal(guest: Guest): RadioNote? {
-        if (engine?.pairingFor(guest) != null) return null
+        if (engine?.engineFor(guest) != null) return null
         val refusal = availability.refusal(guest, shown[guest.resource]) ?: return null
         val text = if (refusal == GuestRefusal.Container) RADIOS_CT_PROBE else refusal.sentence
         val setup = engine?.takeIf { refusal.engineCouldHelp }?.let { RadioAction(ENGINE_SETUP_LABEL) { setup.value = guest } }

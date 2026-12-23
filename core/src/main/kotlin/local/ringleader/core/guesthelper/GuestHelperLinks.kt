@@ -27,13 +27,18 @@ import local.ringleader.core.profileFile
 import local.ringleader.core.writeOwnerOnlyText
 
 /**
- * Where a helper is installed: inside a guest, or on a node. [remote] is the server the guest or node belongs to (its
- * origin), because two servers can both have a VM 100.
+ * Where a helper is installed: inside a Proxmox guest, on a node, or in a local WSL distribution.
+ * A guest or node includes its server origin because two servers can both have a VM 100.
  */
 sealed interface GuestHelperPlace {
     data class Guest(val guest: GuestRef, val remote: String = "") : GuestHelperPlace
     /** [scope] is the PDM remote or "" for a direct connection, as in [GuestRef]. */
     data class Node(val node: String, val scope: String = "", val remote: String = "") : GuestHelperPlace
+    data class Wsl(val distribution: String) : GuestHelperPlace {
+        init {
+            require(distribution.isNotBlank() && distribution.length <= 255 && distribution.none(Char::isISOControl))
+        }
+    }
 }
 
 /**
@@ -52,43 +57,53 @@ data class GuestHelperLink(
     val lastSeen: Instant?,
     /** False when the token is kept only in memory for this run (no password safe here). */
     val tokenInSafe: Boolean = true,
-)
+) {
+    init {
+        require(place !is GuestHelperPlace.Wsl || host == "127.0.0.1")
+    }
+}
 
 /**
  * `guest-helpers.json` beside `services.json`: the paired helpers, nothing secret. Written atomically and owner-only,
  * read with the same rules as the linked services' file: a missing file is empty; a corrupt or newer file blocks saving
  * and is left untouched, with the reason in [blockedReason].
  */
-class GuestHelperStore(private val file: Path? = defaultFile()) {
+class GuestHelperStore(private val file: Path? = defaultFile(), private val wsl: Boolean = false) {
     private var memory: List<GuestHelperLink> = emptyList()
     var blockedReason: String? = null
         private set
+    private val fileName = file?.fileName?.toString() ?: "guest-helpers.json"
+    private val unreadable = "$fileName could not be read and is left untouched."
 
     fun load(): List<GuestHelperLink> {
         val path = file ?: return memory
         blockedReason = null
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return emptyList()
-        if (Files.isSymbolicLink(path)) return block("guest-helpers.json is a link to another file and is left untouched.")
+        if (Files.isSymbolicLink(path)) return block("$fileName is a link to another file and is left untouched.")
         val bytes = try {
             Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(MAX_BYTES + 1) }
         } catch (_: java.io.IOException) {
-            return block(UNREADABLE)
+            return block(unreadable)
         }
-        if (bytes.size > MAX_BYTES) return block(UNREADABLE)
-        val root = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return block(UNREADABLE)
-        val version = (root["version"] as? JsonPrimitive)?.intOrNull ?: return block(UNREADABLE)
-        if (version > VERSION) return block("guest-helpers.json was written by a newer RingMASTER and is left untouched.")
-        if (version != VERSION) return block(UNREADABLE)
-        return (root["helpers"] as? JsonArray ?: return block(UNREADABLE)).map { decode(it as? JsonObject) ?: return block(UNREADABLE) }
+        if (bytes.size > MAX_BYTES) return block(unreadable)
+        val root = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return block(unreadable)
+        val version = (root["version"] as? JsonPrimitive)?.intOrNull ?: return block(unreadable)
+        if (version > VERSION) return block("$fileName was written by a newer RingMASTER and is left untouched.")
+        if (version != VERSION) return block(unreadable)
+        return (root["helpers"] as? JsonArray ?: return block(unreadable)).map {
+            decode(it as? JsonObject)?.takeIf(::accepts) ?: return block(unreadable)
+        }
     }
 
     private fun block(reason: String): List<GuestHelperLink> { blockedReason = reason; return emptyList() }
+    private fun accepts(link: GuestHelperLink): Boolean = (link.place is GuestHelperPlace.Wsl) == wsl
 
     fun save(links: List<GuestHelperLink>) {
         blockedReason?.let { throw IllegalStateException(it) }
+        check(links.all(::accepts)) { "This Engine pairing belongs in a different store." }
         val path = file ?: run { memory = links.toList(); return }
-        if (Files.isSymbolicLink(path)) throw IllegalStateException("guest-helpers.json is a link to another file and is left untouched.")
-        val directory = path.parent ?: throw IllegalStateException("guest-helpers.json has no folder.")
+        if (Files.isSymbolicLink(path)) throw IllegalStateException("$fileName is a link to another file and is left untouched.")
+        val directory = path.parent ?: throw IllegalStateException("$fileName has no folder.")
         createOwnerOnlyDirectories(directory)
         val temp = Files.createTempFile(directory, ".guest-helpers-", ".tmp")
         try {
@@ -107,8 +122,8 @@ class GuestHelperStore(private val file: Path? = defaultFile()) {
     companion object {
         const val VERSION = 1
         private const val MAX_BYTES = 1024 * 1024
-        private const val UNREADABLE = "guest-helpers.json could not be read and is left untouched."
         fun defaultFile(): Path = profileFile().resolveSibling("guest-helpers.json")
+        fun defaultWslFile(): Path = profileFile().resolveSibling("wsl-engines.json")
         private val ID = Regex("[A-Za-z0-9-]{1,64}")
         private val PIN = Regex("[0-9a-f]{64}")
 
@@ -129,6 +144,7 @@ class GuestHelperStore(private val file: Path? = defaultFile()) {
                             put("scope", p.scope)
                             put("remote", p.remote)
                         })
+                        is GuestHelperPlace.Wsl -> put("wsl", p.distribution)
                     }
                     put("host", l.host); put("port", l.port); put("pin", l.pin); put("version", l.version); put("hostName", l.hostName)
                     put("pairedAt", l.pairedAt.toString())
@@ -147,8 +163,10 @@ class GuestHelperStore(private val file: Path? = defaultFile()) {
                 GuestHelperPlace.Guest(GuestRef(kind, vmid, s("scope", g) ?: ""), s("remote", g) ?: "")
             }
                 ?: (o["node"] as? JsonObject)?.let { n -> GuestHelperPlace.Node(s("name", n) ?: return null, s("scope", n) ?: "", s("remote", n) ?: "") }
+                ?: s("wsl")?.let { runCatching { GuestHelperPlace.Wsl(it) }.getOrNull() }
                 ?: return null
             val host = s("host")?.let { ServiceOrigin.canonicalHost(it) } ?: return null
+            if (place is GuestHelperPlace.Wsl && host != "127.0.0.1") return null
             val port = (o["port"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..65535 } ?: return null
             val pin = s("pin")?.takeIf { PIN.matches(it) } ?: return null
             fun instant(k: String) = s(k)?.let { runCatching { Instant.parse(it) }.getOrNull() }

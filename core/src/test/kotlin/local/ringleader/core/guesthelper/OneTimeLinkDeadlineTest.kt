@@ -62,6 +62,18 @@ class OneTimeLinkDeadlineTest {
         assertEquals(-1, response, "a closed or expired request must not get an HTTP response")
     }
 
+    @Test fun aConnectionThatBreaksOffDoesNotUseUpTheLink() {
+        OneTimeLink.open(bundle(size = 4L * 1024 * 1024), "127.0.0.1").use { link ->
+            connect(link).use { socket ->
+                socket.getOutputStream().write("GET ${URI(link.url).rawPath} HTTP/1.1\r\n\r\n".toByteArray())
+                socket.getInputStream().read()
+                socket.setSoLinger(true, 0) // closes with a reset, as a lost connection does
+            }
+            val again = URI(link.url).toURL().openStream().use { it.readAllBytes().size }
+            assertEquals(4 * 1024 * 1024, again)
+        }
+    }
+
     @Test fun anAcceptedPartialHeaderExpiresAtTheAbsoluteDeadline() {
         OneTimeLink.open(bundle(), "127.0.0.1", Duration.ofMillis(350)).use { link ->
             connect(link).use { socket ->

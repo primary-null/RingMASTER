@@ -19,7 +19,7 @@ import local.ringleader.core.RadioScripts
  */
 
 /** The helper version this app ships and offers to install. Kept equal to native/ringmaster-engine/Cargo.toml (a test checks). */
-const val GUEST_HELPER_VERSION = "0.1.0"
+const val GUEST_HELPER_VERSION = "0.2.0"
 /** The protocol this app reads. A helper with another api is refused, never guessed at. */
 const val GUEST_HELPER_API = 1
 const val GUEST_HELPER_PORT = 8696

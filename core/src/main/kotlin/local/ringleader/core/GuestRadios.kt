@@ -25,7 +25,7 @@ enum class GuestRefusal(val sentence: String, val engineCouldHelp: Boolean) {
     PdmSession(GUEST_BT_NEED_DIRECT, true),
     /** The VM configuration has not loaded yet, so the operating system and the agent option are unknown. */
     ConfigLoading(GUEST_BT_LOADING, false),
-    WindowsGuest(GUEST_BT_WINDOWS, true),
+    WindowsGuest(GUEST_BT_WINDOWS, false),
     /** The guest agent option is off in the VM's settings. */
     AgentOff(GUEST_BT_AGENT_OFF, true),
     /** The token may not run commands in the guest (HTTP 403). */

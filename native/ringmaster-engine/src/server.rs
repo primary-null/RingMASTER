@@ -7,26 +7,30 @@
 //!   POST /v1/scan/bluetooth?seconds=N   a Bluetooth scan, one at a time
 //!   POST /v1/scan/wifi?seconds=N        a Wi-Fi scan, one at a time
 //! The token comes in `Authorization: Bearer ...`. A wrong one is answered after [WRONG_TOKEN_DELAY] and counted; a
-//! caller with too many is answered 429 with `Retry-After` until its lockout ends, without the token being looked at.
+//! caller with too many wrong ones is answered 429 with `Retry-After` until its lockout ends. The right token always works.
 
 use crate::auth::{self, Lockout};
-use crate::config::{self, Allow};
+use crate::config::{self, Allow, Listen};
 use crate::http::{self, Refusal, Request};
 use crate::json::{object, string};
 use crate::probe::{self, Mode};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
-use std::io::{self, Write};
+use std::collections::HashSet;
+use std::fs;
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 const MAX_CONNECTIONS: usize = 16;
 /// The whole exchange before the answer: handshake and request head.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The whole answer, however slowly the caller takes it.
+const ANSWER_DEADLINE: Duration = Duration::from_secs(30);
 const WRONG_TOKEN_DELAY: Duration = Duration::from_secs(1);
 
 struct Shared {
@@ -35,7 +39,7 @@ struct Shared {
     lockout: Lockout,
     probe_lock: Mutex<()>,
     scan_lock: Mutex<()>,
-    active: AtomicUsize,
+    active: Arc<AtomicUsize>,
     started_unix: u64,
     refused: AtomicUsize,
 }
@@ -59,12 +63,16 @@ pub fn serve(dir: &Path, as_root: bool) -> i32 {
             return 1;
         }
     };
-    let listeners = bind(config.port);
+    let listeners = bind(config.port, config.listen);
     if listeners.is_empty() {
         eprintln!("ringmaster-engine: cannot listen on port {}.", config.port);
         return 1;
     }
-    eprintln!("ringmaster-engine {} (api {}) listening on port {}, allowing {}", crate::VERSION, crate::API, config.port, describe(&config.allow));
+    let binding = match config.listen {
+        Listen::All => "all addresses",
+        Listen::Loopback => "127.0.0.1",
+    };
+    eprintln!("ringmaster-engine {} (api {}) listening on {binding}, port {}, allowing {}", crate::VERSION, crate::API, config.port, describe(&config.allow));
     let allow = Arc::new(config.allow);
     let mut threads = Vec::new();
     for listener in listeners {
@@ -107,7 +115,7 @@ fn load(dir: &Path) -> Result<Shared, String> {
         lockout: Lockout::default(),
         probe_lock: Mutex::new(()),
         scan_lock: Mutex::new(()),
-        active: AtomicUsize::new(0),
+        active: Arc::new(AtomicUsize::new(0)),
         started_unix,
         refused: AtomicUsize::new(0),
     })
@@ -115,7 +123,10 @@ fn load(dir: &Path) -> Result<Shared, String> {
 
 /// Every address of this system: IPv6 (dual-stack where the system allows it) and IPv4. A changed DHCP address or a
 /// tailnet that comes up later is answered without a restart; who may connect is decided per caller by `allow`.
-fn bind(port: u16) -> Vec<TcpListener> {
+fn bind(port: u16, listen: Listen) -> Vec<TcpListener> {
+    if listen == Listen::Loopback {
+        return TcpListener::bind((Ipv4Addr::LOCALHOST, port)).into_iter().collect();
+    }
     let mut out = Vec::new();
     if let Ok(l) = TcpListener::bind(SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port)) {
         out.push(l);
@@ -146,60 +157,77 @@ fn accept(listener: TcpListener, shared: Arc<Shared>, allow: Arc<Allow>) {
             shared.active.fetch_sub(1, Ordering::SeqCst);
             continue;
         }
+        let slot = Slot(shared.active.clone());
         let shared = shared.clone();
-        let spawned = std::thread::Builder::new().stack_size(256 * 1024).spawn({
-            let shared = shared.clone();
-            move || {
-                handle(stream, ip, &shared);
-                shared.active.fetch_sub(1, Ordering::SeqCst);
-            }
+        // A thread that cannot start drops the closure, and the slot with it.
+        let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
+            let _slot = slot;
+            handle(stream, ip, &shared);
         });
-        if spawned.is_err() {
-            shared.active.fetch_sub(1, Ordering::SeqCst);
-        }
     }
 }
 
-/// Reads through TLS with the socket's timeout set to what is left of [deadline] before each read.
-struct Timed<'a> {
-    conn: &'a mut ServerConnection,
-    sock: &'a mut TcpStream,
+/// One of the [MAX_CONNECTIONS] places, given back however the connection ends, a panic included.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The socket under TLS. Each read and write waits only for what is left until [deadline]. It has to be here and not
+/// around the TLS stream: one TLS read can be many socket reads, and a slow caller would get the full time for each.
+struct DeadlineSocket {
+    stream: TcpStream,
     deadline: Instant,
 }
 
-impl io::Read for Timed<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl DeadlineSocket {
+    fn left(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        self.sock.set_read_timeout(Some(left))?;
-        rustls::Stream::new(self.conn, self.sock).read(buf)
+        if left.is_zero() { Err(io::ErrorKind::TimedOut.into()) } else { Ok(left) }
+    }
+}
+
+impl io::Read for DeadlineSocket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.stream.set_read_timeout(Some(self.left()?))?;
+        self.stream.read(buf)
+    }
+}
+
+impl io::Write for DeadlineSocket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.set_write_timeout(Some(self.left()?))?;
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 
 fn handle(stream: TcpStream, ip: IpAddr, shared: &Shared) {
     let started = Instant::now();
-    let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
     let _ = stream.set_nodelay(true);
     let Ok(conn) = ServerConnection::new(shared.tls.clone()) else { return };
-    let mut tls = StreamOwned::new(conn, stream);
-    let read = {
-        let mut timed = Timed { conn: &mut tls.conn, sock: &mut tls.sock, deadline: started + REQUEST_DEADLINE };
-        http::read_request(&mut timed, started + REQUEST_DEADLINE)
-    };
+    let deadline = started + REQUEST_DEADLINE;
+    let mut tls = StreamOwned::new(conn, DeadlineSocket { stream, deadline });
+    let read = http::read_request(&mut tls, deadline);
     // A failed handshake (plain http on this port, a client that does not trust the certificate) ends here unanswered.
     let request = match read {
         Ok(r) => r,
         Err(Refusal::Gone) => return,
         Err(Refusal::Status(code)) => {
+            tls.sock.deadline = Instant::now() + ANSWER_DEADLINE;
             answer(&mut tls, code, &[], &error_body("request"));
             log(ip, "-", "-", code, started);
             return;
         }
     };
     let (status, extra, body) = route(&request, ip, shared);
-    let _ = tls.sock.set_write_timeout(Some(WRITE_TIMEOUT));
+    tls.sock.deadline = Instant::now() + ANSWER_DEADLINE;
     answer(&mut tls, status, &extra, &body);
     tls.conn.send_close_notify();
     let _ = tls.flush();
@@ -242,10 +270,12 @@ fn route(r: &Request, ip: IpAddr, shared: &Shared) -> Answer {
     if *path == "/v1/ping" {
         return (200, vec![], object(&[("product", string("ringmaster-engine")), ("api", crate::API.to_string())]));
     }
-    if let Some(left) = shared.lockout.locked(ip, Instant::now()) {
-        return (429, vec![("Retry-After", left.to_string())], error_body("locked"));
-    }
+    // The right token always works. A lockout counts by address, and others can share one (NAT, an IPv6 /64), so a lock
+    // that stopped the right token would let them keep the owner out. 125 random bits need no lock to be safe from guessing.
     if !auth::matches(r.authorization.as_deref(), &shared.token_hex) {
+        if let Some(left) = shared.lockout.locked(ip, Instant::now()) {
+            return (429, vec![("Retry-After", left.to_string())], error_body("locked"));
+        }
         std::thread::sleep(WRONG_TOKEN_DELAY);
         if shared.lockout.failed(ip, Instant::now()) {
             eprintln!("ringmaster-engine: {ip} sent a wrong token {} times and is locked out for {} minutes", auth::FAILURES_ALLOWED, auth::LOCKOUT.as_secs() / 60);
@@ -263,9 +293,18 @@ fn route(r: &Request, ip: IpAddr, shared: &Shared) -> Answer {
     }
 }
 
+/// The lock when it is free. A run that panicked left nothing behind that the next one could trip over.
+fn hold(lock: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    match lock.try_lock() {
+        Ok(held) => Some(held),
+        Err(TryLockError::Poisoned(left)) => Some(left.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
 /// One run at a time per lock: a second caller is told it is busy, never queued.
 fn run(lock: &Mutex<()>, mode: Mode, seconds: u32) -> Answer {
-    let Ok(_held) = lock.try_lock() else {
+    let Some(_held) = hold(lock) else {
         return (409, vec![("Retry-After", "5".to_string())], error_body("busy"));
     };
     let run = probe::run(mode, seconds);
@@ -302,4 +341,118 @@ pub fn status(dir: &Path) -> i32 {
     }
     println!("not listening on port {port}");
     1
+}
+
+/// Check that the service manager's process owns a listener for the installed configuration.
+/// This is local readiness, independent of the caller allowlist used for HTTPS requests.
+pub fn ready(dir: &Path, pid: u32, executable: Option<&Path>) -> i32 {
+    let config = match config::read(dir) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("ringmaster-engine: {error}");
+            return 1;
+        }
+    };
+    let expected = executable.map(Path::to_path_buf).map(Ok).unwrap_or_else(std::env::current_exe);
+    let proc = Path::new("/proc").join(pid.to_string());
+    let is_expected = expected.and_then(fs::metadata).ok().is_some_and(|expected| {
+        fs::metadata(proc.join("exe")).ok().is_some_and(|running| {
+            (running.dev(), running.ino()) == (expected.dev(), expected.ino())
+        })
+    });
+    if is_expected && owns_listener(&proc, config.port, config.listen) {
+        println!("ringmaster-engine is listening on port {}", config.port);
+        return 0;
+    }
+    eprintln!("ringmaster-engine: process {pid} does not own the expected Engine listener on port {}.", config.port);
+    1
+}
+
+fn owns_listener(proc: &Path, port: u16, listen: Listen) -> bool {
+    let Ok(fds) = fs::read_dir(proc.join("fd")) else { return false };
+    let sockets: HashSet<u64> = fds
+        .flatten()
+        .filter_map(|fd| {
+            let target = fs::read_link(fd.path()).ok()?;
+            target.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()
+        })
+        .collect();
+    if sockets.is_empty() {
+        return false;
+    }
+    let tables: &[(&str, &str)] = match listen {
+        Listen::All => &[("tcp", "00000000"), ("tcp6", "00000000000000000000000000000000")],
+        #[cfg(target_endian = "little")]
+        Listen::Loopback => &[("tcp", "0100007F")],
+        #[cfg(target_endian = "big")]
+        Listen::Loopback => &[("tcp", "7F000001")],
+    };
+    tables.iter().any(|(table, address)| {
+        let Ok(entries) = fs::read_to_string(proc.join("net").join(table)) else { return false };
+        entries.lines().skip(1).any(|line| {
+            let mut fields = line.split_ascii_whitespace().skip(1);
+            let Some((ip, local_port)) = fields.next().and_then(|value| value.split_once(':')) else { return false };
+            ip == *address
+                && u16::from_str_radix(local_port, 16).ok() == Some(port)
+                && fields.nth(1) == Some("0A")
+                && fields.nth(5).and_then(|inode| inode.parse::<u64>().ok()).is_some_and(|inode| sockets.contains(&inode))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_loopback_listener_uses_ipv4_and_proves_socket_ownership() {
+        let listeners = bind(0, Listen::Loopback);
+        assert_eq!(listeners.len(), 1);
+        let address = listeners[0].local_addr().unwrap();
+        assert_eq!(address.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert!(owns_listener(Path::new("/proc/self"), address.port(), Listen::Loopback));
+        assert!(!owns_listener(Path::new("/proc/self"), address.port(), Listen::All));
+        drop(listeners);
+        assert!(!owns_listener(Path::new("/proc/self"), address.port(), Listen::Loopback));
+    }
+
+    #[test]
+    fn a_caller_who_sends_a_byte_at_a_time_is_cut_off_at_the_deadline() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let caller = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(address).unwrap();
+            for _ in 0..100 {
+                if s.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = Instant::now();
+        let mut socket = DeadlineSocket { stream: listener.accept().unwrap().0, deadline: started + Duration::from_millis(400) };
+        let mut buf = [0u8; 1];
+        while socket.read(&mut buf).is_ok() {}
+        assert!(started.elapsed() >= Duration::from_millis(350) && started.elapsed() < Duration::from_secs(3));
+        assert!(socket.write(b"x").is_err(), "the deadline covers writes too");
+        drop(socket);
+        caller.join().unwrap();
+    }
+
+    #[test]
+    fn a_panic_gives_back_its_slot_and_its_run_lock() {
+        let active = Arc::new(AtomicUsize::new(1));
+        let lock = Arc::new(Mutex::new(()));
+        let (slot, inner) = (Slot(active.clone()), lock.clone());
+        let ended = std::thread::spawn(move || {
+            let _slot = slot;
+            let _held = inner.lock().unwrap();
+            panic!("on purpose");
+        });
+        assert!(ended.join().is_err());
+        assert_eq!(active.load(Ordering::SeqCst), 0);
+        let held = hold(&lock);
+        assert!(held.is_some());
+        assert!(hold(&lock).is_none(), "a run under way still makes it busy");
+    }
 }

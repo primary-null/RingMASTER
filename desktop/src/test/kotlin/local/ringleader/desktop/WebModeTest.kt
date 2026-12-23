@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.net.URI
 import java.net.http.*
 import java.nio.ByteBuffer
@@ -49,6 +50,31 @@ class WebModeTest {
                 override fun onOpen(ws: WebSocket) { ws.request(Long.MAX_VALUE) }
                 override fun onClose(ws: WebSocket, statusCode: Int, reason: String): CompletionStage<*>? { closed.complete(statusCode to reason); return null }
             }).join()
+
+    @Test fun stoppingHeadlessServerReleasesStartupAndAllowsRestart() {
+        WebServer(WebOptions(port = 0), operatorLogin, quick).use { server ->
+            val running = CompletableFuture.runAsync { server.start(wait = true) }
+            runBlocking { withTimeout(10_000) { server.link.first { it != null } } }
+            assertFailsWith<IllegalStateException> { server.start() }
+            assertContains(server.contentSecurityPolicy, server.origin.replace("http://", "ws://"))
+            server.close()
+            running.get(10, TimeUnit.SECONDS)
+            assertNull(server.link.value)
+            server.start()
+            val restarted = get(server.loginUrl)
+            assertEquals(302, restarted.statusCode())
+            assertContains(restarted.headers().firstValue("content-security-policy").orElseThrow(), server.origin.replace("http://", "ws://"))
+        }
+    }
+
+    @Test fun directOriginsOmitStandardPortsAndAcceptEitherHostForm() {
+        val http = WebServer(WebOptions(port = 80), operatorLogin, quick)
+        val https = WebServer(WebOptions(port = 443, keystore = "unused.p12"), operatorLogin, quick)
+        assertEquals("http://127.0.0.1", http.origin)
+        assertEquals("https://127.0.0.1", https.origin)
+        assertEquals(setOf("127.0.0.1", "127.0.0.1:80"), http.allowedHosts)
+        assertEquals(setOf("127.0.0.1", "127.0.0.1:443"), https.allowedHosts)
+    }
 
     @Test fun loginLinkWorksOnceAndANewLinkReplacesIt() {
         WebServer(WebOptions(port=0),operatorLogin,quick).use { server ->
@@ -139,7 +165,8 @@ class WebModeTest {
             assertTrue("httponly" in flags,setCookie); assertTrue("samesite=strict" in flags,setCookie); assertTrue("path=/" in flags,setCookie)
             assertFalse("secure" in flags,"plain loopback HTTP cannot keep a Secure cookie")
             assertTrue(flags.any { it.startsWith("max-age=") },setCookie)
-            val page=WebServer::class.java.getResource("/web/index.html")!!.readText()
+            val page=get("${server.origin}/","Cookie",cookieOf(login)).body()
+            assertFalse('\r' in page)
             fun hash(tag: String)="'sha256-"+java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(page.substringAfter("<$tag>").substringBefore("</$tag>").toByteArray()))+"'"
             for(response in listOf(login,get("${server.origin}/"),get("${server.origin}/","Cookie",cookieOf(login)))) {
                 val csp=response.headers().firstValue("content-security-policy").get()

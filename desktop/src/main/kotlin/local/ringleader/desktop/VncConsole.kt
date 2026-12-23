@@ -53,11 +53,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.min
 
-/** Set while a console has keyboard focus, so window shortcuts can stand down. */
-object VncKeyboard {
-    @Volatile var captured: Boolean = false
-}
-
 /** Maps a Compose desktop key event onto an X11 keysym. Named keys win; letters fall back when the code point is a control character. */
 internal fun vncKeysym(event: KeyEvent): Int? {
     val named = event.key.toVncKey()
@@ -287,6 +282,7 @@ private class ConsoleFrameSnap {
 }
 
 @Composable internal fun VncConsoleView(state: WorkspaceState, workspace: Workspace, guest: Guest, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null) {
+    val input = LocalAppHost.current.input
     // Unkeyed on purpose: the guest page's key(guest.resource) is what makes a switch start from an empty view.
     remember { consoleViewBirthProbe?.invoke(guest.resource) }
     val keepMinutes = ConsoleKeepPreference.minutes
@@ -417,7 +413,7 @@ private class ConsoleFrameSnap {
             alive.set(false)
             job?.cancel()
             focused = false
-            VncKeyboard.captured = false
+            input.captured = false
             session.value = null
             // Keep it unless it failed, the guest stopped, or the user asked for a fresh one.
             held.getAndSet(null)?.let { lease ->
@@ -482,7 +478,7 @@ private class ConsoleFrameSnap {
                     VncSurface(
                         frames, frame, cursor, fbW, fbH, fit, focused, liveAlpha, session.value, focus, onHostShortcut,
                         onFocus = {
-                            focused = it; VncKeyboard.captured = it
+                            focused = it; input.captured = it
                             // Keys still held when the keyboard leaves would stay down in the guest.
                             if (!it) session.value?.releaseInput()
                         },
@@ -552,6 +548,7 @@ private class ConsoleFrameSnap {
     focused: Boolean, alpha: Float, session: VncSession?, focus: FocusRequester, onShortcut: ((ConsoleShortcut) -> Unit)?,
     onFocus: (Boolean) -> Unit, onOutside: () -> Unit,
 ) {
+    val windowInput = LocalAppHost.current.input
     val density = LocalDensity.current
     var pointer by remember { mutableStateOf<IntOffset?>(null) }
     var inside by remember { mutableStateOf(false) }
@@ -573,7 +570,7 @@ private class ConsoleFrameSnap {
         .onFocusChanged { onFocus(it.isFocused) }
         .focusable()
         .onPreviewKeyEvent { event ->
-            if (!VncKeyboard.captured) return@onPreviewKeyEvent false
+            if (!windowInput.captured) return@onPreviewKeyEvent false
             // Ctrl and Alt already went to the guest as key-downs. Release them before acting, and swallow the matching
             // key-up so the guest never sees half of the shortcut. Anything else, including AltGr letters, is forwarded.
             consoleShortcut(event)?.let { shortcut ->

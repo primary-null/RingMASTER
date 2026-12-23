@@ -141,7 +141,7 @@ fn collect(pipe: Option<impl Read + Send + 'static>, max: usize) -> Collector {
     let data = Arc::new(Mutex::new((Vec::new(), false)));
     let (tx, done) = std::sync::mpsc::channel();
     let shared = data.clone();
-    std::thread::spawn(move || {
+    let reader = std::thread::Builder::new().spawn(move || {
         if let Some(mut pipe) = pipe {
             let mut buf = [0u8; 8192];
             while let Ok(n) = pipe.read(&mut buf) {
@@ -159,6 +159,10 @@ fn collect(pipe: Option<impl Read + Send + 'static>, max: usize) -> Collector {
         }
         let _ = tx.send(());
     });
+    if reader.is_err() {
+        // Out of threads: nothing is read, and the answer says it is not whole.
+        data.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+    }
     Collector { data, done }
 }
 

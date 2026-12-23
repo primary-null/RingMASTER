@@ -158,6 +158,7 @@ internal object TickerPlacement {
  * window, Under the Hood itself, a dialog, the create wizard. [period] is the sampling interval (a test turns the loop off with 0).
  */
 @Composable internal fun LiveTickerHost(page: String, state: LiveTickerState, feed: TickerFeed, nav: TickerNav, blocked: Boolean, modifier: Modifier = Modifier, period: Long = 1000L) {
+    val input = LocalAppHost.current.input
     val mode = LiveTickerPreference.mode
     val showcase = Appearance.showcase
     val names = page in TICKER_NAME_PAGES && !showcase
@@ -166,7 +167,7 @@ internal object TickerPlacement {
     LaunchedEffect(page, blocked, mode) {
         // Only while the tray could show on that page at all: a quarter-second look at one field, nothing per frame.
         if (page != "Fleet" || blocked || mode == TickerMode.Off) { consoleOn = false; return@LaunchedEffect }
-        while (true) { consoleOn = ConsoleKeys.handler != null; delay(250) }
+        while (true) { consoleOn = input.consoleHandler != null; delay(250) }
     }
     val watching = !blocked && !consoleOn && mode != TickerMode.Off && !state.dismissed
     val latest by rememberUpdatedState(Triple(mode, names, showcase))

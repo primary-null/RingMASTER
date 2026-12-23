@@ -7,3 +7,4 @@ gradlew text eol=lf
 *.jar binary
 packaging/arch/PKGBUILD text eol=lf
 packaging/arch/*.desktop text eol=lf
+*.html text eol=lf

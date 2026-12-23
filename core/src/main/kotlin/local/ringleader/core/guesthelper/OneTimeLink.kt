@@ -65,6 +65,9 @@ class OneTimeLink private constructor(
                 }
                 try {
                     if (answer(socket)) { finish(OneTimeLinkState.Served); return }
+                } catch (_: IOException) {
+                    // This connection broke off. The link was not used up, so the guest can try again until it expires.
+                    if (closed) return
                 } finally {
                     synchronized(lock) { if (active === socket) active = null }
                     socket.close()

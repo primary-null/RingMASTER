@@ -114,6 +114,7 @@ private val btScanTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'"
 private const val ReadyCopy = "No scan yet. Scan to listen for nearby devices."
 private const val ListeningCopy = "Listening… devices appear as they are heard."
 private const val UnavailableCopy = "Bluetooth scanning is not available on this platform yet."
+internal const val BLUETOOTH_DESKTOP_ONLY = "Scanning with this computer's Bluetooth needs the desktop app."
 
 private data class BtCols(val address: Dp, val kind: Dp, val signal: Dp, val trace: Dp, val heard: Dp, val state: Dp, val gap: Dp = 8.dp) {
     val glyph = 22.dp
@@ -128,11 +129,13 @@ private fun btCols(width: Dp) = when {
 }
 
 /**
- * This computer's Bluetooth page. [scanner] is null where no backend exists.
+ * This computer's Bluetooth page. [localScanner] is null where no backend exists, and is never used in browser mode.
  * One scan runs at a time on [Dispatchers.IO]. Stop, leaving the page, or closing the app kills the helper
  * or bluetoothctl process tree. The page lists what a scan hears; it never pairs or connects.
  */
-@Composable fun BluetoothScreen(scanner: BluetoothScanner?) {
+@Composable fun BluetoothScreen(localScanner: BluetoothScanner?) {
+    val web = LocalAppHost.current.web
+    val scanner = localScanner.takeUnless { web }
     val scope = rememberCoroutineScope()
     var seconds by remember { mutableIntStateOf(BT_SCAN_SECONDS_DEFAULT) }
     var scanning by remember { mutableStateOf(false) }
@@ -180,7 +183,7 @@ private fun btCols(width: Dp) = when {
             Text(error ?: scanStatus(scan, scanning), Modifier.weight(1f), color = if (error != null || scanning) Tech.Amber else Tech.Muted,
                 fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (scanner == null) Text(UnavailableCopy, color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
+        if (scanner == null) Text(if (web) BLUETOOTH_DESKTOP_ONLY else UnavailableCopy, color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
         else BtScanView(scan, scanning, Modifier.weight(1f).fillMaxWidth(), scanner.platform, receivedAt)
     }
 }
@@ -289,7 +292,8 @@ private fun scanStatus(scan: BtScan?, scanning: Boolean): String {
 }
 
 @Composable private fun NoteBanner(note: String, modifier: Modifier = Modifier, platform: String? = null) {
-    val windowsSettings = note == BT_ADAPTER_OFF && platform?.startsWith("Windows") == true && bluetoothSettingsCommand() != null
+    // The settings page would open on the computer RingMASTER runs on, so a browser session never offers it.
+    val windowsSettings = !LocalAppHost.current.web && note == BT_ADAPTER_OFF && platform?.startsWith("Windows") == true && bluetoothSettingsCommand() != null
     val linuxRadio = note == BT_ADAPTER_OFF && platform?.startsWith("Linux") == true
     TechPanel(modifier, rail = Tech.Amber) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

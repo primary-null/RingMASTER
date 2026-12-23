@@ -145,8 +145,6 @@ object Appearance {
     val uiScale: Float get() = displayKey?.let { displayScales[it] } ?: autoScale
     val scaleIsAuto: Boolean get() = displayKey?.let { displayScales[it] } == null
     val autoScaleValue: Float get() = autoScale
-    /** Alt held down: hovering a blurred value reveals it fully. Window key handling keeps it current. */
-    var revealHeld by mutableStateOf(false)
     private var systemLight = false
     private var loaded = false
     /** The operating system asks for high contrast (Windows contrast themes, a Linux desktop's high contrast). */
@@ -378,7 +376,7 @@ fun Modifier.identity(): Modifier = composed {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val fontDp = with(density) { (heightPx / 1.35f).toDp().value }.coerceIn(8f, 34f)
     val full = fontDp * Appearance.strength.factor
-    val revealed = hovered && Appearance.revealHeld
+    val revealed = hovered && LocalAppHost.current.input.revealHeld
     val target = when { !on || revealed -> 0f; hovered -> full * SHOWCASE_PEEK; else -> full }
     val radius by animateDpAsState(target.dp, tween(if (LocalReduceMotion.current) 0 else 320))
     val measured = this.onSizeChanged { heightPx = it.height }

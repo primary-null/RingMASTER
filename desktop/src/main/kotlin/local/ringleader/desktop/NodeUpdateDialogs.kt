@@ -116,7 +116,7 @@ internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) = session 
     RegisterModal(ModalKind.Shell, null)
     Dialog(onDismissRequest = close, properties = DialogProperties(
         dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false,
-    )) {
+    )) { SessionClipboardScope {
         Surface(
             Modifier.fillMaxWidth(.9f).fillMaxHeight(.88f).widthIn(max = 1400.dp), color = ringColors.surface,
             shape = Tech.Plate, border = BorderStroke(1.dp, Tech.Edge), shadowElevation = 12.dp,
@@ -134,5 +134,5 @@ internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) = session 
                 TerminalView(state, workspace, target, Modifier.weight(1f), openUpgrade = openUpgrade)
             }
         }
-    }
+    } }
 }

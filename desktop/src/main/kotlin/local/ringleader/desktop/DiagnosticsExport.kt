@@ -29,8 +29,11 @@ fun withRoute(session: DiagnosticSessionInfo, route: RouteTagState): DiagnosticS
     )
 }
 
+internal const val DIAGNOSTICS_DESKTOP_ONLY = "Exporting diagnostics needs the desktop app."
+
 /**
- * Builds the diagnostics bundle and saves it (file dialog on the desktop, clipboard in browser mode).
+ * Builds the diagnostics bundle and saves it with a file dialog. Browser mode has no way to hand the file over, so it is
+ * refused there before anything is read, checked or copied.
  * It holds server addresses, certificate fingerprints, the sign-in type and the redacted trace; never a user name
  * typed here, a password, a token or a ticket. [onStatus] receives the progress and result lines.
  */
@@ -41,6 +44,7 @@ fun exportDiagnosticsBundle(
     sessions: List<DiagnosticSessionInfo>,
     onStatus: (String) -> Unit = {},
 ) {
+    if (appHost.web) { onStatus(DIAGNOSTICS_DESKTOP_ONLY); return }
     scope.launch {
         onStatus("Checking each open server and building the bundle…")
         val report = withContext(Dispatchers.IO) {
@@ -52,12 +56,6 @@ fun exportDiagnosticsBundle(
             )
         }
         val json = report.toJsonString()
-
-        if (appHost.web) {
-            clipboard.setText(AnnotatedString(json))
-            onStatus("Diagnostics bundle copied to clipboard.")
-            return@launch
-        }
 
         val defaultName = "ringmaster-diagnostics-${System.currentTimeMillis() / 1000}.json"
         val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Export diagnostics bundle", java.awt.FileDialog.SAVE)

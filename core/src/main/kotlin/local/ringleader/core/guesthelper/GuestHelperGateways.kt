@@ -39,7 +39,8 @@ fun interface GuestHelperFinder {
     fun pairingFor(guest: Guest): GuestHelperLink?
 }
 
-fun GuestHelperPairings.finder() = GuestHelperFinder { guest -> forPlace(guestHelperPlace(guest)) }
+/** Only pairings that can work: one whose token ended with an earlier run must not stand in the way of the guest agent. */
+fun GuestHelperPairings.finder() = GuestHelperFinder { guest -> forPlace(guestHelperPlace(guest))?.takeIf(::hasToken) }
 
 /** Opens a client for a pairing. [GuestHelperPairings.client] in the app; a fake Engine's client in tests. */
 fun interface GuestHelperClients {
@@ -62,6 +63,17 @@ fun containerRadioProbe(probe: GuestRadioProbe): GuestRadioProbe {
     return probe.copy(radios = own, note = note)
 }
 
+const val GUEST_HELPER_RUN_TIMED_OUT = "The $GUEST_HELPER_NAME stopped the radio tools because they took too long. This may be incomplete."
+const val GUEST_HELPER_RUN_TRUNCATED = "The answer was too long and was cut short. This may be incomplete."
+
+/** What the Engine says went wrong with a run, or null when the script ended by itself and its text is whole. */
+internal fun runProblem(run: GuestHelperRun): String? = when {
+    run.timedOut -> GUEST_HELPER_RUN_TIMED_OUT
+    run.truncated -> GUEST_HELPER_RUN_TRUNCATED
+    run.exit != 0 -> "The radio tools in the guest failed" + (run.exit?.let { " (exit $it)." } ?: ".")
+    else -> null
+}
+
 /** The probe and the Wi-Fi scan through a paired Engine. Refuses with [GUEST_HELPER_NOT_PAIRED] when there is no pairing. */
 class GuestHelperRadioGateway(
     private val finder: GuestHelperFinder,
@@ -71,7 +83,9 @@ class GuestHelperRadioGateway(
     override suspend fun probe(connection: Connection, guest: Guest, hardware: HardwareSummary?): GuestRadioProbe =
         runInterruptible(Dispatchers.IO) {
             val run = client(guest).radios()
-            val probe = parseGuestRadioProbe(run.output, guestRadioSource(guest), clock())
+            val read = parseGuestRadioProbe(run.output, guestRadioSource(guest), clock())
+            val problem = runProblem(run)
+            val probe = if (problem == null) read else read.copy(note = problem, complete = false)
             if (guest.kind == "VM") probe else containerRadioProbe(probe)
         }
 
@@ -79,7 +93,9 @@ class GuestHelperRadioGateway(
         runInterruptible(Dispatchers.IO) {
             val window = seconds.coerceIn(GuestHelperClient.SCAN_SECONDS.first, GuestHelperClient.SCAN_SECONDS.last)
             val run = client(guest).scanWifi(window)
-            parseLinuxWifiScan(run.output, guestRadioSource(guest), clock())
+            val scan = parseLinuxWifiScan(run.output, guestRadioSource(guest), clock())
+            // The parser's own reason is the more exact one: no adapter, no tool, not allowed.
+            if (scan.note == null) scan.copy(note = runProblem(run)) else scan
         }
 
     private fun client(guest: Guest): GuestHelperClient {
@@ -98,7 +114,14 @@ class GuestHelperBluetoothGateway(
         val link = finder.pairingFor(guest) ?: throw GuestHelperException(GuestHelperFailure.Refused, GUEST_HELPER_NOT_PAIRED)
         val window = seconds.coerceIn(GuestHelperClient.SCAN_SECONDS.first, GuestHelperClient.SCAN_SECONDS.last)
         val run = clients.clientFor(link).scanBluetooth(window)
-        parseBluezScanOutput(run.output, guestBluetoothSource(guest), clock())
+        val problem = runProblem(run)
+        val scan = try {
+            parseBluezScanOutput(run.output, guestBluetoothSource(guest), clock())
+        } catch (e: IllegalStateException) {
+            // BlueZ answers in one piece of JSON, which a cut makes unreadable: say what happened, not that it is invalid.
+            throw if (problem == null) e else IllegalStateException(problem, e)
+        }
+        if (scan.note == null) scan.copy(note = problem) else scan
     }
 }
 

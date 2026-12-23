@@ -1,6 +1,7 @@
 package local.ringleader.desktop.web
 
 import java.net.InetAddress
+import java.net.URI
 
 /** Default browser port. Outside the 8000-9999 band Windows (Hyper-V) often reserves; the next free one is used if taken. */
 const val WEB_DEFAULT_PORT = 18780
@@ -32,6 +33,10 @@ data class WebLimits(val idleMs: Long = 30 * 60_000L, val absoluteMs: Long = 12 
 
 /** Refuses listeners a browser cannot use safely. [WebServer.start] calls this too, for options built in code. */
 fun WebOptions.checked(): WebOptions {
+    require(port in 0..65535) { "The browser port must be between 0 and 65535." }
+    require(maxSessions > 0) { "The browser session limit must be positive." }
+    require(bind.isNotBlank()) { "The browser bind address cannot be blank." }
+    val normalizedOrigin = publicOrigin?.let(::normalizeWebPublicOrigin)
     val address = InetAddress.getByName(bind)
     require(address.isLoopbackAddress || allowRemote) { "Remote binding requires --allow-remote." }
     require(!address.isAnyLocalAddress || publicOrigin != null) {
@@ -43,7 +48,20 @@ fun WebOptions.checked(): WebOptions {
     // Host actions on a listener other computers can reach are remote code execution for whoever holds a login: a second flag must say so.
     require(!hostActions || !reachableFromOtherComputers || acknowledgeRemoteHostActions) { REMOTE_HOST_ACTIONS_REFUSED }
     require(!acknowledgeRemoteHostActions || hostActions) { "--allow-remote-host-actions has no effect without --allow-host-actions." }
-    return this
+    return copy(publicOrigin = normalizedOrigin)
+}
+
+internal fun normalizeWebPublicOrigin(raw: String): String {
+    val uri = URI(raw)
+    require(uri.scheme.equals("https", ignoreCase = true)) { "--public-origin must use https" }
+    val host = requireNotNull(uri.host) { "--public-origin must have a host" }
+    require(uri.userInfo == null) { "--public-origin must not contain user info" }
+    require(uri.query == null) { "--public-origin must not contain a query" }
+    require(uri.fragment == null) { "--public-origin must not contain a fragment" }
+    require(uri.path.isNullOrEmpty() || uri.path == "/") { "--public-origin must not contain a path" }
+    require(uri.port == -1 || uri.port in 1..65535) { "--public-origin must use a valid port" }
+    val portSuffix = if (uri.port == 443 || uri.port == -1) "" else ":${uri.port}"
+    return "https://${host.lowercase()}$portSuffix"
 }
 fun parseWebArgs(args: List<String>): WebOptions? {
     if (args.isEmpty()) return null
@@ -60,19 +78,7 @@ fun parseWebArgs(args: List<String>): WebOptions? {
             "--allow-host-actions" -> result.copy(hostActions = true)
             "--allow-remote-host-actions" -> result.copy(acknowledgeRemoteHostActions = true)
             "--tls-keystore" -> result.copy(keystore = value())
-            "--public-origin" -> {
-                val raw = value()
-                val uri = java.net.URI(raw)
-                require(uri.scheme?.lowercase() == "https") { "--public-origin must use https" }
-                require(uri.host != null) { "--public-origin must have a host" }
-                require(uri.userInfo == null) { "--public-origin must not contain user info" }
-                require(uri.query == null) { "--public-origin must not contain a query" }
-                require(uri.fragment == null) { "--public-origin must not contain a fragment" }
-                require(uri.path.isNullOrEmpty() || uri.path == "/") { "--public-origin must not contain a path" }
-                val host = uri.host.lowercase()
-                val portSuffix = if (uri.port == 443 || uri.port == -1) "" else ":${uri.port}"
-                result.copy(publicOrigin = "https://$host$portSuffix")
-            }
+            "--public-origin" -> result.copy(publicOrigin = value())
             else -> error("Unknown option: $flag")
         }
     }

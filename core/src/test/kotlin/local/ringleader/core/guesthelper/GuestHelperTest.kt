@@ -286,6 +286,25 @@ class GuestHelperTest {
         } finally { dir.toFile().deleteRecursively() }
     }
 
+    @Test fun localWslPairingsUseTheirOwnStore() {
+        val dir = Files.createTempDirectory("ring-wsl-helpers")
+        try {
+            val guestFile = dir.resolve("guest-helpers.json")
+            val wslFile = dir.resolve("wsl-engines.json")
+            val guest = GuestHelperLink(
+                "guest-1", GuestHelperPlace.Guest(GuestRef("VM", 990)), "192.0.2.7", 8696, pin,
+                GUEST_HELPER_VERSION, "guest", Instant.EPOCH, null,
+            )
+            val wsl = guest.copy(id = "wsl-1", place = GuestHelperPlace.Wsl("Ubuntu-24.04"), host = "127.0.0.1")
+            GuestHelperStore(guestFile).save(listOf(guest))
+            GuestHelperStore(wslFile, wsl = true).save(listOf(wsl))
+            assertFailsWith<IllegalStateException> { GuestHelperStore(guestFile).save(listOf(wsl)) }
+            assertFailsWith<IllegalArgumentException> { wsl.copy(host = "192.0.2.7") }
+            assertEquals(listOf(guest), GuestHelperStore(guestFile).load())
+            assertEquals(listOf(wsl), GuestHelperStore(wslFile, wsl = true).load())
+        } finally { dir.toFile().deleteRecursively() }
+    }
+
     @Test fun aSavedPairingReadsWithTheTokenFromTheSafe() = engine { s, _ ->
         val vault = MemoryVault()
         val pairings = GuestHelperPairings(GuestHelperStore(null), vault, wire)

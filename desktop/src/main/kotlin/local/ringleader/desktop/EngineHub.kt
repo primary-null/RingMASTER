@@ -9,6 +9,7 @@ import local.ringleader.core.GuestBluetoothGateway
 import local.ringleader.core.GuestRadioGateway
 import local.ringleader.core.LiveGuestBluetoothGateway
 import local.ringleader.core.LiveGuestRadioGateway
+import local.ringleader.core.NoVault
 import local.ringleader.core.SecretVault
 import local.ringleader.core.guesthelper.GuestAgentInstaller
 import local.ringleader.core.guesthelper.GuestHelperBluetoothGateway
@@ -41,6 +42,9 @@ class EngineHub(
     /** The bundles this build packed, read once. */
     packaged: () -> List<GuestHelperBundle>,
     val installer: GuestAgentInstaller = GuestAgentInstaller(),
+    val wslPairings: GuestHelperPairings = GuestHelperPairings(
+        GuestHelperStore(null, wsl = true), NoVault("No safe in tests."), wire,
+    ),
 ) {
     val pairing = GuestHelperPairing(wire)
     private val packedBundles by lazy(packaged)
@@ -55,6 +59,8 @@ class EngineHub(
     val packagedBundles: List<GuestHelperBundle> get() = packedBundles
 
     fun pairingFor(guest: Guest): GuestHelperLink? = pairings.forPlace(guestHelperPlace(guest))
+    /** The pairing calls into [guest] go through, by the same rule as the gateways: null when its token is gone. */
+    fun engineFor(guest: Guest): GuestHelperLink? = pairingFor(guest)?.takeIf(pairings::hasToken)
     fun changed() { changes.value += 1 }
     fun choose(bundle: GuestHelperBundle) { chosen.value = bundle }
 
@@ -78,7 +84,9 @@ internal object GuestEngine {
 
     fun create(vault: SecretVault): EngineHub {
         val wire = ServiceWire("RingMASTER/" + userAgentVersion(AppVersion.value))
-        return EngineHub(GuestHelperPairings(GuestHelperStore(), vault, wire), wire, ::bundles)
+        val guests = GuestHelperPairings(GuestHelperStore(), vault, wire)
+        val wsl = GuestHelperPairings(GuestHelperStore(GuestHelperStore.defaultWslFile(), wsl = true), vault, wire)
+        return EngineHub(guests, wire, ::bundles, wslPairings = wsl)
     }
 
     /** The version as the wire's user agent allows it: letters, digits and . + - only. */

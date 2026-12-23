@@ -126,11 +126,14 @@ class GuestHelperPairings(private val store: GuestHelperStore, vault: SecretVaul
         val inSafe = try { keepInSafe(link, token) } finally { token.fill(Char(0)) }
         val saved = link.copy(tokenInSafe = inSafe)
         val replaced = synchronized(lock) {
-            val old = links.filter { it.place == saved.place && it.id != saved.id }
-            val next = links.filterNot { it.place == saved.place || it.id == saved.id } + saved
+            fun sameTarget(existing: GuestHelperLink): Boolean =
+                existing.place == saved.place ||
+                    (saved.place is GuestHelperPlace.Wsl && existing.place is GuestHelperPlace.Wsl)
+            val old = links.filter { sameTarget(it) && it.id != saved.id }
+            val next = links.filterNot { sameTarget(it) || it.id == saved.id } + saved
             try {
                 store.save(next)
-            } catch (e: IllegalStateException) {
+            } catch (e: Exception) {
                 tokens.remove(saved.id)?.fill(Char(0))
                 if (inSafe) forgetInSafe(saved.id)
                 throw e
@@ -182,6 +185,12 @@ class GuestHelperPairings(private val store: GuestHelperStore, vault: SecretVaul
         synchronized(lock) { tokens[id]?.let { return it.copyOf() } }
         return try { vault.read(id) } catch (_: VaultException) { null }
     }
+
+    /**
+     * False when the token was kept only for an earlier run, so this pairing cannot work until it is made again. A token the
+     * safe should have is taken at its word: a safe that cannot give it out now is a fault to show, not a pairing that ended.
+     */
+    fun hasToken(link: GuestHelperLink): Boolean = link.tokenInSafe || synchronized(lock) { link.id in tokens }
 
     /** A client for a saved pairing; it reads the token for each request and never keeps it. */
     fun client(link: GuestHelperLink): GuestHelperClient = GuestHelperClient(link.host, link.port, link.pin, wire) { token(link.id) }

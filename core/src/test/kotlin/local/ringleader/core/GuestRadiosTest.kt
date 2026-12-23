@@ -24,7 +24,7 @@ class GuestRadiosTest {
         assertEquals("The QEMU guest agent did not answer. It must be installed and running inside the VM.", GuestRefusal.AgentNotAnswering.sentence)
         assertEquals("The scan inside the VM did not finish in time.", GuestRefusal.TimedOut.sentence)
         assertEquals(GuestRefusal.entries.size, GuestRefusal.entries.map { it.sentence }.toSet().size)
-        assertEquals(setOf(GuestRefusal.Container, GuestRefusal.PdmSession, GuestRefusal.WindowsGuest, GuestRefusal.AgentOff, GuestRefusal.NoPermission, GuestRefusal.AgentNotAnswering),
+        assertEquals(setOf(GuestRefusal.Container, GuestRefusal.PdmSession, GuestRefusal.AgentOff, GuestRefusal.NoPermission, GuestRefusal.AgentNotAnswering),
             GuestRefusal.entries.filter { it.engineCouldHelp }.toSet(), "the ones a helper inside the guest would get around")
     }
 

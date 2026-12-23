@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 import hashlib
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -82,7 +83,7 @@ class FinalizeReleaseTest(unittest.TestCase):
                     FINALIZER.find_release(self.repo, self.tag)
 
 
-class ReleaseCompletenessTest(unittest.TestCase):
+class _ReleaseFixture:
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -135,6 +136,9 @@ class ReleaseCompletenessTest(unittest.TestCase):
             self.assertEqual(args[args.index("--signer-workflow") + 1],
                              self.repo + "/.github/workflows/release.yml")
         return ""
+
+
+class ReleaseCompletenessTest(_ReleaseFixture, unittest.TestCase):
 
     def exercise(self, error=None):
         with patch.object(FINALIZER, "ROOT", self.root), \
@@ -194,6 +198,108 @@ class ReleaseCompletenessTest(unittest.TestCase):
     def test_existing_different_feed_is_never_overwritten(self):
         self.files["ringmaster-update.json"] = b"different bytes"
         self.exercise("will not be overwritten")
+
+
+class PublishedAnonymousVerificationTest(_ReleaseFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.public_files = {self.url(name): content for name, content in self.files.items() if name != "SHA256SUMS"}
+        self.public_files[f"https://github.com/{self.repo}/releases/latest/download/ringmaster-update.json"] = (
+            self.manifest.read_bytes())
+        self.public_files[f"https://github.com/{self.repo}/releases/latest/download/ringmaster-update.json.sig"] = (
+            Path(str(self.manifest) + ".sig").read_bytes())
+        self.opened_urls = []
+
+    def api_published(self, repo, path, **kwargs):
+        if path == "git/ref/tags/" + self.tag:
+            self.assertFalse(kwargs)
+            return {"object": {"type": "commit", "sha": "b" * 40}}
+        if path == "releases/" + str(self.release["id"]):
+            self.assertTrue(kwargs.get("payload"))
+            self.assertFalse(kwargs["payload"]["draft"])
+            return {**self.release, "draft": False}
+        if path == "releases/latest":
+            self.assertFalse(kwargs)
+            return {"tag_name": self.tag}
+        raise AssertionError(f"Unexpected API call: {repo} {path}")
+
+    def download_or_upload(self, *args):
+        if args[:3] == ("gh", "release", "upload"):
+            return ""
+        return self.download(*args)
+
+    def make_opener(self):
+        test = self
+
+        class FakeOpener:
+            def open(self, url, timeout=60):
+                test.assertEqual(timeout, 60)
+                test.opened_urls.append(url)
+                if url not in test.public_files:
+                    raise OSError(f"HTTP 404 for {url}")
+                return io.BytesIO(test.public_files[url])
+
+        return FakeOpener()
+
+    def run_published(self):
+        with patch.object(FINALIZER, "ROOT", self.root), \
+                patch.object(FINALIZER, "find_release", return_value=self.release), \
+                patch.object(FINALIZER, "api", side_effect=self.api_published), \
+                patch.object(FINALIZER, "verify_signature"), \
+                patch.object(FINALIZER, "command", side_effect=self.download_or_upload) as command, \
+                patch.object(FINALIZER.urllib.request, "build_opener", return_value=self.make_opener()) as build_opener:
+            result = FINALIZER.run(self.args)
+            build_opener.assert_called_once_with()
+            return result, command
+
+    def test_publish_anonymously_verifies_installers_both_engines_and_feed(self):
+        result, command = self.run_published()
+        self.assertFalse(result["draft"])
+        self.assertEqual([item["file"] for item in result["anonymous_installer_downloads"]],
+                         [item["url"].rsplit("/", 1)[1] for item in self.items])
+        self.assertEqual([item["file"] for item in result["anonymous_engine_downloads"]], self.bundles)
+        for entry in result["anonymous_engine_downloads"]:
+            content = self.files[entry["file"]]
+            self.assertEqual(entry["bytes"], len(content))
+            self.assertEqual(entry["sha256"], hashlib.sha256(content).hexdigest())
+        for bundle in self.bundles:
+            self.assertIn(self.url(bundle), self.opened_urls)
+        uploads = [call.args for call in command.call_args_list if call.args[:3] == ("gh", "release", "upload")]
+        self.assertEqual(len(uploads), 2)
+
+    def test_published_verification_without_publish_checks_both_engine_assets(self):
+        self.release["draft"] = False
+        self.args.publish = False
+        result, command = self.run_published()
+        self.assertEqual([item["file"] for item in result["anonymous_engine_downloads"]], self.bundles)
+        self.assertFalse(any(call.args[:3] == ("gh", "release", "upload") for call in command.call_args_list))
+
+    def test_anonymous_engine_digest_mismatch_fails_for_either_architecture(self):
+        self.release["draft"] = False
+        self.args.publish = False
+        for bundle in self.bundles:
+            with self.subTest(bundle=bundle):
+                original = self.public_files[self.url(bundle)]
+                self.public_files[self.url(bundle)] = b"X" * len(original)
+                try:
+                    with self.assertRaisesRegex(ValueError, "Published anonymous Engine download failed verification"):
+                        self.run_published()
+                finally:
+                    self.public_files[self.url(bundle)] = original
+
+    def test_anonymous_engine_size_mismatch_fails(self):
+        self.release["draft"] = False
+        self.args.publish = False
+        self.public_files[self.url(self.bundles[1])] = self.files[self.bundles[1]][:-1]
+        with self.assertRaisesRegex(ValueError, "Published anonymous Engine download failed verification"):
+            self.run_published()
+
+    def test_anonymous_missing_engine_download_fails(self):
+        self.release["draft"] = False
+        self.args.publish = False
+        del self.public_files[self.url(self.bundles[0])]
+        with self.assertRaisesRegex(OSError, "404"):
+            self.run_published()
 
 
 if __name__ == "__main__": unittest.main()

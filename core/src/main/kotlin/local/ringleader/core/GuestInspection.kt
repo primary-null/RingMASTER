@@ -67,7 +67,7 @@ private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.content
 private fun JsonObject.long(key: String) = (get(key) as? JsonPrimitive)?.longOrNull
 private fun JsonObject.flag(key: String) = text(key) in listOf("1", "true")
 private val hardwareFieldKeys = listOf(
-    "cores", "sockets", "cpu", "memory", "balloon", "swap", "machine", "bios", "agent", "scsihw",
+    "cores", "sockets", "cpu", "arch", "memory", "balloon", "swap", "machine", "bios", "agent", "scsihw",
     "boot", "ostype", "onboot", "vga", "serial0", "serial1", "serial2", "serial3", "tags", "description",
 )
 private val diskKey = Regex("(?:ide|sata|scsi|virtio|unused|mp|efidisk|tpmstate)[0-9]+|rootfs")

@@ -429,7 +429,7 @@ internal fun techDialogProperties(dismiss: Dismiss, reduce: Boolean) = androidx.
     val reduce = LocalReduceMotion.current || LocalMotion.current.reduced
     val close = rememberUpdatedState(onDismiss)
     RegisterModal(kind) { close.value() }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { close.value() }, properties = techDialogProperties(dismiss, reduce)) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = { close.value() }, properties = techDialogProperties(dismiss, reduce)) { SessionClipboardScope {
         val frame = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(Unit) {
             // The dialog layer can attach a frame after its first composition; ask again until the focus holds.
@@ -443,7 +443,7 @@ internal fun techDialogProperties(dismiss: Dismiss, reduce: Boolean) = androidx.
         Box(Modifier.focusRequester(frame).focusable().onPreviewKeyEvent { event ->
             if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && event.key == androidx.compose.ui.input.key.Key.Escape) { close.value(); true } else false
         }) { content() }
-    }
+    } }
 }
 
 /**

@@ -32,6 +32,7 @@ internal sealed interface EngineStep {
     /** The ways in, best first. */
     data object Choose : EngineStep
     data class Installing(val progress: GuestHelperProgress) : EngineStep
+    data object AwaitingPairing : EngineStep
     /** The one-time link is open; the command waits to be pasted in the guest. */
     data class Link(val link: OneTimeLink) : EngineStep
     /** The command for a guest that downloads from the release page. */
@@ -93,6 +94,7 @@ internal class EngineSetup(
     private var closed = false
 
     private fun run(block: suspend () -> EngineStep?) {
+        if (busy || closed) return
         busy = true
         error = null
         scope.launch {
@@ -111,11 +113,20 @@ internal class EngineSetup(
         step = EngineStep.Installing(GuestHelperProgress(0, 1))
         val done = withContext(Dispatchers.IO) {
             availability.mutate(workspace, guest, consent, checkNotNull(hardware)) { connection, live ->
-                hub.installer.install(connection, live, bundle) { p -> scope.launch { step = EngineStep.Installing(p) } }
+                hub.installer.install(connection, live, bundle) { p ->
+                    scope.launch { if (!closed && step is EngineStep.Installing) step = EngineStep.Installing(p) }
+                }
             }
         }
+        if (closed) {
+            done.token?.fill(Char(0))
+            return@run null
+        }
+        wipeInstalled()
         installed = done
-        done.addresses.firstOrNull()?.let { host = it }
+        if (host.isBlank()) host = done.addresses.firstOrNull().orEmpty()
+        port = done.port.toString()
+        step = EngineStep.AwaitingPairing
         pairInstalled()
     }
 
@@ -124,11 +135,39 @@ internal class EngineSetup(
 
     private suspend fun pairInstalled(): EngineStep {
         val done = installed ?: error("Install first.")
-        val attempt = GuestHelperInstalled(done.version, done.port, done.fingerprint, done.token?.copyOf(), done.addresses)
-        val link = withContext(Dispatchers.IO) { pairFromInstaller(hub.pairing, hub.pairings, guest, attempt, host.trim()) }
+        val address = host.trim().ifEmpty { error("Enter the guest's address to pair.") }
+        val installedToken = done.token
+        val link = withContext(Dispatchers.IO) {
+            if (installedToken != null) {
+                val attempt = GuestHelperInstalled(done.version, done.port, done.fingerprint, installedToken.copyOf(), done.addresses)
+                pairFromInstaller(hub.pairing, hub.pairings, guest, attempt, address)
+            } else {
+                confirmExistingInstallation(done, address)
+            }
+        }
         wipeInstalled()
         hub.changed()
         return EngineStep.Done(link)
+    }
+
+    private fun confirmExistingInstallation(done: GuestHelperInstalled, address: String): GuestHelperLink {
+        val prior = hub.pairingFor(guest) ?: error("The Engine kept its existing pairing token. Enter that token to pair by hand.")
+        check(prior.pin == done.fingerprint) { "The installed Engine's fingerprint differs from the saved pairing. Verify it and pair by hand." }
+        val token = hub.pairings.token(prior.id) ?: error("The saved pairing token is unavailable. Enter it to pair by hand.")
+        try {
+            val seen = hub.pairing.readCertificate(address, done.port, expected = prior.pin)
+            val pin = hub.pairing.confirm(seen, userConfirmed = true)
+            val identity = hub.pairing.checkToken(pin, token.copyOf())
+            check(identity.version == done.version) { "The running Engine reports version ${identity.version}. The installer reported ${done.version}." }
+            if (prior.host == seen.host && prior.port == seen.port) {
+                hub.pairings.seen(prior.id, identity).getOrThrow()
+                return checkNotNull(hub.pairings.link(prior.id))
+            }
+            val updated = hub.pairing.link(guestHelperPlace(guest), pin, identity)
+            return hub.pairings.save(updated, token.copyOf()).getOrThrow()
+        } finally {
+            token.fill(Char(0))
+        }
     }
 
     fun openLink(bundle: GuestHelperBundle) = run {
@@ -179,7 +218,11 @@ internal class EngineSetup(
         EngineStep.Done(link)
     }
 
-    fun back() { closeLink(); error = null; step = EngineStep.Choose }
+    fun back() {
+        closeLink()
+        error = null
+        step = if (installed == null) EngineStep.Choose else EngineStep.AwaitingPairing
+    }
 
     private fun closeLink() = synchronized(linkLock) { ownedLink?.close(); ownedLink = null }
 

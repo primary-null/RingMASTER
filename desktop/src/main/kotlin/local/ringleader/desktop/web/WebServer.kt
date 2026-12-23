@@ -70,7 +70,24 @@ internal val SERVER_STOPPED = CloseReason(4003.toShort(), "RingMASTER stopped se
 class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTER_WEB_KEY"), val limits: WebLimits = WebLimits()) : AutoCloseable {
     private class Session(val created: Long) {
         @Volatile var lastSeen = created
-        val sockets: MutableSet<CompletableDeferred<CloseReason>> = ConcurrentHashMap.newKeySet()
+        private val sockets = mutableSetOf<CompletableDeferred<CloseReason>>()
+        private var reason: CloseReason? = null
+
+        @Synchronized fun register(socket: CompletableDeferred<CloseReason>) {
+            val closed = reason
+            if (closed == null) sockets += socket else socket.complete(closed)
+        }
+
+        @Synchronized fun unregister(socket: CompletableDeferred<CloseReason>) {
+            sockets -= socket
+        }
+
+        @Synchronized fun end(closeReason: CloseReason) {
+            if (reason != null) return
+            reason = closeReason
+            sockets.forEach { it.complete(closeReason) }
+            sockets.clear()
+        }
     }
     private class Pending(val digest: ByteArray, val link: LoginLink)
     private fun random() = ByteArray(32).also { SecureRandom().nextBytes(it) }.let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
@@ -82,11 +99,14 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
     val link: StateFlow<LoginLink?> = linkState.asStateFlow()
     val loginUrl: String get() = linkState.value?.url.orEmpty()
     private val tokens = ConcurrentHashMap<String, Session>()
+    private val sessionAdmission = Any()
     private val active = AtomicInteger()
     private val gate = LoginGate(limits)
+    private val lifecycle = Any()
     @Volatile private var engine: EmbeddedServer<*, *>? = null
+    private var stopped: CompletableDeferred<Unit>? = null
     private var shutdownHook: Thread? = null
-    var port: Int = options.port; private set
+    @Volatile var port: Int = options.port; private set
     private val secure get() = options.keystore != null || options.publicOrigin != null
     /**
      * The session cookie's name carries the port this server listens on. Browsers do not keep cookies apart by port (RFC 6265
@@ -98,42 +118,58 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
      * to this origin with no Domain and a Secure attribute; browsers accept it only on a Secure cookie.
      */
     private val cookieName get() = (if (secure) "__Host-ringmaster-" else "ringmaster-") + port
-    private val bindAuthority get() = "${if (':' in options.bind) "[${options.bind}]" else options.bind}:$port"
-    val origin get() = options.publicOrigin ?: "${if(options.keystore == null) "http" else "https"}://$bindAuthority"
+    private val bindHost get() = options.bind.removeSurrounding("[", "]").let { if (':' in it) "[$it]" else it }
+    private val bindAuthority get() = "$bindHost:$port"
+    private val publicOrigin by lazy { options.publicOrigin?.let(::normalizeWebPublicOrigin) }
+    val origin: String get() {
+        publicOrigin?.let { return it }
+        val scheme = if (options.keystore == null) "http" else "https"
+        val defaultPort = if (scheme == "https") 443 else 80
+        return "$scheme://${if (port == defaultPort) bindHost else bindAuthority}"
+    }
     /** Exact Host values answered: the origin, and the listener address that a reverse proxy may pass on. */
     internal val allowedHosts: Set<String> get() = buildSet {
         val public = URI(origin)
         add(public.rawAuthority.lowercase())
-        if (public.port == -1) add("${public.host.lowercase()}:443")
+        if (public.port == -1) add("${public.rawAuthority.lowercase()}:${if (public.scheme == "https") 443 else 80}")
         add(bindAuthority.lowercase())
     }
-    private val page: String by lazy { WebServer::class.java.getResource("/web/index.html")!!.readText() }
-    /** The page's one inline script and style are allowed by hash; nothing else may run or load. */
-    internal val contentSecurityPolicy: String by lazy {
+    private val page: String by lazy {
+        WebServer::class.java.getResource("/web/index.html")!!.readText().replace("\r\n", "\n").replace('\r', '\n')
+    }
+    private val contentHashes: Pair<String, String> by lazy {
         fun hash(tag: String): String {
             val body = page.substringAfter("<$tag>").substringBefore("</$tag>")
             return "'sha256-${Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(body.toByteArray(UTF_8)))}'"
         }
+        hash("script") to hash("style")
+    }
+    /** The page's one inline script and style are allowed by hash; nothing else may run or load. */
+    internal val contentSecurityPolicy: String get() {
+        val (script, style) = contentHashes
         val socket = origin.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
-        "default-src 'none'; script-src ${hash("script")}; style-src ${hash("style")}; connect-src 'self' $socket; " +
+        return "default-src 'none'; script-src $script; style-src $style; connect-src 'self' $socket; " +
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     }
 
     /** Mints a new one-time login link. The previous link stops working even if it was never opened. */
-    fun newLoginLink(): String {
+    fun newLoginLink(): String = synchronized(lifecycle) {
         check(engine != null) { "The browser server is not running." }
         val key = random()
         val link = LoginLink("$origin/login?key=${URLEncoder.encode(key, UTF_8)}")
         pending.set(Pending(digest(key), link))
         linkState.value = link
-        return link.url
+        link.url
     }
     /** Live session for [token], or null. Expired sessions are removed. [touch] counts this as activity. */
     private fun session(token: String?, touch: Boolean): Session? {
         val key = token ?: return null
         val found = tokens[key] ?: return null
-        val now = System.currentTimeMillis()
-        if (now - found.lastSeen > limits.idleMs || now - found.created > limits.absoluteMs) { tokens.remove(key, found); return null }
+        val now = webElapsedMillis()
+        if (now - found.lastSeen > limits.idleMs || now - found.created > limits.absoluteMs) {
+            if (tokens.remove(key, found)) found.end(SESSION_EXPIRED)
+            return null
+        }
         if (touch) found.lastSeen = now
         return found
     }
@@ -141,6 +177,25 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
         httpOnly = true, extensions = mapOf("SameSite" to "Strict"))
 
     fun start(wait: Boolean = false) {
+        val stopSignal = synchronized(lifecycle) { startEngine() }
+        if (!wait) return
+        val terminal = System.console() != null
+        headlessLines(options, origin, loginUrl, terminal, fixedKey != null).forEach(::println)
+        if (linkMayBePrinted(terminal, fixedKey != null)) {
+            Thread({
+                while (!stopSignal.isCompleted) {
+                    readlnOrNull() ?: break
+                    synchronized(lifecycle) {
+                        if (stopped === stopSignal) println("RingMASTER browser login: ${newLoginLink()}")
+                    }
+                }
+            }, "browser-login-links").apply { isDaemon = true }.start()
+        }
+        runBlocking { stopSignal.await() }
+    }
+
+    private fun startEngine(): CompletableDeferred<Unit> {
+        check(engine == null) { "The browser server is already running." }
         options.checked()
         val module: Application.() -> Unit = {
             install(WebSockets) { maxFrameSize = 65536; pingPeriod = kotlin.time.Duration.parse("30s") }
@@ -161,7 +216,7 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
             }
             routing {
                 get("/login") {
-                    val now = System.currentTimeMillis()
+                    val now = webElapsedMillis()
                     val address = call.request.local.remoteAddress
                     val supplied = digest(call.request.queryParameters["key"].orEmpty())
                     val once = pending.get()
@@ -169,27 +224,45 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
                     val oneTime = once != null && MessageDigest.isEqual(supplied, once.digest)
                     // The live one-time link is 256 random bits no peer can guess, so it never waits: a lock that stopped it would only
                     // let whoever trips the lock keep the owner out. Every other key (the operator's, or a guess) waits its address's turn.
-                    val locked = if (oneTime) 0L else gate.waitMillis(address)
+                    val locked = when {
+                        oneTime -> 0L
+                        fixed -> gate.waitMillis(address)
+                        else -> gate.failed(address)
+                    }
                     if (locked > 0) {
                         val seconds = (locked + 999) / 1000
                         call.response.header(HttpHeaders.RetryAfter, seconds.toString())
                         call.respondText("Too many failed logins. Try again in $seconds seconds.", status = HttpStatusCode.TooManyRequests); return@get
                     }
                     if (!fixed && !oneTime) {
-                        gate.failed(address)
                         Trace.emit(TraceSource.Web, "login", "Browser login refused", outcome = TraceOutcome.Warn)
                         delay(limits.failedLoginDelayMs)
                         call.respondText("This login link is not valid or was used already. Open a new link from RingMASTER.", status = HttpStatusCode.Forbidden); return@get
                     }
-                    if (tokens.size >= 128) tokens.entries.removeIf { now - it.value.lastSeen > limits.idleMs || now - it.value.created > limits.absoluteMs }
-                    if (tokens.size >= 128) { call.respondText("Too many browser sessions. Sign out of one first.", status = HttpStatusCode.TooManyRequests); return@get }
-                    // The one-time key is spent here; a second browser racing the same link loses.
-                    if (!fixed && !pending.compareAndSet(once, null)) {
-                        call.respondText("This login link is not valid or was used already. Open a new link from RingMASTER.", status = HttpStatusCode.Forbidden); return@get
+                    val token = random()
+                    val denied = synchronized(sessionAdmission) {
+                        if (tokens.size >= 128) tokens.keys.forEach { session(it, touch = false) }
+                        when {
+                            engine == null -> HttpStatusCode.ServiceUnavailable
+                            tokens.size >= 128 -> HttpStatusCode.TooManyRequests
+                            !fixed && !pending.compareAndSet(once, null) -> HttpStatusCode.Forbidden
+                            else -> {
+                                tokens[token] = Session(now)
+                                null
+                            }
+                        }
+                    }
+                    if (denied != null) {
+                        val message = when (denied) {
+                            HttpStatusCode.TooManyRequests -> "Too many browser sessions. Sign out of one first."
+                            HttpStatusCode.ServiceUnavailable -> "The RingMASTER browser server is stopping."
+                            else -> "This login link is not valid or was used already. Open a new link from RingMASTER."
+                        }
+                        call.respondText(message, status = denied)
+                        return@get
                     }
                     if (!fixed) linkState.compareAndSet(once!!.link, once.link.copy(used = true))
                     gate.succeeded(address)
-                    val token = random(); tokens[token] = Session(now)
                     call.response.cookies.append(sessionCookie(token, (limits.absoluteMs / 1000).toInt().coerceAtLeast(1)))
                     Trace.emit(TraceSource.Web, "login", "Browser login accepted", outcome = TraceOutcome.Ok)
                     call.respondRedirect("/")
@@ -201,7 +274,7 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
                 get("/status") { call.respond(if (session(call.request.cookies[cookieName], touch = false) != null) HttpStatusCode.NoContent else HttpStatusCode.Forbidden) }
                 post("/logout") {
                     if (call.request.header(HttpHeaders.Origin) != origin) { call.respond(HttpStatusCode.Forbidden); return@post }
-                    call.request.cookies[cookieName]?.let { tokens.remove(it) }?.sockets?.forEach { it.complete(SESSION_SIGNED_OUT) }
+                    call.request.cookies[cookieName]?.let { tokens.remove(it) }?.end(SESSION_SIGNED_OUT)
                     call.response.cookies.append(sessionCookie("", 0))
                     call.respond(HttpStatusCode.NoContent)
                 }
@@ -214,12 +287,12 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
                         val owner = session(token, touch = false) ?: run { close(SESSION_EXPIRED); return@webSocket }
                         if(active.incrementAndGet() > options.maxSessions) { active.decrementAndGet(); close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Session limit")); return@webSocket }
                         val ended = CompletableDeferred<CloseReason>()
-                        owner.sockets += ended
+                        owner.register(ended)
                         val trace = Trace.begin(TraceSource.Web, "Browser client connected", session=true)
                         try {
                             coroutineScope {
                                 // Browser input counts as session activity; the idle and absolute limits still apply.
-                                val scene = launch { WebScene(options.hostActions) { owner.lastSeen = System.currentTimeMillis() }.use { it.run(this@webSocket) } }
+                                val scene = launch { WebScene(options.hostActions) { owner.lastSeen = webElapsedMillis() }.use { it.run(this@webSocket) } }
                                 val watcher = launch {
                                     while (true) {
                                         val reason = withTimeoutOrNull(limits.recheckMs) { ended.await() }
@@ -229,7 +302,7 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
                                 }
                                 scene.join(); watcher.cancel()
                             }
-                        } finally { owner.sockets -= ended; trace.end(); active.decrementAndGet() }
+                        } finally { owner.unregister(ended); trace.end(); active.decrementAndGet() }
                     }
                 }
             }
@@ -245,14 +318,15 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
             }, module)
         }
         // A named port is used as given. The default walks forward past ports that are taken or reserved by the OS.
-        val candidates = if (options.portExplicit || options.port == 0) listOf(options.port) else (options.port until options.port + 20).toList()
-        var lastFailure: Throwable? = null
+        val candidates = if (options.portExplicit || options.port == 0) listOf(options.port) else (options.port..minOf(options.port + 19, 65535)).toList()
+        var lastFailure: Exception? = null
         for (candidate in candidates) {
             val server = build(candidate)
             try {
+                port = candidate
                 server.start(false)
-                engine = server
                 port = runBlocking { server.engine.resolvedConnectors().first().port }
+                engine = server
                 break
             } catch (e: Exception) {
                 runCatching { server.stop(0, 0) }
@@ -260,31 +334,41 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
                 lastFailure = e
             }
         }
-        if (engine == null) error(if (candidates.size == 1) "Port ${candidates.single()} is in use or reserved on this computer. Choose another with --port."
-            else "No free port between ${candidates.first()} and ${candidates.last()}. Choose one with --port.".also { lastFailure })
-        newLoginLink()
-        Trace.emit(TraceSource.Web, "start", "Browser server started", mapOf("url" to origin, "hostActions" to options.hostActions.toString()))
-        // One hook per running server: it is removed when the server stops, so starting and stopping does not collect them.
-        shutdownHook?.let { runCatching { Runtime.getRuntime().removeShutdownHook(it) } }
-        shutdownHook = Thread { close() }.also { Runtime.getRuntime().addShutdownHook(it) }
-        if(wait) {
-            val terminal = System.console() != null
-            headlessLines(options, origin, loginUrl, terminal, fixedKey != null).forEach(::println)
-            // Headless: the terminal is the only place to hand over a link, so it is printed there and nowhere else.
-            if (linkMayBePrinted(terminal, fixedKey != null)) {
-                Thread({ while (engine != null) { readlnOrNull() ?: break; if (engine != null) println("RingMASTER browser login: ${newLoginLink()}") } }, "browser-login-links").apply { isDaemon = true }.start()
-            }
-            runBlocking { awaitCancellation() }
+        if (engine == null) {
+            val message = if (candidates.size == 1) "Port ${candidates.single()} is in use or reserved on this computer. Choose another with --port."
+                else "No free port between ${candidates.first()} and ${candidates.last()}. Choose one with --port."
+            throw IllegalStateException(message, lastFailure)
         }
+        val stopSignal = CompletableDeferred<Unit>()
+        stopped = stopSignal
+        try {
+            newLoginLink()
+            shutdownHook = Thread { close() }.also { Runtime.getRuntime().addShutdownHook(it) }
+            Trace.emit(TraceSource.Web, "start", "Browser server started", mapOf("url" to origin, "hostActions" to options.hostActions.toString()))
+        } catch (e: Exception) {
+            runCatching { close() }.onFailure(e::addSuppressed)
+            throw e
+        }
+        return stopSignal
     }
     private fun isBindFailure(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { it is java.net.BindException || it is java.net.SocketException }
-    override fun close() {
+    override fun close(): Unit = synchronized(lifecycle) {
         val running = engine ?: return
-        engine = null
+        synchronized(sessionAdmission) {
+            engine = null
+            pending.set(null)
+            linkState.value = null
+            tokens.values.forEach { it.end(SERVER_STOPPED) }
+            tokens.clear()
+        }
         shutdownHook?.let { runCatching { Runtime.getRuntime().removeShutdownHook(it) } }
         shutdownHook = null
         Trace.emit(TraceSource.Web, "stop", "Browser server stopped")
-        tokens.values.forEach { session -> session.sockets.forEach { it.complete(SERVER_STOPPED) } }
-        running.stop(500, 2000); tokens.clear(); pending.set(null); linkState.value = null
+        try {
+            running.stop(500, 2000)
+        } finally {
+            stopped?.complete(Unit)
+            stopped = null
+        }
     }
 }

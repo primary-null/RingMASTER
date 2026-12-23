@@ -23,6 +23,7 @@ import local.ringleader.core.guesthelper.GUEST_HELPER_ABOUT
 import local.ringleader.core.guesthelper.GUEST_HELPER_NO_BUNDLE
 import local.ringleader.core.guesthelper.GUEST_HELPER_PLAN
 import local.ringleader.core.guesthelper.GuestHelperBundle
+import local.ringleader.core.guesthelper.GuestHelperLink
 import local.ringleader.core.guesthelper.GuestHelperWay
 import local.ringleader.core.guesthelper.OneTimeLinkState
 import local.ringleader.core.guesthelper.chosenGuestHelperBundle
@@ -40,21 +41,32 @@ internal const val ENGINE_FIREWALL_NOTE =
 internal const val ENGINE_FINGERPRINT_QUESTION = "Is this the fingerprint the installer showed?"
 
 @Composable internal fun EngineSetupDialog(
-    hub: EngineHub, workspace: Workspace, state: WorkspaceState, guest: Guest, hardware: HardwareSummary?, onClose: () -> Unit = {},
+    hub: EngineHub, workspace: Workspace, state: WorkspaceState, guest: Guest, hardware: HardwareSummary?,
+    existing: GuestHelperLink? = null, onClose: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val setup = remember(workspace, guest.resource, state.connectionEpoch) {
-        EngineSetup(hub, workspace, scope, guest, hardware, guestAddress(state, guest), onClose)
+        EngineSetup(hub, workspace, scope, guest, hardware, existing?.host ?: guestAddress(state, guest), onClose).apply {
+            if (existing != null) port = existing.port.toString()
+        }
     }
     DisposableEffect(setup) { onDispose { setup.close() } }
     val chosen by hub.chosenBundle.collectAsState()
-    val bundle = chosen ?: hub.bundleFor(setup.machine)
-    TechDialog("Set up RingMASTER Engine", { setup.close() }, width = 680.dp, subtitle = "${guest.kind} ${guest.id} · ${guest.name}",
+    var selectedArchitecture by remember(setup) { mutableStateOf<String?>(null) }
+    val architectures = hub.packagedBundles.map { it.arch }.distinct()
+    val needsArchitecture = chosen == null && setup.machine.isNullOrBlank() && architectures.size > 1
+    val bundle = chosen ?: if (needsArchitecture && selectedArchitecture == null) null
+        else hub.bundleFor(selectedArchitecture ?: setup.machine)
+    TechDialog(if (existing == null) "Set up RingMASTER Engine" else "Upgrade RingMASTER Engine",
+        { setup.close() }, width = 680.dp, subtitle = "${guest.kind} ${guest.id} · ${guest.name}",
         dismiss = Dismiss.Confirm, actions = { SetupActions(setup) }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (val step = setup.step) {
-                EngineStep.Choose -> ChooseWay(setup, state, guest, hardware, bundle, hub)
+                EngineStep.Choose -> ChooseWay(setup, state, guest, hardware, bundle, hub, needsArchitecture, architectures) {
+                    selectedArchitecture = it
+                }
                 is EngineStep.Installing -> Installing(step)
+                EngineStep.AwaitingPairing -> AwaitingPairing(setup)
                 is EngineStep.Link -> LinkStep(setup, step)
                 is EngineStep.Command -> CommandStep(setup, step.command)
                 EngineStep.Address -> AddressStep(setup)
@@ -69,7 +81,7 @@ internal const val ENGINE_FINGERPRINT_QUESTION = "Is this the fingerprint the in
 
 @Composable private fun RowScope.SetupActions(setup: EngineSetup) {
     val step = setup.step
-    if (step !is EngineStep.Choose && step !is EngineStep.Done && step !is EngineStep.Installing) {
+    if (step !is EngineStep.Choose && step !is EngineStep.Done && step !is EngineStep.Installing && step !is EngineStep.AwaitingPairing) {
         TechAction("Back", enabled = !setup.busy) { setup.back() }
     }
     TechAction(if (step is EngineStep.Done) "Done" else "Close", active = step is EngineStep.Done) { setup.close() }
@@ -82,11 +94,20 @@ internal const val ENGINE_FINGERPRINT_QUESTION = "Is this the fingerprint the in
 }
 
 @Composable private fun ChooseWay(setup: EngineSetup, state: WorkspaceState, guest: Guest, hardware: HardwareSummary?, bundle: GuestHelperBundle?,
-    hub: EngineHub) {
+    hub: EngineHub, needsArchitecture: Boolean, architectures: List<String>, selectArchitecture: (String) -> Unit) {
     Sentences(GUEST_HELPER_ABOUT)
     SectionLabel("What is installed")
     Sentences(GUEST_HELPER_PLAN, bullet = true)
-    BundleLine(bundle, hub)
+    if (needsArchitecture) {
+        SectionLabel("Guest architecture")
+        Hint("This guest did not report an architecture. Use the value shown by uname -m in the guest.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            architectures.forEach { arch ->
+                MiniAction(arch, primary = bundle?.arch == arch) { selectArchitecture(arch) }
+            }
+        }
+    }
+    if (bundle != null || !needsArchitecture) BundleLine(bundle, hub)
     val availability by setup.availability.version.collectAsState()
     val agentRefusal = remember(setup, availability, guest, hardware, state) {
         setup.availability.refusal(guest, hardware)
@@ -160,6 +181,17 @@ internal fun chooseBundle(hub: EngineHub, host: AppHost) {
     val p = step.progress
     val text = if (p.installing) "Installing and pairing…" else "Sending the Engine: part ${p.partsSent} of ${p.parts}…"
     Text(text, fontSize = 13.sp, color = Tech.Ink)
+}
+
+@Composable private fun AwaitingPairing(setup: EngineSetup) {
+    Text("The Engine is installed. Check that RingMASTER can reach the guest, then finish pairing.", fontSize = 12.sp, color = Tech.Ink)
+    TechField(setup.host, { setup.host = it }, "Guest address", Modifier.width(260.dp))
+    Hint("Engine port ${setup.port}. If you close this first, its token is forgotten. Make a new one in the guest with: " +
+        "sh /usr/local/lib/ringmaster-engine/install.sh --new-token")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MiniAction("Retry pairing", primary = true, enabled = !setup.busy) { setup.retryPairing() }
+        MiniAction("Enter a token", enabled = !setup.busy) { setup.toPairing() }
+    }
 }
 
 @Composable private fun CommandBox(command: String) {

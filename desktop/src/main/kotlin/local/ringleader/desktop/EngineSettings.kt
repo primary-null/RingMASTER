@@ -29,6 +29,7 @@ import local.ringleader.core.guestRadioRefusal
 import local.ringleader.core.guesthelper.GUEST_HELPER_ABOUT
 import local.ringleader.core.guesthelper.GUEST_HELPER_UNINSTALL
 import local.ringleader.core.guesthelper.GuestHelperLink
+import local.ringleader.core.guesthelper.GuestHelperPairings
 import local.ringleader.core.guesthelper.GuestHelperPlace
 import local.ringleader.core.guesthelper.guestHelperAgeOf
 import local.ringleader.core.guesthelper.guestHelperAgeSentence
@@ -51,7 +52,18 @@ internal const val ENGINE_SETTINGS_USES =
 internal const val ENGINE_TOKEN_THIS_RUN =
     "The password safe did not keep the token, so the pairing lasts only until RingMASTER closes."
 
-/** How a pairing's place reads: "VM 112 on 192.0.2.1" or "Node pve-a". */
+internal const val ENGINE_TOKEN_GONE =
+    "The pairing ended when RingMASTER last closed, because the password safe did not keep its token. To pair again, make a new " +
+        "token as root where the Engine runs: sh /usr/local/lib/ringmaster-engine/install.sh --new-token"
+
+/** What to say about a token that is not in the safe, or null when it is. */
+internal fun engineTokenNote(pairings: GuestHelperPairings, link: GuestHelperLink): String? = when {
+    link.tokenInSafe -> null
+    pairings.hasToken(link) -> ENGINE_TOKEN_THIS_RUN
+    else -> ENGINE_TOKEN_GONE
+}
+
+/** How a pairing's place reads: "VM 112 on 192.0.2.1", "Node pve-a", or "WSL Ubuntu-24.04". */
 internal fun enginePlaceLabel(place: GuestHelperPlace): String = when (place) {
     is GuestHelperPlace.Guest -> {
         val kind = if (place.guest.kind == "VM") "VM" else "Container"
@@ -59,19 +71,31 @@ internal fun enginePlaceLabel(place: GuestHelperPlace): String = when (place) {
         listOfNotNull("$kind ${place.guest.vmid}", server?.let { "on $it" }).joinToString(" ")
     }
     is GuestHelperPlace.Node -> "Node ${place.node}"
+    is GuestHelperPlace.Wsl -> "WSL ${place.distribution}"
+}
+
+internal fun enginePlaceTargetWhere(place: GuestHelperPlace): String = when (place) {
+    is GuestHelperPlace.Guest -> "in the guest"
+    is GuestHelperPlace.Node -> "on the node"
+    is GuestHelperPlace.Wsl -> "in WSL (${place.distribution})"
 }
 
 /** The guest of [place] in this session's inventory, when it is there. */
 internal fun inventoryGuest(state: WorkspaceState, place: GuestHelperPlace): Guest? =
-    state.overview?.guests?.firstOrNull { guestHelperPlace(it) == place }
+    if (place !is GuestHelperPlace.Guest) null else state.overview?.guests?.firstOrNull { guestHelperPlace(it) == place }
 
 private val seenFormat = DateTimeFormatter.ofPattern("d MMM yyyy HH:mm")
-private fun seen(at: Instant?) = at?.let { "last seen " + seenFormat.format(it.atZone(ZoneId.systemDefault())) } ?: "not seen yet"
+internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.format(it.atZone(ZoneId.systemDefault())) } ?: "not seen yet"
 
-@Composable internal fun EngineSettingsSection(state: WorkspaceState, workspace: Workspace) {
+@Composable internal fun EngineSettingsSection(
+    state: WorkspaceState,
+    workspace: Workspace,
+    wsl: WslDiscovery? = defaultWslDiscovery(LocalAppHost.current),
+) {
     val hub = LocalEngineHub.current
     GUEST_HELPER_ABOUT.forEach { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Ink) }
     Text(ENGINE_SETTINGS_USES, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Muted)
+    if (wsl != null) WslEngineSettingsSection(hub, wsl)
     SectionLabel("Paired")
     val version = hub?.version?.collectAsState()?.value
     val links = remember(hub, version) { hub?.pairings?.list().orEmpty() }
@@ -94,6 +118,7 @@ private fun seen(at: Instant?) = at?.let { "last seen " + seenFormat.format(it.a
     var removalHardware by remember(link.id) { mutableStateOf<HardwareSummary?>(null) }
     var removalGuest by remember(link.id) { mutableStateOf<Guest?>(null) }
     var confirmRemove by remember(link.id) { mutableStateOf(false) }
+    var showUpgrade by remember(link.id) { mutableStateOf(false) }
     var showCommand by remember(link.id) { mutableStateOf(false) }
     val guest = inventoryGuest(state, link.place)
     val availability by agentAccess.version.collectAsState()
@@ -127,13 +152,15 @@ private fun seen(at: Instant?) = at?.let { "last seen " + seenFormat.format(it.a
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val title = listOf(enginePlaceLabel(link.place), link.hostName).filter { it.isNotBlank() }.joinToString(" · ")
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tech.Ink)
-        Text("${link.host}:${link.port} · Engine ${link.version} · ${seen(link.lastSeen)}", fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted)
+        Text("${link.host}:${link.port} · Engine ${link.version} · ${engineSeenText(link.lastSeen)}",
+            fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted)
         guestHelperAgeSentence(guestHelperAgeOf(link.version), link.version)?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
-        if (!link.tokenInSafe) {
-            Text(ENGINE_TOKEN_THIS_RUN, fontSize = 12.sp, color = Tech.Amber)
-        }
+        engineTokenNote(hub.pairings, link)?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MiniAction("Check now", enabled = !busy) { act { checkNow(hub, link) } }
+            if (guest != null && hub.packagedBundles.isNotEmpty()) {
+                MiniAction("Upgrade Engine…", enabled = !busy) { showUpgrade = true }
+            }
             MiniAction("Unpair", enabled = !busy) { act { unpair(hub, link) } }
             if (agentFree) MiniAction("Remove…", enabled = !busy) {
                 removalGuest = guest
@@ -143,8 +170,11 @@ private fun seen(at: Instant?) = at?.let { "last seen " + seenFormat.format(it.a
             }
             else MiniAction("How to remove it") { showCommand = !showCommand }
         }
-        if (showCommand) RemoveCommand()
+        if (showCommand) RemoveCommand(link.place)
         said?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Muted) }
+    }
+    if (showUpgrade && guest != null) {
+        EngineSetupDialog(hub, workspace, state, guest, hardware, existing = link) { showUpgrade = false }
     }
     val confirmedHardware = removalHardware
     val confirmed = removalGuest
@@ -163,9 +193,9 @@ private fun seen(at: Instant?) = at?.let { "last seen " + seenFormat.format(it.a
     }
 }
 
-@Composable private fun RemoveCommand() {
+@Composable private fun RemoveCommand(place: GuestHelperPlace) {
     val clipboard = LocalClipboardManager.current
-    Text("Run this in the guest, as root, then unpair here:", fontSize = 12.sp, color = Tech.Ink)
+    Text("Run this ${enginePlaceTargetWhere(place)}, as root, then unpair here:", fontSize = 12.sp, color = Tech.Ink)
     Text(GUEST_HELPER_UNINSTALL, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
     Row { MiniAction("Copy the command") { clipboard.setText(AnnotatedString(GUEST_HELPER_UNINSTALL)) } }
 }
@@ -180,7 +210,7 @@ private suspend fun checkNow(hub: EngineHub, link: GuestHelperLink): String = wi
 private suspend fun unpair(hub: EngineHub, link: GuestHelperLink): String = withContext(Dispatchers.IO) {
     hub.pairings.unpair(link.id).getOrThrow()
     hub.changed()
-    "Unpaired. The Engine is still installed in the guest until you remove it there."
+    "Unpaired. The Engine is still installed ${enginePlaceTargetWhere(link.place)} until you remove it there."
 }
 
 private suspend fun removeThroughAgent(

@@ -100,17 +100,32 @@ internal fun stagedInstallScript(sha256: String, yes: String): String {
     ).joinToString("\n")
 }
 
-/** The one line a person pastes into the guest for the one-time link. It downloads, checks the hash, and installs. */
-fun linkCommand(url: String, sha256: String): String {
-    val fetch = "(wget -qO \"\$work/bundle.tgz\" ${quote(url)} || curl -fsSo \"\$work/bundle.tgz\" ${quote(url)})"
+/**
+ * The command for a root shell in a WSL distribution on this computer. The bundle is read from the Windows file itself, so
+ * nothing is served or downloaded, and the Engine listens on loopback only.
+ */
+fun wslCommand(bundle: GuestHelperBundle, port: Int = GUEST_HELPER_PORT): String {
+    val options = " --listen loopback" + if (port == GUEST_HELPER_PORT) "" else " --port $port"
+    val copy = "cp -- \"\$(wslpath -u ${quote(bundle.file.toAbsolutePath().toString())})\" \"\$work/bundle.tgz\""
+    val script = listOf("set -e", privateInstallDirectory(), copy, stagedInstallScript(bundle.sha256, options))
+        .joinToString("\n").replace("\n", "; ")
+    return "( $script )"
+}
+
+private fun fetchCommand(url: String, sha256: String, curlFlags: String): String {
+    val fetch = "(wget -qO \"\$work/bundle.tgz\" ${quote(url)} || curl $curlFlags \"\$work/bundle.tgz\" ${quote(url)})"
     val script = listOf("set -e", privateInstallDirectory(), fetch, stagedInstallScript(sha256, ""))
         .joinToString("\n").replace("\n", "; ")
     return "( $script )"
 }
 
+/** The one line a person pastes into the guest for the one-time link. It downloads, checks the hash, and installs. */
+fun linkCommand(url: String, sha256: String): String = fetchCommand(url, sha256, "-fsSo")
+
 /** The command for a guest with internet: the bundle from the public release of this app's version, checked by its hash. */
 fun releaseCommand(appVersion: String, bundle: GuestHelperBundle): String {
     val name = bundle.file.fileName.toString()
     val url = RELEASE_PAGE.removeSuffix("/latest") + "/download/v$appVersion/$name"
-    return linkCommand(url, bundle.sha256)
+    require(url.startsWith("https://")) { "The release download must use HTTPS." }
+    return fetchCommand(url, bundle.sha256, "-fsSL --proto '=https' --proto-redir '=https' -o")
 }
