@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 windows = { version = "0.58", features = ["Foundation", "Foundation_Collections", "Devices_Enumeration", "Devices_Bluetooth", "Devices_Radios", "Win32_System_WinRT", "implement"] }
 
 # Small, self-contained helper: size-optimised, no unwinding tables, symbols stripped.

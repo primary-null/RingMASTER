@@ -5,7 +5,7 @@ edition = "2024"
 
 # Same windows/serde_json versions as ringmaster-bt, so both helpers build from one set of crates.
 [dependencies]
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 windows = { version = "0.58", features = [
     "Foundation",
     "Data_Xml_Dom",
