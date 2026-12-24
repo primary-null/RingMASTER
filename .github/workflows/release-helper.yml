@@ -34,7 +34,7 @@ jobs:
             arch)
               pacman-key --init; pacman-key --populate archlinux; pacman -Sy --noconfirm archlinux-keyring
               pacman -Syu --noconfirm jdk21-openjdk git fontconfig ttf-dejavu mesa libxtst libxi libxrender alsa-lib binutils \
-                xorg-server-xvfb procps-ng polkit dbus openssl
+                xorg-server-xvfb procps-ng polkit dbus openssl strace
               archlinux-java set java-21-openjdk ;;
           esac
       - uses: actions/checkout@v5

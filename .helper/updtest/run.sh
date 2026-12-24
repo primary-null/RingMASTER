@@ -75,4 +75,20 @@ ps -eo pid,ppid,stat,args --forest | grep -i ringmaster | cut -c1-160 | head; sl
 if [ "$(version)" = $B ] && grep -q "app started version=$B" $T/log.txt && [ "$(grep -c 'notes shown' $T/log.txt)" = 1 ] && pgrep -u tester -f /opt/ringmaster >/dev/null
 then result PASS "in-app update installed, reopened as $B and showed the notes once"; else result FAIL "in-app update ($(version))"; tail -n 20 /tmp/app.log; fi
 su tester -c 'ls ~/.cache/ringmaster/updates ~/.cache/ring-leader/updates 2>/dev/null' | sed 's/^/    left in cache: /'
+job=$(ls -d /home/tester/.cache/ring-leader/updates/*/ | head -n 1); app=$(pgrep -u tester -x ringmaster | tail -n 1)
+echo "EXP app pid $app env: $(tr '\0' '\n' < /proc/$app/environ | grep -iE 'jpack|LD_|JAVA|JDK' | tr '\n' ' ')"
+echo "EXP launcher owned: $(pacman -Qo /opt/ringmaster/bin/ringmaster) cores: $(cat /proc/sys/kernel/core_pattern)"
+cat > /tmp/exp.sh <<X
+cd ${job}finisher; export DISPLAY=:9 SKIKO_RENDER_API=SOFTWARE_COMPAT
+try() { n=\$1; shift; timeout 15 "\$@" > /tmp/e.\$n 2>&1; echo "EXP \$n exit \$? \$(head -c 260 /tmp/e.\$n | tr '\n' '|')"; }
+for k in 1 2 3; do try help\$k ./bin/ringmaster --update --help; done
+try jp env _JPACKAGE_LAUNCHER=/opt/ringmaster/bin/ringmaster ./bin/ringmaster --update --help
+xargs -0 env -i < /proc/$app/environ > /dev/null 2>&1
+while IFS= read -r -d '' kv; do export "\$kv"; done < /proc/$app/environ
+try appenv ./bin/ringmaster --update --help
+try null sh -c './bin/ringmaster --update --help > /dev/null 2>&1; echo code \$?'
+timeout 20 strace -f -o /tmp/st -e trace=process,signal,openat ./bin/ringmaster --update --help > /dev/null 2>&1; echo "EXP strace exit \$?"
+grep -E 'exit_group|SIG(ABRT|SEGV)|execve|wait4|libapplauncher|\.cfg' /tmp/st | grep -v ENOENT | cut -c1-170 | head -n 24
+X
+chmod 755 /tmp/exp.sh; su tester -c 'bash /tmp/exp.sh'
 echo "TOTAL $fails failed"; [ $fails = 0 ]
