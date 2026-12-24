@@ -1,53 +1,25 @@
 name: Release helper
 
-# Temporary. Runs only from the release-helper branch: builds two throwaway versions that trust a key made during the
-# run, and updates one to the other on each Linux system. Nothing is uploaded and no release is touched.
+# Temporary. Runs only from the release-helper branch: shows why a release build job failed.
 on:
   push:
     branches: [release-helper]
 
 permissions:
-  contents: read
+  actions: read
 
 jobs:
-  update:
-    name: ${{ matrix.os }} update
+  diagnose:
+    name: Read the failed job
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    container: ${{ matrix.image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: arch, image: 'archlinux:base-devel' }
+    timeout-minutes: 5
     steps:
-      - name: Install the tools
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          case ${{ matrix.os }} in
-            debian|ubuntu)
-              apt-get update
-              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-21-jdk fakeroot binutils dpkg-dev \
-                ca-certificates git fontconfig fonts-dejavu-core libgl1 xvfb xauth procps gnome-menus polkitd pkexec dbus openssl ;;
-            fedora)
-              dnf -y install rpm-build rpmrebuild cpio binutils git fontconfig dejavu-sans-fonts mesa-libGL libjpeg-turbo libX11 \
-                libXext libXrender libXtst libXi freetype alsa-lib tar gzip which xorg-x11-server-Xvfb procps-ng polkit dbus-daemon openssl ;;
-            arch)
-              pacman-key --init; pacman-key --populate archlinux; pacman -Sy --noconfirm archlinux-keyring
-              pacman -Syu --noconfirm jdk21-openjdk git fontconfig ttf-dejavu mesa libxtst libxi libxrender alsa-lib binutils \
-                xorg-server-xvfb procps-ng polkit dbus openssl strace
-              archlinux-java set java-21-openjdk ;;
-          esac
-      - uses: actions/checkout@v5
-      - if: matrix.os == 'fedora'
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - shell: bash
-        run: |
-          code=0
-          bash .helper/updtest/run.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
-          cat out.log
-          echo "::notice title=${{ matrix.os }} results::exit $code%0A$(grep -E '^(RESULT|TOTAL)' out.log | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
-          echo "::notice title=${{ matrix.os }} details::$(tail -n 75 out.log | cut -c1-220 | tail -c 3900 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
-          exit $code
+          note() { echo "::notice title=$1::$(sed 's/%/%25/g' "$2" | awk '{printf "%s%%0A", $0}')"; }
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/159167138582/logs" | tr -d '\r' | sed -E 's/^[^ ]+Z //; s/\x1b\[[0-9;]*m//g' > clean.log
+          grep -n -A 25 -E ' FAILED$|tests completed' clean.log | grep -v ' w: ' | cut -c1-300 | head -n 110 > fail.log
+          split -l 30 fail.log f.; for f in f.*; do note "$f" "$f"; done
+          end=$(grep -n 'exit code 1' clean.log | head -n 1 | cut -d: -f1); head -n "${end:-999999}" clean.log | tail -n 40 | cut -c1-300 > tail.log; note tail tail.log
