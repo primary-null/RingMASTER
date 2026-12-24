@@ -2,7 +2,6 @@ package local.ringleader.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +32,6 @@ import kotlin.math.sin
  *  - lens-clip: the pointer runs along the inspector's CPU chart (the hover readout follows it), a click opens the chart
  *    lens, which holds, and a click on the scrim closes it again. 60 frames a second; a fourth column gives the pointer.
  *  - picker-clip: the colour picker over the fleet; the highlight is dragged from amber to violet, then applied. 15 a second.
- *  - update-clip: Settings > Updates from download to Restart and update, then the update window installing it. 15 a second.
  */
 class ReadmeClipsTest {
     @Test fun clips() {
@@ -324,78 +322,6 @@ class ReadmeClipsTest {
                 shot(1800.0, keep = true)
                 pickerClip.finish()
             } finally { pickerScene.close() }
-
-            // An update of invented size and speed. The app closes for the install, so the last part is the separate update window.
-            Appearance.preview(ThemeMode.Dark)
-            val updateClip = Clip(File(dir, "update-clip"))
-            val next = AppVersion.value.split('.').let { "${it[0]}.${it[1].toInt() + 1}.0" }
-            val asset = UpdateAsset("windows-x64-msi", "https://github.com/primary-null/RingMASTER/releases/download/v$next/RingMASTER-$next.msi",
-                "5e".repeat(32), 100_663_296L)
-            val offer = OfferedUpdate(UpdateManifest(next, now, "", null, null, listOf(asset)), asset)
-            val updates = UpdateChecker(AppVersion.value, UpdatePreferences(temp.resolve("updates.properties"))).apply {
-                preferences.put("consent", "yes"); preferences.put("lastChecked", now.minusSeconds(60).toString())
-            }
-            val stage = mutableStateOf<UpdateInstallState>(UpdateInstallState.Downloading(0, asset.size, 12_582_912L, 8))
-            val handedOver = mutableStateOf(false)
-            val settings = appWindow(1600, 1000, fleetState, "Fleet", "Fleet overview", crossfade = false) {
-                InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
-                TechModal({}, Dismiss.Light, ModalKind.Settings, remember { androidx.compose.ui.focus.FocusRequester() }) {
-                    SettingsSheet(fleetState, workspace, SettingsSection.Updates, {}, {}, {}, Modifier.size(900.dp, 640.dp), modal = true,
-                        updatesChecker = updates, updatePreview = UpdateState.Available(offer), installPreview = offer to stage.value)
-                }
-            }
-            val finishing = ImageComposeScene(1600, 1000, Density(1f), coroutineContext = context) {
-                MaterialTheme(colorScheme = ringColors) { CompositionLocalProvider(LocalReduceMotion provides false) { ProvideMotionSystem {
-                    Box(Modifier.fillMaxSize().background(Tech.Canvas), contentAlignment = Alignment.Center) {
-                        Column(Modifier.width(560.dp).border(1.dp, Tech.Edge)) {
-                            Row(Modifier.fillMaxWidth().background(Tech.Raised).height(32.dp).padding(start = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                Text("RingMASTER update", Modifier.weight(1f), color = Tech.Ink)
-                                WindowControl("—") {}; WindowControl("□") {}; WindowControl("×") {}
-                            }
-                            Column(Modifier.background(Tech.Canvas).padding(16.dp)) {
-                                UpdateProgressView(AppVersion.value, offer, stage.value, handingOff = handedOver.value)
-                            }
-                        }
-                    }
-                } } }
-            }
-            try {
-                var time = 0L
-                var pointer = Offset(1120f, 620f)
-                var scene = settings
-                suspend fun shot(ms: Double = slow, keep: Boolean = false) {
-                    repeat(3) { time += frame; scene.render(time).close(); yield() }
-                    time += frame; updateClip.add(scene, time, ms, keep, pointer); yield()
-                }
-                repeat(90) { time += frame; scene.render(time).close(); yield() }
-                shot(600.0, keep = true)
-                // Eight seconds of download shown in under three.
-                for (n in 1..40) {
-                    stage.value = UpdateInstallState.Downloading(asset.size * n / 40, asset.size, 12_582_912L, (8L * (40 - n) + 39) / 40)
-                    shot()
-                }
-                stage.value = UpdateInstallState.Verifying()
-                repeat(5) { shot() }
-                shot(700.0, keep = true)
-                stage.value = UpdateInstallState.ReadyToRestart
-                val from = pointer
-                repeat(5) { shot() }
-                for (n in 1..12) { pointer = from + (UPDATE_RESTART - from) * ease(n / 12f); settings.sendPointerEvent(PointerEventType.Move, pointer); shot() }
-                shot(700.0, keep = true)
-                handedOver.value = true
-                scene = finishing
-                stage.value = UpdateInstallState.Installing
-                repeat(12) { time += frame; scene.render(time).close(); yield() }
-                repeat(30) { shot() }
-                stage.value = UpdateInstallState.Restarting
-                repeat(10) { shot() }
-                stage.value = UpdateInstallState.Done(next)
-                repeat(4) { shot() }
-                shot(1800.0, keep = true)
-                updateClip.finish()
-            } finally { settings.close(); finishing.close() }
         } finally {
             Appearance.preview(false)
             workspace.close(); scope.cancel()
@@ -409,6 +335,5 @@ class ReadmeClipsTest {
         val PICKER_HUE_START = Offset(618f, 467f)
         val PICKER_HUE_END = Offset(912f, 467f)
         val PICKER_APPLY = Offset(921f, 768f)
-        val UPDATE_RESTART = Offset(632f, 780f)
     }
 }

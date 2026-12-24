@@ -23,8 +23,7 @@ internal object DesktopUpdates {
 internal val LocalUpdateInterruptions = staticCompositionLocalOf<() -> List<String>> { { emptyList() } }
 /**
  * What a check contacts and what it sends, with no count of requests: redirects change how many there are, and the hosts do not
- * (UPDATE_HOSTS in core, which UpdatesCopyTest checks this text against). Same claims as the README: this User-Agent, nothing about you
- * or your servers.
+ * (UPDATE_HOSTS in core, which UpdatesCopyTest checks this text against).
  */
 internal const val UPDATE_CONSENT =
     "A check contacts github.com for the signed update feed and its signature. It follows GitHub’s redirect to its release file server " +

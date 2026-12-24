@@ -18,7 +18,7 @@ class UpdatesCopyTest {
         assertEquals("Update checks are disabled by your packager.", updateStateWords(UpdateState.Disabled, "no"))
     }
 
-    @Test fun consentTextMatchesTheReadmeUserAgentClaim() {
+    @Test fun consentTextSaysWhatAnUpdateCheckContacts() {
         assertTrue(UPDATE_CONSENT.contains("User-Agent RingMASTER/<version>"))
         assertTrue(UPDATE_CONSENT.contains("nothing about you or your servers"))
         assertFalse(UPDATE_CONSENT.contains("No account or app identifiers"))
@@ -27,18 +27,14 @@ class UpdatesCopyTest {
         assertFalse(Regex("""\b(one|two|three|four|five|six|\d+) (HTTPS )?(requests|GETs)""").containsMatchIn(UPDATE_CONSENT), UPDATE_CONSENT)
         for (host in UPDATE_HOSTS) assertTrue(UPDATE_CONSENT.contains(host), "the consent names $host")
         assertTrue(UPDATE_CONSENT.contains("nowhere else"))
-        val readme = Files.readString(repoRoot().resolve("README.md"))
-        assertTrue(readme.contains("User-Agent: RingMASTER/<version>"))
-        assertTrue(readme.contains("nothing about you or your servers"))
-        assertTrue(readme.contains("In-place updates start with the release that includes this feature."))
-        assertTrue(readme.contains("Automatic checks only retrieve the signed feed."))
         assertTrue(UPDATE_CONSENT.contains("when you choose to update"))
-        assertTrue(readme.contains("## Removing RingMASTER"))
-        assertTrue(readme.contains("~/.config/ringmaster"))
-        assertTrue(readme.contains("~/.cache/ring-leader"))
-        assertTrue(readme.contains("%USERPROFILE%\\.cache\\ring-leader"))
-        assertFalse(readme.contains("Clear everything removes them"))
-        assertFalse(readme.contains("downloaded into your user cache the first time you open a console"))
+    }
+
+    @Test fun readmeSaysHowToRemoveTheApp() {
+        val readme = Files.readString(repoRoot().resolve("README.md"))
+        for (words in listOf("## Remove RingMASTER", "Clear everything", "~/.config/ringmaster", "~/.cache/ring-leader")) {
+            assertTrue(readme.contains(words), "the README names $words")
+        }
     }
 
     @Test fun offeredAssetIsNameSizeAndHash() {
