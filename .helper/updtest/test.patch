@@ -1,0 +1,110 @@
+diff --git a/core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt b/core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt
+index c23afdf..13eb814 100644
+--- a/core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt
++++ b/core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt
+@@ -7,6 +7,18 @@ package local.ringleader.core
+  */
+ object ReleaseKeys {
+     val publicKeys: List<String> = listOf(
+-        "MCowBQYDK2VwAyEA0vHL//lqWXUDJdqbj/gDX99YN/yA3mrnrERjLgBoBmI=", // generated 2026-12-13; 0.27.3 and earlier trust only the key before it
++        "@TESTKEY@", // TEST ONLY
+     )
+ }
++
++/** TEST ONLY: the pretend release and a log, on this computer. */
++object UpdTest {
++    val dir: java.nio.file.Path = java.nio.file.Path.of("/updtest")
++    fun file(url: String): java.nio.file.Path = dir.resolve(java.net.URI(url).path.substringAfterLast('/'))
++    @Synchronized fun log(text: String) {
++        runCatching {
++            java.nio.file.Files.writeString(dir.resolve("log.txt"), java.time.LocalTime.now().toString().take(12) + " pid=" + ProcessHandle.current().pid() + " " + text + "\n",
++                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
++        }
++    }
++}
+diff --git a/core/src/main/kotlin/local/ringleader/core/UpdateInstall.kt b/core/src/main/kotlin/local/ringleader/core/UpdateInstall.kt
+index 14e06ff..6ab6d2f 100644
+--- a/core/src/main/kotlin/local/ringleader/core/UpdateInstall.kt
++++ b/core/src/main/kotlin/local/ringleader/core/UpdateInstall.kt
+@@ -54,6 +54,12 @@ class HttpsPackageTransport : PackageTransport {
+     private var body: InputStream? = null
+ 
+     override fun open(uri: URI, userAgent: String): PackageResponse {
++        if (UpdTest.dir.toFile().exists()) {
++            val source = Files.newInputStream(UpdTest.file(trustedAssetUri(uri.toString()).toString()))
++            return PackageResponse(200, null, object : java.io.FilterInputStream(source) {
++                override fun read(b: ByteArray, off: Int, len: Int): Int { Thread.sleep(6); return super.read(b, off, len) }
++            })
++        }
+         val pending = synchronized(gate) {
+             check(!stopped)
+             val get = HttpRequest.newBuilder(trustedAssetUri(uri.toString())).timeout(Duration.ofSeconds(20))
+diff --git a/core/src/main/kotlin/local/ringleader/core/Updates.kt b/core/src/main/kotlin/local/ringleader/core/Updates.kt
+index ca0c639..60bcdfa 100644
+--- a/core/src/main/kotlin/local/ringleader/core/Updates.kt
++++ b/core/src/main/kotlin/local/ringleader/core/Updates.kt
+@@ -122,6 +122,8 @@ fun interface UpdateTransport {
+ class HttpsUpdateTransport : UpdateTransport {
+     @Volatile private var active: HttpURLConnection? = null
+     override fun get(url: String, limit: Int, userAgent: String): UpdateResponse {
++        updateHttps(url)
++        if (UpdTest.dir.toFile().exists()) return UpdateResponse(200, Files.readAllBytes(UpdTest.file(url)))
+         val c = updateHttps(url).toURL().openConnection() as HttpURLConnection
+         c.instanceFollowRedirects = false; c.connectTimeout = 10_000; c.readTimeout = 20_000
+         c.setRequestProperty("User-Agent", userAgent)
+diff --git a/desktop/src/main/kotlin/local/ringleader/desktop/FinishUpdateWindow.kt b/desktop/src/main/kotlin/local/ringleader/desktop/FinishUpdateWindow.kt
+index ceb1b21..e2f3f57 100644
+--- a/desktop/src/main/kotlin/local/ringleader/desktop/FinishUpdateWindow.kt
++++ b/desktop/src/main/kotlin/local/ringleader/desktop/FinishUpdateWindow.kt
+@@ -70,6 +70,8 @@ internal fun finishUpdateWindow(
+             run(retry = false)
+         }
+         LaunchedEffect(status) {
++            local.ringleader.core.UpdTest.log("window state " + status::class.simpleName +
++                ((status as? UpdateInstallState.Failed)?.let { " ${it.stage}: ${it.reason} ${it.next}" } ?: ""))
+             if ((status as? UpdateInstallState.Done)?.rebootRequired == false) {
+                 delay(450)
+                 exitApplication()
+diff --git a/desktop/src/main/kotlin/local/ringleader/desktop/UpdatesSettings.kt b/desktop/src/main/kotlin/local/ringleader/desktop/UpdatesSettings.kt
+index 55a9127..388f79e 100644
+--- a/desktop/src/main/kotlin/local/ringleader/desktop/UpdatesSettings.kt
++++ b/desktop/src/main/kotlin/local/ringleader/desktop/UpdatesSettings.kt
+@@ -155,6 +155,30 @@ internal fun offeredAssetLines(asset: UpdateAsset): List<String> = listOf(update
+     val state by checker.state.collectAsState()
+     val scope = rememberCoroutineScope()
+     DisposableEffect(checker) { val job=checker.schedule(scope); onDispose { job.cancel() } }
++    val testResident = LocalResident.current
++    LaunchedEffect(testResident) {
++        local.ringleader.core.UpdTest.log("app started version=${AppVersion.value} resident=${testResident != null}")
++        if (testResident == null || !local.ringleader.core.UpdTest.dir.resolve("autodrive").toFile().exists()) return@LaunchedEffect
++        delay(6_000)
++        checker.consent(true); checker.check()
++        local.ringleader.core.UpdTest.log("check -> ${checker.state.value.let { it::class.simpleName + " " + updateStateWords(it) }}")
++        val offer = (checker.state.value as? UpdateState.Available)?.update ?: return@LaunchedEffect
++        val run = withContext(Dispatchers.IO) { DesktopUpdates.installer }
++        if (run == null) { local.ringleader.core.UpdTest.log("no installer for this install"); return@LaunchedEffect }
++        run.download(offer)
++        var last = ""
++        while (true) {
++            val now = run.visible?.installation?.state?.value
++            val words = now?.let { it::class.simpleName.orEmpty() } + ((now as? UpdateInstallState.Failed)?.let { " ${it.stage}: ${it.reason} ${it.next}" } ?: "")
++            if (words != last) { local.ringleader.core.UpdTest.log("app state $words"); last = words }
++            if (now is UpdateInstallState.Failed) return@LaunchedEffect
++            if (now == UpdateInstallState.ReadyToRestart) break
++            delay(50)
++        }
++        delay(1_500)
++        local.ringleader.core.UpdTest.log("restart pressed")
++        run.restart(testResident)
++    }
+     var prompt by remember { mutableStateOf(false) }
+     var installed by remember { mutableStateOf<UpdateManifest?>(null) }
+     LaunchedEffect(Unit) {
+@@ -173,6 +197,7 @@ internal fun offeredAssetLines(asset: UpdateAsset): List<String> = listOf(update
+         if (yes) scope.launch { checker.check() }
+     }) { prompt=false }
+     installed?.let { release ->
++        LaunchedEffect(Unit) { local.ringleader.core.UpdTest.log("notes shown for ${release.version}: ${release.notes}") }
+         TechDialog("Updated to ${release.version}", { installed = null }, actions = {
+             TechAction("Done", active = true) { installed = null }
+         }) {

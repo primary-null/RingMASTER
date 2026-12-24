@@ -1,0 +1,84 @@
+#!/bin/bash
+# TEST ONLY. Builds two versions that trust a key made here, then updates one to the other in this container.
+set -uo pipefail
+os=$1; A=0.40.1; B=0.40.2; T=/updtest; fails=0
+result() { echo "RESULT $1: $2"; [ "$1" = PASS ] || fails=$((fails + 1)); }
+mkdir -p $T /pkgs; chmod 777 $T
+openssl genpkey -algorithm ed25519 -out /pkgs/key.pem
+pub=$(openssl pkey -in /pkgs/key.pem -pubout -outform DER | base64 -w0)
+git config --global --add safe.directory "$PWD"
+git apply --ignore-whitespace .helper/updtest/test.patch || { echo "RESULT FAIL: patch"; exit 1; }
+sed -i "s|@TESTKEY@|$pub|" core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt
+chmod +x gradlew
+case $os in
+  debian) id=debian-13-amd64-deb; suffix=debian-13-amd64.deb; task=packageDeb ;;
+  ubuntu) id=ubuntu-26.04-amd64-deb; suffix=ubuntu-26.04-amd64.deb; task=packageDeb ;;
+  fedora) id=fedora-45-x86_64-rpm; suffix=fedora-45-x86_64.rpm; task=packageRpm ;;
+  arch) id=arch-x86_64-pkg; suffix=arch-x86_64.pkg.tar.zst; task=createDistributable; useradd -m builder ;;
+esac
+for v in $A $B; do
+  sed -i "s/^\(allprojects.*version = \)\"[0-9.]*\"/\1\"$v\"/" build.gradle.kts
+  ./gradlew ":desktop:$task" --console=plain > build-$v.log 2>&1 || { tail -n 30 build-$v.log; echo "RESULT FAIL: build $v"; exit 1; }
+  out=desktop/build/compose/binaries/main
+  case $os in
+    debian|ubuntu) f=$out/deb/ringmaster_${v}_amd64.deb; sh packaging/linux/fix-desktop-entry.sh --deb "$f" >/dev/null ;;
+    fedora) f=$(echo $out/rpm/ringmaster-$v-*.x86_64.rpm); sh packaging/linux/fix-desktop-entry.sh --rpm "$f" >/dev/null 2>&1 ;;
+    arch)
+      tar -C $out/app -czf packaging/arch/ringmaster-app.tar.gz ringmaster
+      cp LICENSE NOTICE packaging/arch/; cp desktop/icons/ringmaster.png packaging/arch/ringmaster.png; chown -R builder packaging/arch
+      su builder -c "cd packaging/arch && RINGMASTER_VERSION=$v makepkg --nodeps --noconfirm -f -C" > /tmp/makepkg.log 2>&1 || tail /tmp/makepkg.log
+      f=$(echo packaging/arch/ringmaster-$v-*-x86_64.pkg.tar.zst) ;;
+  esac
+  cp "$f" "/pkgs/ringmaster-$v-$suffix" || { echo "RESULT FAIL: package $v"; exit 1; }
+done
+pkg=ringmaster-$B-$suffix; url=https://github.com/primary-null/RingMASTER/releases/download/v$B/$pkg
+printf '{"schema":1,"channel":"stable","version":"%s","published":"%s","notes":"Updater test build.","assets":[{"platform":"%s","url":"%s","sha256":"%s","size":%s}]}' \
+  $B "$(date -u +%Y-%m-%dT%H:%M:%SZ)" $id "$url" "$(sha256sum /pkgs/$pkg | cut -d' ' -f1)" "$(stat -c %s /pkgs/$pkg)" > $T/ringmaster-update.json
+openssl pkeyutl -sign -rawin -inkey /pkgs/key.pem -in $T/ringmaster-update.json | base64 -w0 > $T/ringmaster-update.json.sig
+cp /pkgs/$pkg $T/; chmod 644 $T/*
+
+version() { case $os in debian|ubuntu) dpkg-query -W -f='${Version}' ringmaster ;; fedora) rpm -q --qf '%{VERSION}' ringmaster ;; arch) pacman -Q ringmaster | cut -d' ' -f2 ;; esac 2>/dev/null | cut -d- -f1; }
+reset() {
+  pkill -u tester; sleep 1; su tester -c 'rm -rf ~/.cache/ring* ~/.config/ring*'
+  case $os in
+    debian|ubuntu) export DEBIAN_FRONTEND=noninteractive; apt-get purge -y -qq ringmaster; apt-get install -y -qq "/pkgs/ringmaster-$A-$suffix" ;;
+    fedora) dnf -y -q remove ringmaster; dnf -y -q install "/pkgs/ringmaster-$A-$suffix" ;;
+    arch) pacman -R --noconfirm ringmaster; pacman -U --noconfirm "/pkgs/ringmaster-$A-$suffix" ;;
+  esac > /tmp/reset.log 2>&1
+  [ "$(version)" = $A ] || { tail /tmp/reset.log; echo "RESULT FAIL: could not install $A"; exit 1; }
+}
+cli() { timeout 240 su tester -c "/opt/ringmaster/bin/ringmaster --update $1" > /tmp/cli.log 2>&1 < /dev/null; code=$?; tr '\r' '\n' < /tmp/cli.log | grep -vE 'MiB of|^ *$' | sed 's/^/    /'; }
+expect() { if [ "$code" = "$2" ] && [ "$(version)" = "$3" ]; then result PASS "$1 (exit $code, $(version))"; else result FAIL "$1 (exit $code, $(version); wanted $2, $3)"; fi; }
+
+useradd -m tester
+mkdir -p /run/dbus /etc/polkit-1/rules.d; dbus-uuidgen --ensure; dbus-daemon --system --fork
+polkit() { pkill -x polkitd; sleep 1; "$(ls /usr/lib/polkit-1/polkitd /usr/libexec/polkitd /usr/lib/polkitd 2>/dev/null | head -n 1)" --no-debug >/tmp/polkit.log 2>&1 & sleep 2; }
+polkit
+
+reset; cli --check; expect 'terminal check finds the update' 3 $A
+cli --yes; expect 'authorization refused leaves the old version' 1 $A
+manual=$(grep -oE 'sudo .*' /tmp/cli.log | head -n 1)
+if [ -n "$manual" ]; then bash -c "${manual#sudo }" > /tmp/manual.log 2>&1; code=$?; expect 'the printed manual command installs it' 0 $B; tail -n 3 /tmp/manual.log
+else result FAIL 'no manual command was printed'; fi
+
+cat > /etc/polkit-1/rules.d/49-test.rules <<'R'
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.policykit.exec" && subject.user == "tester") return polkit.Result.YES;
+});
+R
+chmod 644 /etc/polkit-1/rules.d/49-test.rules; polkit
+
+reset; cp $T/$pkg /tmp/good; printf x | dd of=$T/$pkg bs=1 seek=5000000 conv=notrunc 2>/dev/null
+cli --yes; expect 'a damaged download is refused' 1 $A; cp /tmp/good $T/$pkg
+cli --yes; expect 'terminal update' 0 $B
+cli --check; expect 'terminal check when up to date' 0 $B
+
+reset; touch $T/autodrive; rm -f $T/log.txt
+Xvfb :9 -screen 0 1400x900x24 >/dev/null 2>&1 & sleep 2
+su tester -c 'DISPLAY=:9 SKIKO_RENDER_API=SOFTWARE_COMPAT /opt/ringmaster/bin/ringmaster' > /tmp/app.log 2>&1 &
+for _ in $(seq 1 70); do sleep 2; grep -qE 'notes shown|Failed|no installer' $T/log.txt 2>/dev/null && break; done
+sleep 8; sed 's/^/    /' $T/log.txt
+if [ "$(version)" = $B ] && grep -q "app started version=$B" $T/log.txt && [ "$(grep -c 'notes shown' $T/log.txt)" = 1 ] && pgrep -u tester -f /opt/ringmaster >/dev/null
+then result PASS "in-app update installed, reopened as $B and showed the notes once"; else result FAIL "in-app update ($(version))"; tail -n 20 /tmp/app.log; fi
+su tester -c 'ls ~/.cache/ringmaster/updates ~/.cache/ring-leader/updates 2>/dev/null' | sed 's/^/    left in cache: /'
+echo "TOTAL $fails failed"; [ $fails = 0 ]
