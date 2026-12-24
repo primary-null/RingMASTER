@@ -2,6 +2,7 @@ package local.ringleader.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,13 +32,19 @@ import kotlin.math.sin
  *  - scan-clip: one /24 sweep, as ReadmeShotsTest's clip, at 15 frames a second.
  *  - lens-clip: the pointer runs along the inspector's CPU chart (the hover readout follows it), a click opens the chart
  *    lens, which holds, and a click on the scrim closes it again. 60 frames a second; a fourth column gives the pointer.
+ *  - picker-clip: the colour picker over the fleet; the highlight is dragged from amber to violet, then applied. 15 a second.
+ *  - update-clip: Settings > Updates from download to Restart and update, then the update window installing it. 15 a second.
  */
 class ReadmeClipsTest {
     @Test fun clips() {
         val dir = File(System.getenv("RINGMASTER_README_CLIPS") ?: return).apply { mkdirs() }
         val zone = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        try { runSceneTest { render(dir) } } finally { TimeZone.setDefault(zone) }
+        // Applying a colour saves it, so the clips get a home of their own: the settings of this computer stay as they are.
+        check(System.getenv("XDG_CONFIG_HOME").isNullOrBlank()) { "Unset XDG_CONFIG_HOME for the README clips." }
+        val home = System.getProperty("user.home")
+        System.setProperty("user.home", Files.createTempDirectory("ringmaster-readme-home").toString())
+        try { runSceneTest { render(dir) } } finally { System.setProperty("user.home", home); TimeZone.setDefault(zone) }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -272,9 +279,136 @@ class ReadmeClipsTest {
                 for (n in 1..24) { move(scrim + (rest - scrim) * ease(n / 24f)); shot() }
                 lensClip.finish()
             } finally { lensScene.close() }
+
+            // The picker, dragged by the pointer: everything behind it follows, and Apply keeps the colour.
+            fun ease(t: Float) = t * t * (3 - 2 * t)
+            val slow = 1000.0 / 15
+            Appearance.preview(ThemeMode.Dark)
+            val pickerClip = Clip(File(dir, "picker-clip"))
+            val picking = mutableStateOf(true)
+            val pickerScene = appWindow(1600, 1000, fleetState, "Fleet", "Fleet overview", crossfade = false) {
+                InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
+                if (picking.value) ColorPickerDialog(AccentArea.Highlight) { picking.value = false }
+            }
+            try {
+                var time = 0L
+                var pointer = Offset(1120f, 560f)
+                suspend fun shot(ms: Double = slow, keep: Boolean = false) {
+                    repeat(3) { time += frame; pickerScene.render(time).close(); yield() }
+                    time += frame; pickerClip.add(pickerScene, time, ms, keep, pointer); yield()
+                }
+                suspend fun glide(to: Offset, frames: Int) {
+                    val from = pointer
+                    for (n in 1..frames) {
+                        pointer = from + (to - from) * ease(n / frames.toFloat())
+                        pickerScene.sendPointerEvent(PointerEventType.Move, pointer)
+                        shot()
+                    }
+                }
+                suspend fun drag(to: Offset, frames: Int) {
+                    pickerScene.sendPointerEvent(PointerEventType.Press, pointer)
+                    glide(to, frames)
+                    pickerScene.sendPointerEvent(PointerEventType.Release, pointer)
+                }
+                pickerScene.sendPointerEvent(PointerEventType.Move, pointer)
+                repeat(90) { time += frame; pickerScene.render(time).close(); yield() }
+                shot(900.0, keep = true)
+                glide(PICKER_START, 8); drag(PICKER_SOFT, 12)
+                glide(PICKER_HUE_START, 7); drag(PICKER_HUE_END, 30)
+                shot(700.0, keep = true)
+                check(Appearance.accents[AccentArea.Highlight] != null) { "the drag did not pick a colour" }
+                glide(PICKER_APPLY, 9)
+                pickerScene.sendPointerEvent(PointerEventType.Press, pointer); pickerScene.sendPointerEvent(PointerEventType.Release, pointer)
+                repeat(6) { shot() }
+                check(!picking.value) { "Apply was not clicked" }
+                shot(1800.0, keep = true)
+                pickerClip.finish()
+            } finally { pickerScene.close() }
+
+            // An update of invented size and speed. The app closes for the install, so the last part is the separate update window.
+            Appearance.preview(ThemeMode.Dark)
+            val updateClip = Clip(File(dir, "update-clip"))
+            val next = AppVersion.value.split('.').let { "${it[0]}.${it[1].toInt() + 1}.0" }
+            val asset = UpdateAsset("windows-x64-msi", "https://github.com/primary-null/RingMASTER/releases/download/v$next/RingMASTER-$next.msi",
+                "5e".repeat(32), 100_663_296L)
+            val offer = OfferedUpdate(UpdateManifest(next, now, "", null, null, listOf(asset)), asset)
+            val updates = UpdateChecker(AppVersion.value, UpdatePreferences(temp.resolve("updates.properties"))).apply {
+                preferences.put("consent", "yes"); preferences.put("lastChecked", now.minusSeconds(60).toString())
+            }
+            val stage = mutableStateOf<UpdateInstallState>(UpdateInstallState.Downloading(0, asset.size, 12_582_912L, 8))
+            val handedOver = mutableStateOf(false)
+            val settings = appWindow(1600, 1000, fleetState, "Fleet", "Fleet overview", crossfade = false) {
+                InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
+                TechModal({}, Dismiss.Light, ModalKind.Settings, remember { androidx.compose.ui.focus.FocusRequester() }) {
+                    SettingsSheet(fleetState, workspace, SettingsSection.Updates, {}, {}, {}, Modifier.size(900.dp, 640.dp), modal = true,
+                        updatesChecker = updates, updatePreview = UpdateState.Available(offer), installPreview = offer to stage.value)
+                }
+            }
+            val finishing = ImageComposeScene(1600, 1000, Density(1f), coroutineContext = context) {
+                MaterialTheme(colorScheme = ringColors) { CompositionLocalProvider(LocalReduceMotion provides false) { ProvideMotionSystem {
+                    Box(Modifier.fillMaxSize().background(Tech.Canvas), contentAlignment = Alignment.Center) {
+                        Column(Modifier.width(560.dp).border(1.dp, Tech.Edge)) {
+                            Row(Modifier.fillMaxWidth().background(Tech.Raised).height(32.dp).padding(start = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                                Text("RingMASTER update", Modifier.weight(1f), color = Tech.Ink)
+                                WindowControl("—") {}; WindowControl("□") {}; WindowControl("×") {}
+                            }
+                            Column(Modifier.background(Tech.Canvas).padding(16.dp)) {
+                                UpdateProgressView(AppVersion.value, offer, stage.value, handingOff = handedOver.value)
+                            }
+                        }
+                    }
+                } } }
+            }
+            try {
+                var time = 0L
+                var pointer = Offset(1120f, 620f)
+                var scene = settings
+                suspend fun shot(ms: Double = slow, keep: Boolean = false) {
+                    repeat(3) { time += frame; scene.render(time).close(); yield() }
+                    time += frame; updateClip.add(scene, time, ms, keep, pointer); yield()
+                }
+                repeat(90) { time += frame; scene.render(time).close(); yield() }
+                shot(600.0, keep = true)
+                // Eight seconds of download shown in under three.
+                for (n in 1..40) {
+                    stage.value = UpdateInstallState.Downloading(asset.size * n / 40, asset.size, 12_582_912L, (8L * (40 - n) + 39) / 40)
+                    shot()
+                }
+                stage.value = UpdateInstallState.Verifying()
+                repeat(5) { shot() }
+                shot(700.0, keep = true)
+                stage.value = UpdateInstallState.ReadyToRestart
+                val from = pointer
+                repeat(5) { shot() }
+                for (n in 1..12) { pointer = from + (UPDATE_RESTART - from) * ease(n / 12f); settings.sendPointerEvent(PointerEventType.Move, pointer); shot() }
+                shot(700.0, keep = true)
+                handedOver.value = true
+                scene = finishing
+                stage.value = UpdateInstallState.Installing
+                repeat(12) { time += frame; scene.render(time).close(); yield() }
+                repeat(30) { shot() }
+                stage.value = UpdateInstallState.Restarting
+                repeat(10) { shot() }
+                stage.value = UpdateInstallState.Done(next)
+                repeat(4) { shot() }
+                shot(1800.0, keep = true)
+                updateClip.finish()
+            } finally { settings.close(); finishing.close() }
         } finally {
             Appearance.preview(false)
             workspace.close(); scope.cancel()
         }
+    }
+
+    /** Where the pointer goes, in window pixels. The checks above fail if the dialogs move away from these. */
+    private companion object {
+        val PICKER_START = Offset(1030f, 280f)
+        val PICKER_SOFT = Offset(755f, 280f)
+        val PICKER_HUE_START = Offset(618f, 467f)
+        val PICKER_HUE_END = Offset(912f, 467f)
+        val PICKER_APPLY = Offset(921f, 768f)
+        val UPDATE_RESTART = Offset(632f, 780f)
     }
 }
