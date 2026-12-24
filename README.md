@@ -28,7 +28,7 @@ Every package includes its own Java runtime, so there is nothing else to install
 
 Open **Settings > Updates** and choose **Update now**. RingMASTER downloads the package, checks it against the signed release, then asks before it closes, installs and reopens. On Linux, your system may ask for your password. In-place updates start with the release that includes this feature. To get that release from an older version, install its package once using the steps below.
 
-![Settings > Updates while a new version downloads, with the four stages, speed and time left](docs/images/update.png)
+![An update from Settings > Updates: it downloads, is checked, and a separate window installs it and reopens RingMASTER](docs/images/update.gif)
 
 You can also update with one command: see [Updating from a terminal](docs/command-line-updates.md).
 
@@ -176,7 +176,7 @@ gh attestation verify RingMASTER-<version>.msi --repo primary-null/RingMASTER
 
 ![The fleet overview fading from the Dark theme to a custom accent colour, then to Light, and back](docs/images/theme.gif)
 
-![The colour picker with a live sample of the parts it recolours](docs/images/colour-picker.png)
+![The colour picker: dragging changes the highlight everywhere at once, and Apply keeps it](docs/images/colour-picker.gif)
 
 ![Under the Hood showing a stream of synthetic API calls, latency bands and the slowest requests](docs/images/under-the-hood.png)
 
