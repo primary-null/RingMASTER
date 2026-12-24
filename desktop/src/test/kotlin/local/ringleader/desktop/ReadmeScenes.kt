@@ -42,16 +42,16 @@ internal fun promptLine(user: String, host: String, command: String) = ConsoleLi
 internal fun plainLine(text: String = "") = ConsoleLine(text to consoleGrey)
 
 /** Draws a text console the way a guest's framebuffer shows it: black, monospaced, a block cursor on the last line. */
-internal fun drawConsole(width: Int, height: Int, lines: List<ConsoleLine>): IntArray {
+internal fun drawConsole(width: Int, height: Int, lines: List<ConsoleLine>, size: Int = 16): IntArray {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
     val g = image.createGraphics()
     try {
         g.color = Color.BLACK
         g.fillRect(0, 0, width, height)
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g.font = Font(Font.MONOSPACED, Font.PLAIN, 16)
+        g.font = Font(Font.MONOSPACED, Font.PLAIN, size)
         val metrics = g.fontMetrics
-        val lineHeight = 20
+        val lineHeight = size * 5 / 4
         var y = 12 + metrics.ascent
         var cursorX = 0
         for (line in lines) {

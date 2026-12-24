@@ -26,6 +26,12 @@ footer { max-width: 900px; margin: 0 auto; padding: 12px 16px 28px; color: var(-
 @media (max-width: 700px) {
   main { padding: 0 }
   #stage { border-width: 1px 0 }
-  nav { margin-left: 0 }
+  /* The links stand beside the name; the look and the hints get a row of their own. */
+  header { gap: 8px 12px }
+  nav { display: contents }
+  nav a { order: 1; font-size: 14px }
+  nav a:first-of-type { margin-left: auto }
+  .tag { order: 2; width: 100%; font-size: 14px }
+  nav label, nav button { order: 3; font-size: 14px }
 }
 @media (prefers-reduced-motion: reduce) { #note { transition: none } }

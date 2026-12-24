@@ -9,8 +9,10 @@
 
   for (const l of demo.looks) lookBox.add(new Option(l.label, l.id));
   const file = (id, l = look) => `screens/${shape}/${id}.${l}.webp`;
+  // Some screens of the narrow window have a height of their own.
+  const size = (id = name) => ({ width: demo.shapes[shape].width, height: demo.shapes[shape].screens[id]?.height || demo.shapes[shape].height });
   const at = (el, [x, y, w, h]) => {
-    const { width, height } = demo.shapes[shape];
+    const { width, height } = size();
     el.style.cssText = `left:${x / width * 100}%;top:${y / height * 100}%;width:${w / width * 100}%;height:${h / height * 100}%`;
   };
   // The next picture is fetched when the pointer reaches a control, so most clicks show it at once.
@@ -31,7 +33,7 @@
     noteTimer = setTimeout(() => note.classList.remove('on'), 2200);
   }
   function place() {
-    const { width, height } = demo.shapes[shape];
+    const { width, height } = size();
     const room = stage.parentElement.clientWidth - (narrow.matches ? 0 : 32);
     // As wide as the page allows. On a laptop the whole window also fits under the heading.
     const fit = narrow.matches ? room : Math.min(room, Math.max(640, (innerHeight - stage.offsetTop - 16) * width / height), width * 1.25);
@@ -60,6 +62,7 @@
     const data = demo.shapes[shape].screens[id];
     if (!data.close) under = id;
     screen.src = image.src;
+    if (narrow.matches) place();
     screen.alt = `${data.title}. ${data.text}`;
     document.title = `${data.title} - RingMASTER demo`;
     hover.width = hover.width;
@@ -69,8 +72,13 @@
     if (narrow.matches && before && before !== id) {
       // On a phone the window is taller than the screen: bring what just opened into view.
       const top = stage.getBoundingClientRect().top + scrollY;
-      if (data.panel) scrollTo({ top: top + data.panel[1] / demo.shapes[shape].height * stage.offsetHeight - 12 });
+      if (data.panel) scrollTo({ top: top + data.panel[1] / size().height * stage.offsetHeight - 12 });
       else if (id.split('-')[0] !== before.split('-')[0]) scrollTo({ top: Math.min(scrollY, top) });
+      else if (data.inspector) setTimeout(() => {
+        // The guest's details lie under the list. A quick second tap still opens the guest, so this waits for it.
+        const y = top + data.inspector / size().height * stage.offsetHeight - 12;
+        if (turn === shown && y > scrollY + innerHeight * .6) scrollTo({ top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }, DOUBLE_CLICK);
     }
   }
   // Closing a dialog or large chart goes back to the screen it was opened from.
@@ -81,7 +89,7 @@
       // Outside an open dialog or chart, a click closes it, as in the app.
       const away = button('Close', () => go(back(data)));
       away.tabIndex = -1;
-      at(away, [0, 0, demo.shapes[shape].width, demo.shapes[shape].height]);
+      at(away, [0, 0, size().width, size().height]);
       made.push(away);
       const inside = document.createElement('div');
       inside.className = 'inside';
@@ -134,7 +142,7 @@
         wanted = part;
         const [tiles, frames] = await track(id);
         if (wanted !== part || mine !== shown) return;
-        const frame = frames[Math.round(part * (frames.length - 1))], { width, height } = demo.shapes[shape];
+        const frame = frames[Math.round(part * (frames.length - 1))], { width, height } = size();
         hover.width = width * 2; hover.height = height * 2;
         const pen = hover.getContext('2d');
         for (let i = 0; i < frame.length; i += 3) {

@@ -122,7 +122,8 @@ class SiteDemoTest {
         val list = ConsoleSwitcherPreference.expanded
         val encoder = Executors.newFixedThreadPool(2)
         val only = System.getenv("RINGMASTER_SITE_DEMO_ONLY")?.split(',')?.toSet()
-        val shapes = listOf(DemoShape("wide", 1440, 900, true), DemoShape("narrow", 480, 1500, false)).filter { only == null || it.id in only }
+        val shapes = listOf(DemoShape("wide", 1440, 900, true), DemoShape("narrow", 480, 1500, false, list = 2450, console = 860))
+            .filter { only == null || it.id in only }
         // Recording one shape keeps the other as it was.
         val before = File(out, "demo.json").takeIf { only != null && it.exists() }
             ?.let { Json.parseToJsonElement(it.readText()).jsonObject["shapes"]!!.jsonObject }
@@ -185,7 +186,8 @@ class SiteDemoTest {
         val worked = HashMap<String, Stop?>()
         suspend fun once(key: String, work: suspend () -> Stop?): Stop? = if (key in worked) worked[key] else work().also { worked[key] = it }
         val led = HashSet<String>()
-        var sideBar = emptyList<Pair<String, Rect>>()
+        // Its last rows hang on the window's height.
+        val sideBars = HashMap<Int, List<Pair<String, Rect>>>()
         val screens = LinkedHashMap<String, JsonObject>()
         suspend fun target(stop: Stop, twice: Boolean = false, find: (List<StageControl>) -> StageControl?): Stop? = try {
             looks.first().apply()
@@ -204,9 +206,10 @@ class SiteDemoTest {
             val controls = stage.controls()
             val words = stage.words()
             val bar = controls.filter { it.rail }.map { it.label to it.bounds }
-            if (bar.isNotEmpty() && sideBar.isEmpty()) sideBar = bar
-            if (bar.isNotEmpty() && bar != sideBar) faults += "The side bar changed on ${stop.id} in ${stage.shape.id}"
+            if (bar.isNotEmpty() && bar != sideBars.getOrPut(stage.height) { bar }) faults += "The side bar changed on ${stop.id} in ${stage.shape.id}"
             val panel = stage.panel()
+            val height = stage.height
+            val inspector = if (stop.id.startsWith("fleet-")) stage.inspector() else null
             val close = if (stage.escape()) known[stage.signature()] else null
             val family = stop.id.substringBefore('-')
             val container = stop.id.substringAfter('-').take(3).toIntOrNull()?.let { id -> !stage.vm(id) } == true
@@ -239,6 +242,8 @@ class SiteDemoTest {
                 put("title", stop.title); put("links", links)
                 if (close != null) { put("close", close.id); led += close.id }
                 panel?.let { put("panel", area(it)) }
+                if (height != stage.shape.height) put("height", height)
+                inspector?.let { put("inspector", it) }
                 put("text", words.joinToString(" \u00b7 ").take(1500))
             }
         }

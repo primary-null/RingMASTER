@@ -226,7 +226,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         return@PageTransitionHost
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val compact = maxWidth < 900.dp
+    val compact = maxWidth < 900.dp; val stacked = maxOf(780.dp, maxHeight - 640.dp) // a tall window gives the list its room
     // A laptop at a large interface size leaves about 200 units under the heading: the summary folds to one line and
     // the gaps tighten, so the filter, the table header and the first rows are in view without scrolling.
     val short = maxHeight < 400.dp
@@ -296,7 +296,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         } else {
             val guests = overview.guests.filter { guestVisible(it, filter, search) }
             // 960x640 stacks the list above the inspector. 1600x900 shows them side by side.
-            BoxWithConstraints((if (compact) Modifier.height(780.dp) else Modifier.weight(1f)).fillMaxWidth()) {
+            BoxWithConstraints((if (compact) Modifier.height(stacked) else Modifier.weight(1f)).fillMaxWidth()) {
                 val alongside = maxWidth >= 900.dp; val wide = maxWidth >= 1600.dp
                 if (alongside) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {

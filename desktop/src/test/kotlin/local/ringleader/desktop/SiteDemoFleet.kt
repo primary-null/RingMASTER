@@ -148,14 +148,33 @@ internal class SiteDemoFleet(val now: Instant) {
                 plainLine("Swap:          975Mi          0B       975Mi"), prompt("systemctl is-system-running"), plainLine("running"), prompt())
         }
     }
-    private fun consolePixels(guest: Guest) = drawConsole(1024, 640, screen(guest))
-    private fun consolePng(guest: Guest): ByteArray {
-        val image = java.awt.image.BufferedImage(1024, 640, java.awt.image.BufferedImage.TYPE_INT_RGB)
-        image.setRGB(0, 0, 1024, 640, consolePixels(guest), 0, 1024)
+    /** The same for a window as narrow as a phone: about forty characters to a line. */
+    private fun narrowScreen(guest: Guest): List<ConsoleLine> {
+        fun prompt(command: String = "") = promptLine("demo", guest.name, command)
+        val minutes = uptime(guest.id - 120) / 60
+        val up = listOf(minutes / 10_080 to "week", minutes / 1_440 % 7 to "day", minutes / 60 % 24 to "hour", minutes % 60 to "minute")
+            .filter { it.first > 0 }.joinToString { (n, unit) -> if (n == 1L) "1 $unit" else "$n ${unit}s" }
+        return listOf(plainLine("Debian GNU/Linux 13 ${guest.name} tty1"), plainLine(), prompt("uptime -p"), plainLine("up $up")) + when (guest.name) {
+            "build-runner" -> listOf(prompt("tail -n 3 ci.log"), plainLine("job 4127 finished: success"), plainLine("job 4128 started: package"),
+                plainLine("waiting for the next job"), prompt())
+            "database" -> listOf(prompt("du -sh backups"), plainLine("2.4G    backups"), prompt())
+            else -> listOf(prompt("uname -r"), plainLine("6.12.57+deb13-amd64"), prompt("hostname -I"), plainLine("192.0.2.${guest.id - 100}"), prompt())
+        }
+    }
+
+    /** A guest's screen. In a narrow window it has the shape of the space it gets, so its text stays readable. */
+    private inner class Display(val narrow: Boolean, val width: Int, val height: Int) {
+        fun pixels(guest: Guest) = if (narrow) drawConsole(width, height, narrowScreen(guest), 22) else drawConsole(width, height, screen(guest))
+    }
+    private fun consolePng(guest: Guest, display: Display): ByteArray {
+        val image = java.awt.image.BufferedImage(display.width, display.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        image.setRGB(0, 0, display.width, display.height, display.pixels(guest), 0, display.width)
         return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "png", it) }.toByteArray()
     }
 
-    fun workspace(scope: CoroutineScope): Workspace {
+    fun workspace(scope: CoroutineScope, narrow: Boolean = false): Workspace {
+        val live = if (narrow) Display(true, 572, 890) else Display(false, 1024, 640)
+        val still = if (narrow) Display(true, 700, 438) else live
         val clock = { now }
         val shelf = SampleStorageShelf()
         return Workspace(scope,
@@ -173,10 +192,11 @@ internal class SiteDemoFleet(val now: Instant) {
             },
             clock = clock,
             consoleStillGateway = object : ConsoleStillGateway {
-                override suspend fun capture(connection: Connection, guest: Guest) = ConsoleStill(1024, 640, consolePng(guest), now, false)
+                override suspend fun capture(connection: Connection, guest: Guest) =
+                    ConsoleStill(still.width, still.height, consolePng(guest, still), now, false)
             },
             vncGateway = object : VncConsoleGateway {
-                override suspend fun open(connection: Connection, guest: Guest) = pictureSession(1024, 640, consolePixels(guest))
+                override suspend fun open(connection: Connection, guest: Guest) = pictureSession(live.width, live.height, live.pixels(guest))
             },
             taskLogGateway = SampleTaskLog(), permissionsGateway = SamplePermissions(), nodeToolsGateway = SiteDemoNodeTools(),
             storageContentGateway = SampleStorageContent(shelf), storageGateway = SampleStorage(clock), createGateway = sampleCreateGateway(shelf),

@@ -15,27 +15,35 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.platform.FrameRecomposer
+import androidx.compose.ui.platform.WindowInfoImpl
 import androidx.compose.ui.scene.ComposeScene
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import local.ringleader.core.*
 import org.jetbrains.skia.PictureRecorder
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.Surface as SkiaSurface
 import java.nio.file.Files
 import java.nio.file.Path
 
 /** A control of the app as the demo page needs it: what it is called, where it is (in dp), and the click the app gave it. */
 internal class StageControl(val label: String, val texts: List<String>, val bounds: Rect, val rail: Boolean, val action: () -> Unit)
 
-/** One size of the demo window. [rail]: the navigation rail shows its labels. */
-internal class DemoShape(val id: String, val width: Int, val height: Int, val rail: Boolean) {
+/**
+ * One size of the demo window. [rail]: the navigation rail shows its labels. [list] and [console]: the height for the guest
+ * list, so that every guest is on the picture, and for a console, so that all of it fits a phone.
+ */
+internal class DemoShape(val id: String, val width: Int, val height: Int, val rail: Boolean, val list: Int = height, val console: Int = height) {
+    val tallest get() = maxOf(height, list, console)
     val railWidth get() = if (rail) 208f else 60f
 }
 
@@ -46,7 +54,7 @@ internal class DemoShape(val id: String, val width: Int, val height: Int, val ra
 internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoShape, val density: Float, private val dir: Path,
     private val context: kotlin.coroutines.CoroutineContext) : AutoCloseable {
     private val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
-    val workspace = fleet.workspace(scope)
+    val workspace = fleet.workspace(scope, narrow = !shape.rail)
     private val deskWorkspace = Workspace(scope)
     private val desk = ProfileDesk(deskWorkspace, ProfileStore(Files.createDirectories(dir).resolve("profiles.json")).apply {
         save(listOf(ConnectionProfile("00000000-0000-4000-8000-000000000021", "Home lab", DIRECT_PVE_KIND, SAMPLE_ADDRESS, "demo@pve!desk", null),
@@ -76,7 +84,7 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         openNode = { node -> workspace.selectMember(node.name); page = "Fleet" },
         openRadios = { target -> radiosRequest = RadiosRequest(target, System.nanoTime()); page = "Radios" }))
 
-    private val scene = ImageComposeScene((shape.width * density).toInt(), (shape.height * density).toInt(), Density(density), coroutineContext = context) {
+    private val scene = ImageComposeScene((shape.width * density).toInt(), (shape.tallest * density).toInt(), Density(density), coroutineContext = context) {
         MaterialTheme(colorScheme = ringColors) {
             CompositionLocalProvider(LocalReduceMotion provides true, LocalNow provides fleet.now, LocalModalStack provides modals,
                 LocalRadios provides radios) {
@@ -131,6 +139,7 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
 
     private var clock = 0L
     private val frames = ImageComposeScene::class.java.getDeclaredField("frameRecomposer").apply { isAccessible = true }.get(scene) as FrameRecomposer
+    private val window = ImageComposeScene::class.java.getDeclaredField("_windowInfo").apply { isAccessible = true }.get(scene) as WindowInfoImpl
     private val inner = ImageComposeScene::class.java.getDeclaredField("scene").apply { isAccessible = true }.get(scene) as ComposeScene
 
     /** A frame nobody looks at: everything render() does, drawn into a recording instead of pixels, which is far cheaper. */
@@ -139,14 +148,38 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         frames.performFrame(clock)
         inner.measureAndLayout()
         PictureRecorder().use { recorder ->
-            inner.draw(recorder.beginRecording(SkiaRect.makeWH(shape.width * density, shape.height * density)).asComposeCanvas())
+            inner.draw(recorder.beginRecording(SkiaRect.makeWH(shape.width * density, height * density)).asComposeCanvas())
             recorder.finishRecordingAsPicture().close()
         }
         yield()
     }
 
+    /** The window's height now, in dp. */
+    var height = shape.tallest
+        private set
+
+    /** Gives the window the height for what it shows. True when that changed it. */
+    private fun fit(): Boolean {
+        val words = if (page == "Fleet" && modals.top == null) words() else emptyList()
+        val wanted = when {
+            words.isEmpty() -> shape.height
+            words.any { it.startsWith("Connected ") } -> shape.console
+            words.any { it.equals("\u2039 Fleet", ignoreCase = true) } -> shape.height
+            else -> shape.list
+        }
+        if (wanted == height) return false
+        height = wanted
+        val size = IntSize((shape.width * density).toInt(), (wanted * density).toInt())
+        scene.constraints = Constraints(maxWidth = size.width, maxHeight = size.height)
+        // Dialogs are placed by the window's own size.
+        window.containerSize = size
+        return true
+    }
+
+    private suspend fun settle() { quiet(); if (fit()) quiet() }
+
     /** Lets the click land and its reads finish. Every read is answered at once, so a few frames are enough. */
-    private suspend fun settle() {
+    private suspend fun quiet() {
         repeat(5) { frame(); if (it % 2 == 0) delay(2) }
         repeat(100) {
             val s = workspace.state.value
@@ -254,7 +287,18 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
     }.map(::dp)
 
     /** The picture on screen now. The caller closes it. */
-    fun picture(): SkiaImage { clock += 100_000_000L; return scene.render(clock) }
+    fun picture(): SkiaImage {
+        clock += 100_000_000L
+        val all = scene.render(clock)
+        if (height == shape.tallest) return all
+        return all.use { image ->
+            SkiaSurface.makeRasterN32Premul(image.width, (height * density).toInt()).use { it.canvas.drawImage(image, 0f, 0f); it.makeImageSnapshot() }
+        }
+    }
+
+    /** Where the inspector starts, in dp, when it lies under the guest list. */
+    fun inspector(): Int? = if (shape.rail || height != shape.list) null
+        else walk(top()).firstOrNull { "INSPECTOR" in ownWords(it) }?.let { dp(it).top.toInt() }
 
     override fun close() { scene.close(); desk.close(); workspace.close(); deskWorkspace.close(); schedules.close(); scope.cancel() }
 }
