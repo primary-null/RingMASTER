@@ -60,7 +60,7 @@ import java.nio.file.Path
                 }
             }
         }
-        diagStatus?.let { Text(it, color = Tech.Amber, fontSize = 11.sp, fontFamily = Tech.Mono) }
+        diagStatus?.let { Text(it, color = Tech.Caution, fontSize = 11.sp, fontFamily = Tech.Mono) }
         if (host.web) Text(DIAGNOSTICS_DESKTOP_ONLY, fontSize = 11.sp, color = Tech.Muted)
         else Text("One file for a bug report: app, system and display facts, each open server's address, sign-in type, route and a fresh reachability and certificate check, and the redacted trace. It names your servers. It never holds a user name, password, token or ticket.", fontSize = 11.sp, color = Tech.Muted)
         HorizontalDivider(color = Tech.Edge)
@@ -137,7 +137,7 @@ internal const val LICENCE_SUMMARY = "RingMASTER is free software. Copyright 202
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, fontSize = 12.sp, color = Tech.Ink)
-            SelectionContainer { Text(if (failed) "Could not open $path" else path.toString(), Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (failed) Tech.Amber else Tech.Muted, maxLines = 2) }
+            SelectionContainer { Text(if (failed) "Could not open $path" else path.toString(), Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (failed) Tech.Caution else Tech.Muted, maxLines = 2) }
         }
         if (!web) MiniAction("Open") { failed = !AppData.open(path) }
     }

@@ -82,8 +82,8 @@ internal fun planRowSize(row: PlanNetwork): String = when {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(planSummary(plan, session.reading, session.cards != null), Modifier.semantics { }, fontSize = 12.sp, color = if (!plan.hasWork && session.cards != null) Tech.Amber else Tech.Muted)
-        plan.problem?.let { Text(it, fontSize = 12.sp, color = Tech.Amber, modifier = Modifier.padding(top = 4.dp)) }
+        Text(planSummary(plan, session.reading, session.cards != null), Modifier.semantics { }, fontSize = 12.sp, color = if (!plan.hasWork && session.cards != null) Tech.Caution else Tech.Muted)
+        plan.problem?.let { Text(it, fontSize = 12.sp, color = Tech.Caution, modifier = Modifier.padding(top = 4.dp)) }
         val tickable = plan.rows.filter { it.sweepable }
         val skipped = plan.rows.filter { !it.sweepable }
         if (tickable.isNotEmpty()) Spacer(Modifier.height(8.dp))
@@ -129,7 +129,7 @@ internal fun planRowSize(row: PlanNetwork): String = when {
             Text(if (row.sweep != null && row.sweep != row.real && !row.wider) "${row.sweep} · of ${row.real}" else row.real, Modifier.identity(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Tech.Muted)
             row.note?.let { Text(it.replaceFirstChar(Char::uppercase), Modifier.identity(), fontSize = 11.sp, color = Tech.Muted) }
             if (row.alsoFrom.isNotEmpty()) Text("Also: ${row.alsoFrom.joinToString(", ")}", Modifier.identity(), fontSize = 11.sp, color = Tech.Muted)
-            row.reason?.let { Text(it, fontSize = 11.sp, color = if (row.sweepable && !row.on || row.limited) Tech.Amber else Tech.Muted) }
+            row.reason?.let { Text(it, fontSize = 11.sp, color = if (row.sweepable && !row.on || row.limited) Tech.Caution else Tech.Muted) }
         }
         if (row.sweepable) Column(horizontalAlignment = Alignment.End) {
             if (row.coveredBy != null) Text(planRowSize(row), fontSize = 12.sp, color = Tech.Muted, maxLines = 1)

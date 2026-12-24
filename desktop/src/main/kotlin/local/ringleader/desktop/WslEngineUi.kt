@@ -57,7 +57,7 @@ internal const val WSL_ENGINE_EMPTY =
             detection = withContext(Dispatchers.IO) { discovery.detect() }
         }
     }
-    hub.wslPairings.blockedReason?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+    hub.wslPairings.blockedReason?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val label = if (links.isEmpty()) "Set up WSL Engine…" else "Change WSL Engine…"
         MiniAction(label, primary = links.isEmpty()) {
@@ -145,12 +145,12 @@ internal const val WSL_ENGINE_EMPTY =
         )
         if (detected?.isStopped == true) {
             Text("$distribution is stopped in WSL. Start it before checking status or reading radios. $WSL_KEEP_OPEN",
-                fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Amber)
+                fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Caution)
         }
         val age = liveIdentity?.let(::guestHelperAge) ?: guestHelperAgeOf(link.version)
         val shownVersion = liveIdentity?.version ?: link.version
-        guestHelperAgeSentence(age, shownVersion)?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
-        engineTokenNote(hub.wslPairings, link)?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+        guestHelperAgeSentence(age, shownVersion)?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
+        engineTokenNote(hub.wslPairings, link)?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MiniAction("Check now", enabled = !busy) {
                 act {
@@ -270,7 +270,7 @@ internal const val WSL_ENGINE_EMPTY =
                 is WslEngineStep.Token -> WslTokenStep(setup, current)
                 is WslEngineStep.Done -> WslDoneStep(current)
             }
-            setup.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Amber) }
+            setup.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Caution) }
         }
     }
 }
@@ -304,7 +304,7 @@ internal const val WSL_ENGINE_EMPTY =
                     }
                 }
             } else if (found.distros.isNotEmpty()) {
-                Text("Only WSL 1 distributions were found. RingMASTER Engine needs a WSL 2 distribution.", fontSize = 12.sp, color = Tech.Amber)
+                Text("Only WSL 1 distributions were found. RingMASTER Engine needs a WSL 2 distribution.", fontSize = 12.sp, color = Tech.Caution)
             } else {
                 Text("No installed WSL distributions were reported. Install or import a WSL 2 distribution first, or enter its name below.",
                     fontSize = 12.sp, color = Tech.Muted)
@@ -315,10 +315,10 @@ internal const val WSL_ENGINE_EMPTY =
         placeholder = "Ubuntu-24.04", enabled = !setup.busy)
     setup.detectedDistro?.let { distro ->
         if (!distro.isWsl2) {
-            Text("${distro.name} is WSL ${distro.version}. Choose a WSL 2 distribution.", fontSize = 12.sp, color = Tech.Amber)
+            Text("${distro.name} is WSL ${distro.version}. Choose a WSL 2 distribution.", fontSize = 12.sp, color = Tech.Caution)
         } else if (distro.isStopped) {
             Text("${distro.name} is stopped. Start it in a terminal first. $WSL_KEEP_OPEN",
-                fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Amber)
+                fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Caution)
         }
     }
     if (existing != null && setup.distribution.isNotBlank() && !existing.distribution.equals(setup.distribution.trim(), ignoreCase = true)) {
@@ -358,13 +358,13 @@ internal const val WSL_ENGINE_EMPTY =
     when {
         bundle == null -> Text(
             if (host.filePicker) GUEST_HELPER_NO_BUNDLE else "This build does not include the Engine bundle. Pair with an Engine already installed in WSL.",
-            fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Amber,
+            fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Caution,
         )
         bundle.packaged -> WslHint("Engine ${bundle.version} for ${bundle.arch}, packed with this app. SHA-256 ${bundle.sha256}")
         else -> Text("Engine ${bundle.version} for ${bundle.arch} from ${bundle.file.fileName} (not a release file). SHA-256 ${bundle.sha256}",
-            Modifier.identity(), fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Amber)
+            Modifier.identity(), fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Caution)
     }
-    GuestEngineProblems.last?.let { Text(it, fontSize = 11.sp, color = Tech.Amber) }
+    GuestEngineProblems.last?.let { Text(it, fontSize = 11.sp, color = Tech.Caution) }
     if ((bundle == null || !bundle.packaged) && host.filePicker) {
         Row { MiniAction("Choose a bundle file…") { chooseBundle(hub, host) } }
     }
@@ -383,7 +383,7 @@ internal const val WSL_ENGINE_EMPTY =
     WslHint("Target: WSL ${step.distribution} at $WSL_ENGINE_HOST:${step.seen.port}")
     val pairs = step.seen.shown.split(':').chunked(16).map { it.joinToString(":") }
     Column(Modifier.identity()) {
-        pairs.forEach { Text(it, fontFamily = Tech.Mono, fontSize = 13.sp, color = Tech.Amber) }
+        pairs.forEach { Text(it, fontFamily = Tech.Mono, fontSize = 13.sp, color = Tech.Caution) }
     }
     WslHint("Compare it with the line \"Certificate SHA-256\" in the WSL installer's output. Only a match is trusted.")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

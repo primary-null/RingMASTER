@@ -208,7 +208,7 @@ internal fun hoodZoneTag(zone: HoodZone) = "hood-zone-${zone.name.lowercase()}"
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(2.dp)) {
                         items(filtered,key={it.id}) { e ->
                             val busy=e.kind=="begin" && e.spanId in activeIds
-                            val ink=when(e.outcome) { TraceOutcome.Error->Tech.Red; TraceOutcome.Warn->Tech.Amber; TraceOutcome.Ok->Tech.Green; else->Tech.Muted }
+                            val ink=when(e.outcome) { TraceOutcome.Error->Tech.Red; TraceOutcome.Warn->Tech.Caution; TraceOutcome.Ok->Tech.Green; else->Tech.Muted }
                             Row(Modifier.fillMaxWidth().background(if(currentSelection?.id==e.id) Tech.Raised else Tech.Panel).clickable { selected=e }.padding(vertical=7.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                 DataText(hoodTime.format(e.at),Modifier.width(90.dp))
                                 TechTag(e.source.name,Tech.Muted,Modifier.width(72.dp))
@@ -260,7 +260,7 @@ internal fun hoodZoneTag(zone: HoodZone) = "hood-zone-${zone.name.lowercase()}"
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                     DataText(source.name,Modifier.width(65.dp))
                                     Box(Modifier.weight(1f).height(12.dp).background(Tech.Raised)) {
-                                        Box(Modifier.fillMaxWidth(count.toFloat()/(metrics.sources.firstOrNull()?.second ?: 1)).fillMaxHeight().background(Tech.Amber))
+                                        Box(Modifier.fillMaxWidth(count.toFloat()/(metrics.sources.firstOrNull()?.second ?: 1)).fillMaxHeight().background(Tech.Chart))
                                     }
                                     DataText(count.toString(),Modifier.width(36.dp))
                                 }
@@ -364,10 +364,10 @@ private const val SESSIONS_ROWS = 6
 }
 @Composable private fun Vital(label: String,value: String,history: List<Int>,modifier: Modifier) {
     Column(modifier,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-        DataText(label); Text(value,color=Tech.Amber,fontFamily=Tech.Mono,fontSize=26.sp)
+        DataText(label); Text(value,color=Tech.Chart,fontFamily=Tech.Mono,fontSize=26.sp)
         Canvas(Modifier.fillMaxWidth().height(20.dp)) {
             val max=(history.maxOrNull() ?: 1).coerceAtLeast(1)
-            history.zipWithNext().forEachIndexed { i,(a,b) -> drawLine(Tech.Amber,Offset(size.width*i/59,size.height-size.height*a/max),Offset(size.width*(i+1)/59,size.height-size.height*b/max),1.5f) }
+            history.zipWithNext().forEachIndexed { i,(a,b) -> drawLine(Tech.Chart,Offset(size.width*i/59,size.height-size.height*a/max),Offset(size.width*(i+1)/59,size.height-size.height*b/max),1.5f) }
         }
     }
 }
@@ -376,7 +376,7 @@ private fun traceSize(bytes: Long): String = when { bytes>=1048576 -> "${bytes/1
 @Composable private fun EngineOperation(e: TraceEvent, result: String, select: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(Tech.Raised).clickable(onClick=select).padding(3.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(e.summary,Modifier.weight(1f).identity(),color=Tech.Ink,fontFamily=Tech.Mono,fontSize=10.sp,lineHeight=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-        Text(result,color=if(e.outcome==TraceOutcome.Error) Tech.Red else Tech.Amber,fontFamily=Tech.Mono,fontSize=10.sp,lineHeight=13.sp)
+        Text(result,color=if(e.outcome==TraceOutcome.Error) Tech.Red else Tech.Caution,fontFamily=Tech.Mono,fontSize=10.sp,lineHeight=13.sp)
     }
 }
 @Composable private fun LatencyHistogram(buckets: List<Int>) {
@@ -387,7 +387,7 @@ private fun traceSize(bytes: Long): String = when { bytes>=1048576 -> "${bytes/1
                 val width=size.width/6
                 val height=size.height*count/peak
                 drawRect(Tech.Raised,Offset(i*width,0f),androidx.compose.ui.geometry.Size(width-4,size.height))
-                drawRect(Tech.Amber,Offset(i*width,size.height-height),androidx.compose.ui.geometry.Size(width-4,height))
+                drawRect(Tech.Chart,Offset(i*width,size.height-height),androidx.compose.ui.geometry.Size(width-4,height))
             }
         }
         Row(Modifier.fillMaxWidth()) { TraceMetrics.bucketLabels.forEachIndexed { i,label -> DataText("$label (${buckets[i]})",Modifier.weight(1f)) } }

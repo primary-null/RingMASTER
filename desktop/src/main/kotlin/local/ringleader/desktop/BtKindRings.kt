@@ -159,7 +159,7 @@ private fun TextMeasurer.counted(text: String, style: TextStyle): TextLayoutResu
             val ys = FloatArray(n) { c.y + model.uy[it] * radius }
             hits.update(model.addresses, xs, ys); BtScanStats.hitPositions += n
             val tints = tintPalette()
-            val amber = Tech.Amber; val panel = Tech.Panel.copy(alpha = .92f); val ink = Tech.Ink
+            val amber = Tech.Amber; val sweep = Tech.Motion; val fresh = Tech.Caution; val panel = Tech.Panel.copy(alpha = .92f); val ink = Tech.Ink
             val ripple = Stroke(1.5.dp.toPx()); val ring = Stroke(1.5.dp.toPx())
             val arc = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
             val outer = radius + 4.dp.toPx()
@@ -171,10 +171,10 @@ private fun TextMeasurer.counted(text: String, style: TextStyle): TextLayoutResu
                 val now = clock.ms.longValue
                 if (window != null) {
                     val frac = (now.toFloat() / window).coerceIn(0f, 1f)
-                    drawArc(if (live) amber else amber.copy(alpha = .45f), -90f, 360f * frac, false, arcTopLeft, arcSize, style = arc)
+                    drawArc(if (live) sweep else sweep.copy(alpha = .45f), -90f, 360f * frac, false, arcTopLeft, arcSize, style = arc)
                     if (live) {
                         val a = (-90f + 360f * frac) * PI / 180.0
-                        drawCircle(amber, head, Offset(c.x + (cos(a) * outer).toFloat(), c.y + (sin(a) * outer).toFloat()))
+                        drawCircle(sweep, head, Offset(c.x + (cos(a) * outer).toFloat(), c.y + (sin(a) * outer).toFloat()))
                     }
                 }
                 for (i in 0 until n) {
@@ -194,7 +194,7 @@ private fun TextMeasurer.counted(text: String, style: TextStyle): TextLayoutResu
                     val r = if (model.big[i]) large else small
                     if (last != Never && now - last > 5000) drawCircle(tint.copy(alpha = .6f), r, p, style = ring)
                     else drawCircle(tint.copy(alpha = alpha), r, p)
-                    if (first != Never && now - first in 0 until 3000) drawCircle(amber, r + dp4, p, style = ring)
+                    if (first != Never && now - first in 0 until 3000) drawCircle(fresh, r + dp4, p, style = ring)
                 }
                 for ((mark, text) in marks.value) {
                     val p = Offset(xs[mark], ys[mark])
@@ -205,8 +205,8 @@ private fun TextMeasurer.counted(text: String, style: TextStyle): TextLayoutResu
                     drawRoundRect(panel, Offset(x - 4f, y - 2f), Size(text.size.width + 8f, text.size.height + 4f), CornerRadius(3f))
                     drawText(text, color = ink, topLeft = Offset(x, y))
                 }
-                drawCircle(amber.copy(alpha = .25f), halo, c)
-                drawCircle(amber, head, c)
+                drawCircle(sweep.copy(alpha = .25f), halo, c)
+                drawCircle(sweep, head, c)
             }
         }.pointerInput(hits) {
             val within = 12.dp.toPx()

@@ -118,7 +118,7 @@ private fun storageContentTint(content: String): Color = when(content) {
         Text("Not listed / other: ${storageSize(data.notListed)} · ${storageSize(data.freeTotalMinusUsed)} free (total − used)",color=Tech.Muted,fontSize=11.sp,lineHeight=15.sp)
         if(data.listedBytes>(row.diskBytes ?: Long.MAX_VALUE)) Text("Listed sizes exceed recorded use. Sizes can be provisioned or sparse, and the recorded sample may be older than the listing.",color=Tech.Muted,fontSize=11.sp,lineHeight=15.sp)
         if(data.overProvisioned) Text("Dashed marker: recorded total. The bar spans the larger of total and listed sizes.",color=Tech.Muted,fontSize=10.sp,lineHeight=14.sp)
-        if(volumes.any { it.shownSize==null || it.approximateSizeBytes!=null }) Text("Calculations omit unknown sizes and include reported approximate upper bounds.",color=Tech.Amber,fontSize=10.sp,lineHeight=14.sp)
+        if(volumes.any { it.shownSize==null || it.approximateSizeBytes!=null }) Text("Calculations omit unknown sizes and include reported approximate upper bounds.",color=Tech.Caution,fontSize=10.sp,lineHeight=14.sp)
     }
 }
 

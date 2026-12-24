@@ -57,7 +57,7 @@ internal const val NOTICE_TOASTS_TAG = "notice-toasts"
 /** Severity colour: the rail edge of a row and its label. */
 internal fun severityColor(severity: NoticeSeverity): Color = when (severity) {
     NoticeSeverity.Critical -> Tech.Red
-    NoticeSeverity.Warning -> Tech.Amber
+    NoticeSeverity.Warning -> Tech.Caution
     NoticeSeverity.Success -> Tech.Green
     NoticeSeverity.Info -> Tech.Muted
 }
@@ -87,8 +87,8 @@ internal enum class NoticeTab(val label: String) { Inbox("Inbox"), Snoozed("Snoo
             Box(Modifier.weight(1f).semantics { heading() }) { SectionLabel("Notifications", suffix = if (unread > 0) "$unread unread" else null) }
             if (onClose != null) HelpTip("Close · Esc") { CloseAction("Close notifications", onClose) }
         }
-        if (view.privacy) Text("PRIVACY MODE · NAMES AND DETAILS HIDDEN", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp, color = Tech.Amber)
-        view.problem?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Amber) }
+        if (view.privacy) Text("PRIVACY MODE · NAMES AND DETAILS HIDDEN", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp, color = Tech.Caution)
+        view.problem?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Caution) }
         DesktopPauseLine(view, actions)
         TechTabs(tabs.map { if (it == NoticeTab.Snoozed) "${it.label} $snoozed" else it.label }, if (current == NoticeTab.Snoozed) "${current.label} $snoozed" else current.label,
             { label -> tab = tabs.first { t -> label.startsWith(t.label) } })
@@ -107,7 +107,7 @@ internal enum class NoticeTab(val label: String) { Inbox("Inbox"), Snoozed("Snoo
                         var confirm by remember { mutableStateOf(false) }
                         if (!confirm) MiniAction("Clear all", enabled = view.items.isNotEmpty()) { confirm = true }
                         else {
-                            Text("Clear all?", fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Amber)
+                            Text("Clear all?", fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution)
                             MiniAction("Clear") { confirm = false; clearAll() }
                             MiniAction("Keep") { confirm = false }
                         }
@@ -237,7 +237,7 @@ internal enum class NoticeTab(val label: String) { Inbox("Inbox"), Snoozed("Snoo
     val pause = actions.onSnoozeAll
     if (until == null && pause == null) return
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        if (until != null) Text("DESKTOP NOTIFICATIONS PAUSED · ${compactDuration(java.time.Duration.between(view.now, until)).uppercase()} LEFT", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp, color = Tech.Amber)
+        if (until != null) Text("DESKTOP NOTIFICATIONS PAUSED · ${compactDuration(java.time.Duration.between(view.now, until)).uppercase()} LEFT", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp, color = Tech.Caution)
         if (pause != null) {
             if (until != null) MiniAction("Resume") { pause(null) }
             else {

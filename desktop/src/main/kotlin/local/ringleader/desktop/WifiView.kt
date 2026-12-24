@@ -90,11 +90,11 @@ internal fun rateText(mbps: Double?): String = when {
             }
             ShowNamesSwitch()
         }
-        Text(wifiStatus(panel), Modifier.fillMaxWidth().identityIf(panel.chosen?.inGuest == true), fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = if (panel.scanning) Tech.Amber else Tech.Muted, maxLines = 2)
-        panel.error?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
-        panel.note?.let { RadioPanel(Modifier.widthIn(max = 760.dp).fillMaxWidth(), rail = Tech.Amber, padding = 10.dp) { RadioNoteLine(it) } }
+        Text(wifiStatus(panel), Modifier.fillMaxWidth().identityIf(panel.chosen?.inGuest == true), fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = if (panel.scanning) Tech.Caution else Tech.Muted, maxLines = 2)
+        panel.error?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
+        panel.note?.let { RadioPanel(Modifier.widthIn(max = 760.dp).fillMaxWidth(), rail = Tech.Caution, padding = 10.dp) { RadioNoteLine(it) } }
         val refusal = panel.refusal ?: panel.chosen?.refusal
-        if (refusal != null) RadioPanel(Modifier.widthIn(max = 760.dp).fillMaxWidth(), rail = Tech.Amber) { RadioNoteLine(refusal.copy(warning = true)) }
+        if (refusal != null) RadioPanel(Modifier.widthIn(max = 760.dp).fillMaxWidth(), rail = Tech.Caution) { RadioNoteLine(refusal.copy(warning = true)) }
         else WifiReadout(panel, show, Modifier.fillMaxWidth())
     }
     val cancel = remember { FocusRequester() }
@@ -209,7 +209,7 @@ internal fun wifiStatus(p: WifiPanel): String = listOfNotNull(
 @Composable internal fun SignalLine(history: List<Int?>, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     var hover by remember { mutableStateOf<Int?>(null) }
-    val ink = Tech.Ink; val muted = Tech.Muted; val edge = Tech.Edge; val green = Tech.Green; val amber = Tech.Amber; val ground = Tech.Black
+    val ink = Tech.Ink; val muted = Tech.Muted; val edge = Tech.Edge; val green = Tech.Green; val amber = Tech.Caution; val ground = Tech.Black
     val last = history.lastOrNull { it != null }
     Canvas(modifier.background(ground.copy(alpha = .35f)).semantics { contentDescription = "Signal over the last ${history.size} readings" + (last?.let { ", now $it dBm" } ?: "") }
         .pointerInput(history.size) {
@@ -296,7 +296,7 @@ internal fun channelHalfSpan(widthMhz: Int?) = (widthMhz ?: 20) / 10f
 
 @Composable private fun ChannelBand(axis: BandAxis, aps: List<Triple<Int, WifiNetworkView, WifiApView>>, show: Boolean, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
-    val muted = Tech.Muted; val edge = Tech.Edge; val amber = Tech.Amber; val ground = Tech.Black; val ink = Tech.Ink
+    val muted = Tech.Muted; val edge = Tech.Edge; val amber = Tech.Chart; val ground = Tech.Black; val ink = Tech.Ink
     val colors = MetricColors.categorical.drop(1)
     val contrast = Appearance.palette.highContrast
     val described = aps.joinToString(", ") { (i, n, ap) -> "${networkLabel(n, i, show)} on channel ${ap.channel}" }
@@ -350,7 +350,7 @@ internal fun channelHalfSpan(widthMhz: Int?) = (widthMhz ?: 20) / 10f
             Column(Modifier.fillMaxWidth().border(1.dp, if (n.connected) Tech.Green else Tech.Edge, Tech.Control).background(Tech.Black.copy(alpha = .25f)).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(networkLetter(i), Modifier.width(22.dp), fontFamily = Tech.Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (n.connected) Tech.Amber else MetricColors.categorical.drop(1)[i % 4])
+                    Text(networkLetter(i), Modifier.width(22.dp), fontFamily = Tech.Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (n.connected) Tech.Chart else MetricColors.categorical.drop(1)[i % 4])
                     Text(networkLabel(n, i, show), Modifier.widthIn(min = 140.dp).identityIf(show), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tech.Ink)
                     if (n.connected) HealthyTag("Connected")
                     n.security?.let { if (it.equals("Open", ignoreCase = true)) AttentionTag("Open", help = "This network has no password: anyone nearby can read what is sent on it.") else NeutralTag(it) }

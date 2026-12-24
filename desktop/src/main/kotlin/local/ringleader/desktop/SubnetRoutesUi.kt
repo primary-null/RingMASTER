@@ -59,7 +59,7 @@ private fun hidden(value: String, showcase: Boolean, generic: String) = if (show
             }
             OverlapLines(offered, reading, showcase)
         }
-        AcceptRoutes.NotAccepted -> TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber, padding = 10.dp) {
+        AcceptRoutes.NotAccepted -> TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution, padding = 10.dp) {
             Text("TAILNET NETWORKS NOT IN USE", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted)
             Spacer(Modifier.height(4.dp))
             Text(routesNotUsedSentence(offered, showcase), fontSize = 13.sp, lineHeight = 19.sp, color = Tech.Ink)
@@ -94,7 +94,7 @@ private fun hidden(value: String, showcase: Boolean, generic: String) = if (show
             Text("through", fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1)
             Text(r.routerName, Modifier.weight(1f, fill = false).identity(), fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             TechTag(if (r.routerOnline) "Router online" else "Router offline", if (r.routerOnline) Tech.Green else Tech.Muted)
-            if (r.overlap != null) TechTag("Local network too", Tech.Amber, help = "This network overlaps one this computer is directly attached to.")
+            if (r.overlap != null) TechTag("Local network too", Tech.Caution, help = "This network overlaps one this computer is directly attached to.")
             if (!r.primary) TechTag("From allowed IPs", Tech.Muted, help = "This Tailscale client does not report primary routes; the network comes from the router's allowed IPs.")
         }
     }
@@ -103,7 +103,7 @@ private fun hidden(value: String, showcase: Boolean, generic: String) = if (show
 @Composable private fun OverlapLines(routes: List<TailnetSubnetRoute>, reading: AcceptRoutesReading, showcase: Boolean) {
     routes.filter { it.overlap != null }.forEach { r ->
         Text(overlapSentence(hidden(r.cidr, showcase, "A network"), reading.accepted, reading.overlaps[r.cidr], hidden(r.routerName, showcase, "the router"),
-            hidden("${r.overlap!!.name}, ${r.overlap!!.cidr}", showcase, "hidden")), fontFamily = Tech.Mono, fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Amber)
+            hidden("${r.overlap!!.name}, ${r.overlap!!.cidr}", showcase, "hidden")), fontFamily = Tech.Mono, fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Caution)
     }
 }
 
@@ -124,7 +124,7 @@ private fun hidden(value: String, showcase: Boolean, generic: String) = if (show
 /** Under the confirmation's text: the networks, overlap warnings and the Linux rights note. */
 @Composable internal fun AcceptRoutesDetails(routes: List<TailnetSubnetRoute>, platform: String) {
     val showcase = Appearance.showcase
-    TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber, padding = 10.dp) {
+    TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution, padding = 10.dp) {
         Text("NETWORKS", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted)
         Spacer(Modifier.height(4.dp))
         routes.forEach { r ->
@@ -138,7 +138,7 @@ private fun hidden(value: String, showcase: Boolean, generic: String) = if (show
     routes.filter { it.overlap != null }.forEach { r ->
         Text("${hidden(r.cidr, showcase, "One network")} is also this computer's local network. Afterwards the operating system may send it through " +
             "${hidden(r.routerName, showcase, "the router")} instead of directly; RingMASTER reads which way wins after the change.",
-            fontSize = 12.sp, lineHeight = 18.sp, color = Tech.Amber)
+            fontSize = 12.sp, lineHeight = 18.sp, color = Tech.Caution)
     }
     if (platform.equals("Linux", true)) Text("On Linux this needs root or Tailscale's operator. If Tailscale refuses, the exact command to run is shown instead.",
         fontSize = 12.sp, color = Tech.Muted)

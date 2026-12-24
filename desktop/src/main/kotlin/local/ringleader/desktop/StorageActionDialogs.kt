@@ -28,9 +28,9 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
             TechAction("Confirm", active = true, onClick = onConfirm)
         }) {
         Text("${c.profileLabel} \u00b7 ${c.origin}", Modifier.identity(), color = Tech.Ink)
-        c.facts.forEach { Text(if(it == "Action: ${c.request.action}") "Action: ${storageActionTitle(c.request.action)}" else it, Modifier.identity(), color = if(c.replaces || c.request is StorageRequest.RemoveVolume) Tech.Amber else Tech.Ink) }
-        contextFacts.forEach {Text(it,Modifier.identity(),color=Tech.Amber)}
-        if(c.request is StorageRequest.SetProtection) Text(if((c.request as StorageRequest.SetProtection).protect) "Protected backups cannot be removed and are skipped by pruning." else "Without protection this backup can be removed and pruned.",color=Tech.Amber)
+        c.facts.forEach { Text(if(it == "Action: ${c.request.action}") "Action: ${storageActionTitle(c.request.action)}" else it, Modifier.identity(), color = if(c.replaces || c.request is StorageRequest.RemoveVolume) Tech.Caution else Tech.Ink) }
+        contextFacts.forEach {Text(it,Modifier.identity(),color=Tech.Caution)}
+        if(c.request is StorageRequest.SetProtection) Text(if((c.request as StorageRequest.SetProtection).protect) "Protected backups cannot be removed and are skipped by pruning." else "Without protection this backup can be removed and pruned.",color=Tech.Caution)
         if(c.request is StorageRequest.RemoveVolume) Text("Guests still using this media may fail to boot. Shared files disappear for every node. This cannot be undone.", color = Tech.Red)
     }
 }
@@ -78,7 +78,7 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
             TechAction("Keep open",onClick={closingUpload=false})
             TechAction("Continue in activity",onClick=onClose)
             TechAction("Stop upload",onClick={workspace.cancelStorageUpload(submittedId!!);onClose()})
-        }) {Text("Stopping can leave an Unknown result. Check storage before trying again.",color=Tech.Amber)}
+        }) {Text("Stopping can leave an Unknown result. Check storage before trying again.",color=Tech.Caution)}
         return
     }
     val current by rememberUpdatedState(state)
@@ -119,7 +119,7 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
     if(action in listOf(StorageAction.RemoveVolume,StorageAction.SetProtection)) {
         LaunchedEffect(Unit) { capture() }
         if(confirmation == null) StorageDialog(storageActionTitle(action), onClose, actions={ TechAction("Close",onClick=onClose) }) {
-            Text(state.storageActions.notice ?: "Checking selected file\u2026",Modifier.identity(),color=Tech.Amber)
+            Text(state.storageActions.notice ?: "Checking selected file\u2026",Modifier.identity(),color=Tech.Caution)
         }
     } else StorageDialog(storageActionTitle(action), onClose, width=600.dp,
         initialFocus=firstField.takeIf { action in listOf(StorageAction.TemplateDownload,StorageAction.UrlDownload,StorageAction.EditNotes) },
@@ -137,7 +137,7 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
                     SectionLabel(group)
                     entries.forEach { entry ->
                         TechCheck(template==entry,{template=entry},"${entry.template} \u00b7 ${entry.architecture ?: "architecture unknown"}",Modifier.identity())
-                        if(state.storageContent.value?.volumes?.any { it.volid == "${key.storage}:vztmpl/${entry.template}" } == true) Text("Already on storage; downloading checks and keeps a matching file.",color=Tech.Amber)
+                        if(state.storageContent.value?.volumes?.any { it.volid == "${key.storage}:vztmpl/${entry.template}" } == true) Text("Already on storage; downloading checks and keeps a matching file.",color=Tech.Caution)
                     }
                 }
                 if(rows.isEmpty() && state.storageActions.readStates["catalogue:${key.node}"]?.complete==true) Text("No matching catalogue templates.",color=Tech.Muted)
@@ -153,8 +153,8 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
                         m.fileName?.let { suggested -> MiniAction("Use checked filename",enabled=contentFileNameError(content,suggested)==null) { name=suggested } }
                     }
                     TechCheck(verify,{verify=it;checkedInput=null},"Verify website certificate")
-                    Text(if(verify) "The node checks the download website's certificate." else "The node will accept any certificate from this website. Use a checksum. RingMASTER's server TLS is unchanged.",color=if(verify) Tech.Muted else Tech.Amber)
-                } else if(browser) Text("Browser mode cannot read files on this computer.",color=Tech.Amber)
+                    Text(if(verify) "The node checks the download website's certificate." else "The node will accept any certificate from this website. Use a checksum. RingMASTER's server TLS is unchanged.",color=if(verify) Tech.Muted else Tech.Caution)
+                } else if(browser) Text("Browser mode cannot read files on this computer.",color=Tech.Caution)
                 else {
                     MiniAction("Choose file",enabled=!ioBusy) {
                         if(ioBusy) return@MiniAction
@@ -179,7 +179,7 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
                             }
                         }
                     }
-                    if(ioBusy) { Text("Reading file \u00b7 $ioBytes bytes",color=Tech.Amber);MiniAction("Stop reading") {ioJob?.cancel()} }
+                    if(ioBusy) { Text("Reading file \u00b7 $ioBytes bytes",color=Tech.Caution);MiniAction("Stop reading") {ioJob?.cancel()} }
                     Text("Upload bytes are sent first to the connected node, then checked and copied to storage. Both need space. Sending all bytes is not task completion.",color=Tech.Muted)
                 }
                 val types=row?.content.orEmpty().split(',').filter { contentHint==null || it==contentHint }.filter { it in if(action==StorageAction.Upload) listOf("iso","vztmpl") else listOf("iso","vztmpl","import") }
@@ -188,7 +188,7 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
                 TechSelect("Checksum algorithm",listOf("none","md5","sha1","sha224","sha256","sha384","sha512"),algorithm,{algorithm=it;hex=""},{it})
                 if(algorithm!="none") TechField(hex,{hex=it},"Checksum",Modifier.identity(),error=checksumError(Checksum(algorithm,hex)))
                 if(action==StorageAction.UrlDownload && content=="iso") TechSelect("Decompress",listOf("none","gz","lzo","zst","bz2"),compression,{compression=it},{it})
-                if(state.storageContent.value?.volumes?.any {it.volid=="${key.storage}:$content/$name"}==true) Text(if(action==StorageAction.Upload) "Uploading replaces this existing file permanently." else "File exists. The node refuses replacement unless its checksum matches.",color=Tech.Amber)
+                if(state.storageContent.value?.volumes?.any {it.volid=="${key.storage}:$content/$name"}==true) Text(if(action==StorageAction.Upload) "Uploading replaces this existing file permanently." else "File exists. The node refuses replacement unless its checksum matches.",color=Tech.Caution)
                 Text("A filtered listing cannot prove a filename is unused.",color=Tech.Muted)
             }
             StorageAction.EditNotes -> {
@@ -198,9 +198,9 @@ internal fun storageActionTitle(action: StorageAction): String = when(action) {
             }
             else -> Unit
         }
-        state.storageActions.readLoading.forEach { Text("Reading $it\u2026",color=Tech.Amber) }
+        state.storageActions.readLoading.forEach { Text("Reading $it\u2026",color=Tech.Caution) }
         state.storageActions.readErrors.values.forEach { Text(it,color=Tech.Red) }
-        (localError ?: state.storageActions.notice)?.let {Text(it,Modifier.identity(),color=Tech.Amber)}
+        (localError ?: state.storageActions.notice)?.let {Text(it,Modifier.identity(),color=Tech.Caution)}
     }
     confirmation?.let { c -> StorageConfirmDialog(c,{
         confirmation=null

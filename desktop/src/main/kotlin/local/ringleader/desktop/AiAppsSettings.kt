@@ -319,7 +319,7 @@ private fun copyTextToSystemClipboard(text: String) {
         Text(
             "AI sharing is off because this RingMASTER window does not hold the configuration lock.",
             fontSize = 12.sp,
-            color = Tech.Amber,
+            color = Tech.Caution,
         )
     }
     snapshot.storeBlockedReason?.let { reason ->
@@ -329,7 +329,7 @@ private fun copyTextToSystemClipboard(text: String) {
         Text(
             "No password safe is available. ${unavailable.reason} AI sharing requires the password safe.",
             fontSize = 12.sp,
-            color = Tech.Amber,
+            color = Tech.Caution,
         )
     }
     actionNotice?.let { notice ->
@@ -462,7 +462,7 @@ private fun copyTextToSystemClipboard(text: String) {
     var hideSaving by remember { mutableStateOf(false) }
     val edge = when {
         formOpen -> Tech.Amber
-        row.status is AiConnectionStatus.NeedsAttention -> Tech.Amber.copy(alpha = .7f)
+        row.status is AiConnectionStatus.NeedsAttention -> Tech.Caution.copy(alpha = .7f)
         else -> Tech.Edge
     }
     Column(
@@ -528,8 +528,8 @@ private fun copyTextToSystemClipboard(text: String) {
             }
             AiConnectionStatus.NotShared -> StatusTag("Not shared", healthy = false)
             is AiConnectionStatus.NeedsAttention -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("NEEDS ATTENTION", fontFamily = Tech.Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Tech.Amber)
-                Text(status.reason, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Amber)
+                Text("NEEDS ATTENTION", fontFamily = Tech.Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Tech.Caution)
+                Text(status.reason, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Caution)
                 if (row.canEditHidden && row.hidden.isNotEmpty()) Text("${row.hidden.size} hidden", color = Tech.Muted, fontSize = 12.sp)
             }
             is AiConnectionStatus.CannotShare -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -688,7 +688,7 @@ internal fun formatAiActivityTime(time: Instant, zone: ZoneId): String =
         -> Tech.Red
         AiActivityOutcome.Unreachable,
         AiActivityOutcome.TimedOut,
-        -> Tech.Amber
+        -> Tech.Caution
         AiActivityOutcome.NotFound,
         AiActivityOutcome.Cancelled,
         -> Tech.Muted

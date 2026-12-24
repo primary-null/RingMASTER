@@ -160,7 +160,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
             error
         }
         SpiceConsoleMessage(guest)
-        if(state.stale) Text("Inventory is stale. Sync in Fleet before actions.",color = Tech.Amber)
+        if(state.stale) Text("Inventory is stale. Sync in Fleet before actions.",color = Tech.Caution)
         // The loading bar is drawn over the tab strip's bottom edge. As a row of its own it pushed everything below down
         // by its height and the gap while a guest's details loaded, and back afterwards, so every switch in the console
         // rail made the page and the console picture jump twice.
@@ -202,7 +202,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                 HistoryGroup(state, workspace)
             }
             "Hardware" -> {
-                report?.hardware?.error?.let { Text(it,color = Tech.Amber) }
+                report?.hardware?.error?.let { Text(it,color = Tech.Caution) }
                 if (report?.hardware?.value == null && report?.hardware?.error == null) Text("Loading hardware…", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
                 report?.hardware?.value?.let { hardware ->
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -214,7 +214,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                                         val change = hardware.pending.firstOrNull { it.key == key }
                                         Row(Modifier.weight(1f).height(30.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1f) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                             Text(hardwareFieldLabel(key), Modifier.weight(.4f), color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 9.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                            Text(hardwareValueText(key, value) + (change?.let { "  ·  ${pendingCaption(it)}" } ?: ""), Modifier.weight(.6f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Amber else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            Text(hardwareValueText(key, value) + (change?.let { "  ·  ${pendingCaption(it)}" } ?: ""), Modifier.weight(.6f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Caution else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         }
                                     }
                                     if (fields.size < columns) Spacer(Modifier.weight(1f))
@@ -228,7 +228,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                         val volume = listOfNotNull(d.volume, mountCaption(d), change?.let { pendingCaption(it) }).joinToString("  ·  ").ifBlank { "—" }
                         Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(d.key, Modifier.width(88.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
-                            Text(volume, Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Amber else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(volume, Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Caution else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(d.storage ?: "—", Modifier.widthIn(min = 120.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, softWrap = false)
                             Text(d.size ?: "—", Modifier.widthIn(min = 64.dp), maxLines = 1, softWrap = false, fontFamily = Tech.Mono, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                         }
@@ -246,19 +246,19 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                             Text(nicExtras(n.properties), Modifier.width(150.dp).identity(), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             if (n.properties["link_down"] == "1") AttentionTag("Unplugged", help = "The virtual cable is unplugged (link_down=1): the guest sees no link on this NIC.")
                             if (n.properties["firewall"] == "1") HealthyTag("FW", help = "The Proxmox firewall is enabled on this NIC.")
-                            hardware.pending.firstOrNull { it.key == n.key }?.let { Text(pendingCaption(it), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Amber, maxLines = 1) }
+                            hardware.pending.firstOrNull { it.key == n.key }?.let { Text(pendingCaption(it), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution, maxLines = 1) }
                         }
                     }
                     val shown = hardware.fields.keys + hardware.disks.map { it.key } + hardware.nics.map { it.key } + hardware.usb.map { it.key } + hardware.pci.map { it.key }
                     hardware.pending.filter { it.key !in shown }.forEach { change ->
-                        Text("${change.key}  ·  ${pendingCaption(change)}", color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 11.sp)
+                        Text("${change.key}  ·  ${pendingCaption(change)}", color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 11.sp)
                     }
                 }
             }
             "Snapshots" -> {
-                blockedReason?.let { Text(it, color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 12.sp) }
+                blockedReason?.let { Text(it, color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 12.sp) }
                 val snaps = report?.snapshots
-                snaps?.error?.let { Text(it, color = Tech.Amber) }
+                snaps?.error?.let { Text(it, color = Tech.Caution) }
                 TechAction(if (creating) "Close form" else "Create snapshot", active = true, enabled = ready || creating) { creating = !creating }
                 if (creating) {
                 // Camera brackets snap in around the form when a snapshot starts for this guest.
@@ -283,7 +283,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                             Text(snapshot.name, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             if (snapshot.current) HealthyTag("Now")
                             if (snapshot.ram) AttentionTag("RAM")
-                            if (incomplete) Text("Incomplete: ${snapshot.snapstate}", Modifier.width(250.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Amber, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (incomplete) Text("Incomplete: ${snapshot.snapstate}", Modifier.width(250.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             // As wide as the time and age need (at least the old column): the name gives up room first, not the age.
                             else Text(snapshot.time?.let { dateAndAge(it) } ?: "Current state", Modifier.widthIn(min = 250.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, softWrap = false)
                             if (!snapshot.current) {
@@ -300,7 +300,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                     backups == null || (backups.value == null && backups.error == null) -> Text("Loading backups…", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
                     backups.error == BACKUPS_NOT_SCANNED || backups.error == BACKUPS_NONE_ACTIVE -> Text(backups.error.orEmpty(), color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
                     else -> {
-                        backups.error?.let { Text(it, color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 12.sp) }
+                        backups.error?.let { Text(it, color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 12.sp) }
                         val rows = backups.value.orEmpty()
                         if (rows.isEmpty() && backups.error == null) Text("No backups for this guest.", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
                         rows.forEach { backup ->
@@ -310,7 +310,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                                 Text(dateAndAge(backup.time), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
                                 Text(iec(backup.size?.toDouble()), fontSize = Tech.Label)
                                 Text(backup.storage, Modifier.identity(), fontSize = Tech.Label)
-                                Text(verify, fontFamily = Tech.Mono, fontSize = 10.sp, color = if (warn) Tech.Amber else Tech.Muted)
+                                Text(verify, fontFamily = Tech.Mono, fontSize = 10.sp, color = if (warn) Tech.Caution else Tech.Muted)
                                 if (backup.protected) AttentionTag("Protected", help = "This backup is locked. Proxmox will not remove it until the protection is cleared.")
                                 else Text("\u2014", fontSize = 10.sp, color = Tech.Muted)
                             }
@@ -341,12 +341,12 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                 }
             }
             "Actions" -> {
-                blockedReason?.let { Text(it, color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 12.sp) }
+                blockedReason?.let { Text(it, color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 12.sp) }
                 SectionLabel("POWER")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(PowerAction.Start,PowerAction.Shutdown,PowerAction.Reboot,PowerAction.HardStop,PowerAction.Reset,PowerAction.Suspend,PowerAction.Resume).forEach { action ->
                         val enabled = ready && actionMatches(guest,action)
-                        val tint = when(action) { PowerAction.HardStop -> Tech.Red; PowerAction.Reset -> Tech.Amber; else -> Tech.Edge }
+                        val tint = when(action) { PowerAction.HardStop -> Tech.Red; PowerAction.Reset -> Tech.Caution; else -> Tech.Edge }
                         val hint = when {
                             lockName != null -> "Locked: $lockName"
                             unresolved -> "Check Activity first."
@@ -355,7 +355,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                         ActionTile(powerActionTitle(action), hint, tint, enabled, { ActionGlyph(action, enabled) }) { onAction(action,null) }
                     }
                 }
-                state.powerNotice?.let { Text(it,color=Tech.Amber) }
+                state.powerNotice?.let { Text(it,color=Tech.Caution) }
                 if (guest.kind == "VM") {
                     SectionLabel("CONSOLE")
                     ActionTile("Console", "View the VM display", Tech.Green, true, { ConsoleGlyph(true) }) { tab = "Console" }
@@ -396,7 +396,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
 
 @Composable private fun ActionGlyph(action: PowerAction, enabled: Boolean) {
     Canvas(Modifier.size(14.dp)) {
-        val c = (if(action == PowerAction.HardStop) Tech.Red else Tech.Amber).copy(alpha = if(enabled) 1f else .3f)
+        val c = when(action) { PowerAction.HardStop -> Tech.Red; PowerAction.Reset -> Tech.Caution; else -> Tech.Amber }.copy(alpha = if(enabled) 1f else .3f)
         val w = size.width; val h = size.height
         when(action) {
             PowerAction.Start, PowerAction.Resume -> {

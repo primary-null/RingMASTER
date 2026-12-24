@@ -38,6 +38,8 @@ import java.util.Properties
 /**
  * One full colour set. Dark is the original Tech look. Light is designed, not inverted: soft greys (never pure white),
  * lighter panels sitting on a slightly darker window, and accents darkened so text and thin strokes keep contrast.
+ * [amber] is the highlight; [caution], [rail], [chart] and [motion] start as the same amber ([AccentArea] recolours them,
+ * never [caution]).
  */
 data class TechPalette(
     val light: Boolean,
@@ -57,6 +59,12 @@ data class TechPalette(
     val materialRaised: Color = raised,
     val ground: Color = canvas,        // always opaque: the window's own background, behind a background image too
     val highContrast: Boolean = false, // strongest text and edges; secondary text is not dimmed and no background image is drawn
+    val caution: Color = amber,        // warning, stale or pending: the theme's own amber, whatever the highlight is
+    val rail: Color = amber,           // the sidebar's mark, icon, badges and focus outline
+    val chart: Color = amber,          // the first series of charts and live lines
+    val motion: Color = amber,         // sweeps, progress bars and loading pulses
+    val onRail: Color = onAccent,      // text on a sidebar badge
+    val onStatus: Color = onAccent,    // text on a red fill
 ) {
     /** Over a background image the window clears and surfaces turn glassy; edges and text keep full strength. */
     /** A disabled control's label: faded in the ordinary themes; in high contrast the weakest shade of the text colour that still reads at 4.5:1. */
@@ -152,6 +160,14 @@ object Appearance {
     /** Use the system's high contrast when it is on, whatever theme is chosen. Off keeps the chosen theme. */
     var followContrast by mutableStateOf(true); private set
     private var systemColors: SystemContrastColors? = null
+    /** The saved picks for the highlight areas ([AccentArea]). */
+    var accents by mutableStateOf(AccentColors()); private set
+    /** Colours applied lately in the picker, newest first. */
+    var recentColors by mutableStateOf(emptyList<Color>()); private set
+    /** What an open picker is showing before it is saved. */
+    private var accentDraft by mutableStateOf<AccentColors?>(null)
+    /** The theme's own palette, before accents and any background image. */
+    var themePalette by mutableStateOf(DarkPalette); private set
     private var linuxContrast = false
     private var watching = false
     private val linux = System.getProperty("os.name").orEmpty().contains("linux", ignoreCase = true)
@@ -176,6 +192,8 @@ object Appearance {
         blur = p.getProperty("blur")?.toFloatOrNull()?.coerceIn(0f, 48f) ?: 22f
         dim = p.getProperty("dim")?.toFloatOrNull()?.coerceIn(0f, .8f) ?: .42f
         vignette = p.getProperty("vignette")?.toFloatOrNull()?.coerceIn(0f, .8f) ?: .55f
+        accents = loadAccents(p)
+        recentColors = p.getProperty("accentRecent").orEmpty().split(',').mapNotNull(::parseHex).distinct().take(MAX_RECENT_COLORS)
         displayScales.clear()
         p.stringPropertyNames().filter { it.startsWith("uiScale.") }.forEach { k ->
             p.getProperty(k).toFloatOrNull()?.let { displayScales[k.removePrefix("uiScale.")] = it.coerceIn(MIN_SCALE, MAX_SCALE) }
@@ -196,6 +214,7 @@ object Appearance {
         this.textScale = normalizeTextScale(textScale)
         // The computer running the tests may itself be in high contrast or light, and an earlier preview may have said so; a preview shows the theme it names, on a dark system.
         systemContrast = false; systemColors = null; linuxContrast = false; followContrast = true; systemLight = false
+        accents = AccentColors(); accentDraft = null; recentColors = emptyList()
         loaded = true; this.theme = theme; this.showcase = showcase; background = null; refresh()
         if (!ease) palette = targetPalette
     }
@@ -236,6 +255,13 @@ object Appearance {
         refresh(); save()
         if (on) detectSystem(0)
     }
+    /** Keeps [value]: it is drawn (fading in, if it was not already previewed) and saved. */
+    fun chooseAccents(value: AccentColors) { accentDraft = null; accents = value; refresh(); save() }
+    /** Draws [value] at once and in memory only: a drag in the picker neither writes the file nor restarts a fade each frame. */
+    fun previewAccents(value: AccentColors, ease: Boolean = false) { accentDraft = value; refresh(instant = !ease) }
+    /** Drops a preview that was never saved. */
+    fun cancelAccentPreview() { if (accentDraft != null) { accentDraft = null; refresh() } }
+    fun rememberColor(color: Color) { recentColors = (listOf(color.opaqueRgb()) + recentColors).distinct().take(MAX_RECENT_COLORS); save() }
     fun chooseShowcase(on: Boolean) { showcase = on; save() }
     fun toggleShowcase() = chooseShowcase(!showcase)
     fun chooseStrength(value: ShowcaseStrength) { strength = value; save() }
@@ -259,13 +285,20 @@ object Appearance {
     fun zoom(steps: Int) = chooseScale(uiScale + steps * .05f)
     const val MIN_SCALE = .7f
     const val MAX_SCALE = 2f
+    const val MAX_RECENT_COLORS = 8
 
-    private fun refresh() {
+    /** `accent.<area>=#RRGGBB`; an unknown area or a value that is not a colour is passed over. */
+    private fun loadAccents(p: Properties) = AccentColors(AccentArea.entries.mapNotNull { area ->
+        parseHex(p.getProperty("accent.${area.name}"))?.let { area to it }
+    }.toMap())
+
+    private fun refresh(instant: Boolean = false) {
         val base = if (followContrast && systemContrast) contrastPalette(systemColors, systemLight) else basePalette(theme, systemLight)
         // High contrast keeps every surface opaque: the picture stays stored and returns with another theme.
-        targetPalette = shownPalette(base, background != null)
+        themePalette = base
+        targetPalette = shownPalette(accentPalette(base, accentDraft ?: accents), background != null)
         // Without a driver (start-up, tests, a window that is not composed) the palette switches at once.
-        if (transitionOwner == null) palette = targetPalette
+        if (instant || transitionOwner == null) palette = targetPalette
     }
 
     private fun save() = runCatching {
@@ -279,6 +312,8 @@ object Appearance {
         background?.let { p.setProperty("background", it) }
         p.setProperty("blur", blur.toString()); p.setProperty("dim", dim.toString()); p.setProperty("vignette", vignette.toString())
         displayScales.forEach { (k, v) -> p.setProperty("uiScale.$k", v.toString()) }
+        accents.picks.forEach { (area, color) -> p.setProperty("accent.${area.name}", hexOf(color)) }
+        if (recentColors.isNotEmpty()) p.setProperty("accentRecent", recentColors.joinToString(",", transform = ::hexOf))
         Files.createDirectories(file.parent)
         val temp = Files.createTempFile(file.parent, "appearance-", ".tmp")
         try { Files.newBufferedWriter(temp).use { p.store(it, null) }; Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }

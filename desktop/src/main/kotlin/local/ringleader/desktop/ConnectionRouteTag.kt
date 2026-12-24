@@ -193,7 +193,7 @@ private fun concealReason(reason: String, showcase: Boolean): String =
 internal fun routeToneColor(tone: RouteTone): Color = when (tone) {
     RouteTone.Plain -> Tech.Ink
     RouteTone.Tunnel -> Tech.Green
-    RouteTone.Caution -> Tech.Amber
+    RouteTone.Caution -> Tech.Caution
     RouteTone.Quiet -> Tech.Muted
 }
 

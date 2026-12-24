@@ -35,6 +35,13 @@ fun main(args: Array<String>) {
     // First, before anything resolves a name or connects: one proxy policy and the name-lookup hook (see NetworkDefaults).
     // This is the only entry point: the window, the resident process and the browser-hosted mode all start here.
     NetworkDefaults.install()
+    if (args.firstOrNull() == "--update" || args.firstOrNull() == "--help") {
+        kotlin.system.exitProcess(updateCommandMain(args.toList()))
+    }
+    if (args.firstOrNull() == "--finish-update") {
+        if (args.size == 2) runCatching { finishDesktopUpdate(java.nio.file.Path.of(args[1])) }
+        return
+    }
     // Belt and braces for every mode (window, resident tray and scheduler, web): the JDK reads this once, before its first
     // HTTP request, and then never re-sends a POST whose answer was lost. Mutations already use a one-shot socket and the
     // login posts in streaming mode, which the JDK never re-sends either.
@@ -383,6 +390,10 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
         LocalDiagnosticSessions provides diagnosticSessions,
         LocalEngineHub provides GuestEngine.hub,
         LocalAiSharing provides aiSharingController,
+        LocalUpdateAnimationVisible provides !minimized,
+        LocalUpdateInterruptions provides {
+            resident?.updateInterruptions(sessions.state.value.open.map { it.workspace.state.value }, host.input.consoleHandler != null).orEmpty()
+        },
     ) {
         SettingsDialog(state, workspace, settingsSection, { settingsSection = it }, { settingsOpen = false }) {
             host.windowControls?.quit?.invoke()
@@ -568,8 +579,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                 route = if (page in sessionPages) routeState.forContext(routeContext) else null)
             HorizontalDivider(color = Tech.Edge)
             SaveStatus.problem?.let { problem ->
-                Row(Modifier.fillMaxWidth().border(1.dp, Tech.Amber, Tech.Control).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("SAVE FAILED", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp, fontWeight = FontWeight.Bold, color = Tech.Amber)
+                Row(Modifier.fillMaxWidth().border(1.dp, Tech.Caution, Tech.Control).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("SAVE FAILED", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp, fontWeight = FontWeight.Bold, color = Tech.Caution)
                     Text(problem, Modifier.weight(1f), fontSize = 12.sp, color = Tech.Ink, maxLines = 2)
                     MiniAction("Dismiss", onClick = SaveStatus::dismiss)
                 }

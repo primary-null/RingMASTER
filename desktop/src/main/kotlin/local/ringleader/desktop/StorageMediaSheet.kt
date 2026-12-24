@@ -59,16 +59,16 @@ internal fun mediaSubmissionReady(sub: StorageSubmission?, key: StorageKey, expe
         if (tab == "Existing ISOs") {
             ExistingIsoChooser(state, workspace, session, preferred, valid, onReady)
         } else {
-            if(targets.isEmpty()) Text("No write-capable target is recorded on this node. A supported file storage with ${kind.content} content and Datastore.AllocateTemplate is required. Browser ISO downloads also need network permission on this node.",color=Tech.Amber)
+            if(targets.isEmpty()) Text("No write-capable target is recorded on this node. A supported file storage with ${kind.content} content and Datastore.AllocateTemplate is required. Browser ISO downloads also need network permission on this node.",color=Tech.Caution)
             else {
                 TechSelect("Target storage",targets,targets.firstOrNull {it.key==target},{if(submitted==null) target=it.key},{it.key.storage},enabled=submitted==null)
                 if(submitted==null) MiniAction("Open $tab",enabled=valid && !state.storageContent.loading && state.storageContent.error==null) {editing=true}
                 Text("Your create form stays open. A task being accepted does not make media ready. Only Terminal OK and the exact file in refreshed storage can select it.",color=Tech.Muted)
                 Box(Modifier.heightIn(max=260.dp)) {StorageActionStrip(state,workspace,target)}
                 if(sub?.phase==PowerPhase.Succeeded) {
-                    Text("Checking exact file and refreshing create choices\u2026",color=Tech.Amber)
+                    Text("Checking exact file and refreshing create choices\u2026",color=Tech.Caution)
                     if(state.creation?.volumes?.get(target!!.storage to kind.content)?.error != null)
-                        Text("Could not refresh the create choices. Refresh storage and choices to try again.",color=Tech.Amber)
+                        Text("Could not refresh the create choices. Refresh storage and choices to try again.",color=Tech.Caution)
                     MiniAction("Refresh storage and choices",enabled=!state.storageContent.loading) {
                         refreshing=false
                         workspace.refreshStorageContent()
@@ -89,5 +89,5 @@ internal fun mediaSubmissionReady(sub: StorageSubmission?, key: StorageKey, expe
         TechAction("Keep open",onClick={closeUpload=false})
         TechAction("Continue in activity",onClick=onClose)
         TechAction("Stop upload",onClick={submitted?.let(workspace::cancelStorageUpload);onClose()})
-    }) {Text("Stopping may leave an Unknown result. Closing with Continue leaves the upload running.",color=Tech.Amber)}
+    }) {Text("Stopping may leave an Unknown result. Closing with Continue leaves the upload running.",color=Tech.Caution)}
 }

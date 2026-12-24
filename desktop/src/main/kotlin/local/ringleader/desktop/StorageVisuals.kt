@@ -25,7 +25,7 @@ import local.ringleader.core.*
 import kotlin.math.roundToInt
 
 internal fun fillTint(level: FillLevel?): Color = when(level) {
-    FillLevel.High -> Tech.Amber
+    FillLevel.High -> Tech.Caution
     FillLevel.Critical -> Tech.Red
     else -> Tech.Green
 }
@@ -37,7 +37,7 @@ internal fun fillTint(level: FillLevel?): Color = when(level) {
 @Composable internal fun StorageRing(fraction: Double?, level: FillLevel?, size: Dp = 44.dp, range: ClosedFloatingPointRange<Double>? = null) {
     val label = fraction?.let { "${(it*100).roundToInt()}%" } ?: "—"
     val spread = range?.takeIf { it.endInclusive > it.start }
-    val amber = Tech.Amber
+    val amber = Tech.Caution
     RingGauge(fraction, size = size, thresholds = MetricThresholds.Capacity, stroke = 4.dp, centre = label, tint = fillTint(level), description = "Recorded usage $label",
         extra = spread?.let { r -> { inset, ring -> drawArc(amber, -90f + 360f * r.start.toFloat(), 360f * (r.endInclusive - r.start).toFloat(), false, Offset(inset, inset), ring, style = Stroke(7.dp.toPx())) } })
 }
@@ -82,7 +82,7 @@ internal fun fillTint(level: FillLevel?): Color = when(level) {
     var why by remember { mutableStateOf(false) }
     Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
         if(verdict is StorageVisibility.Partial) verdict.parts.take(STORAGE_HIDDEN_LINES).forEach {
-            Text(hiddenPartText(it),Modifier.identity(),color=Tech.Amber,fontSize=10.sp,lineHeight=14.sp)
+            Text(hiddenPartText(it),Modifier.identity(),color=Tech.Caution,fontSize=10.sp,lineHeight=14.sp)
         } else Text(STORAGE_VISIBILITY_UNKNOWN_LINE,color=Tech.Muted,fontSize=10.sp,lineHeight=14.sp)
         HelpTip(STORAGE_VISIBILITY_WHY + if(verdict is StorageVisibility.Partial && verdict.parts.size>3) "\nAnd ${verdict.parts.size-3} more content restrictions." else "") {
             MiniAction(if(why) "Hide why" else "Why?") { why=!why }
@@ -106,7 +106,7 @@ internal fun fillTint(level: FillLevel?): Color = when(level) {
             drawLine(Tech.Edge,Offset(4f,size.height/2),Offset(size.width-4f,size.height/2),2f)
             span.times.forEach { time ->
                 val f=((time.epochSecond-start).toDouble()/(end-start).coerceAtLeast(1)).coerceIn(0.0,1.0)
-                drawCircle(Tech.Amber,3.dp.toPx(),Offset(4f+(size.width-8f)*f.toFloat(),size.height/2))
+                drawCircle(Tech.Chart,3.dp.toPx(),Offset(4f+(size.width-8f)*f.toFloat(),size.height/2))
             }
         }
         Text("Oldest ${volumeDate(span.oldest)} · newest ${volumeDate(span.newest)} · ${span.newest?.let { ((end-it.epochSecond)/86400).coerceAtLeast(0) }} days since newest",color=Tech.Muted,fontSize=10.sp,lineHeight=14.sp)

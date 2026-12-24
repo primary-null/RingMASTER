@@ -54,7 +54,7 @@ import local.ringleader.core.WorkspaceState
     }) {
         Text("${request.node} · ${request.origin}", Modifier.identity(), color = Tech.Ink)
         if (upgrade) {
-            Text("Upgrading this node may affect its guests. A new kernel may require a reboot.", color = Tech.Amber)
+            Text("Upgrading this node may affect its guests. A new kernel may require a reboot.", color = Tech.Caution)
             Text("Review the package changes and answer prompts in the Proxmox terminal.", color = Tech.Ink)
         } else {
             Text("Fetch fresh package lists from this node's configured repositories.", color = Tech.Ink)
@@ -101,7 +101,7 @@ internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) = session 
         TechAction("Close terminal", onClick = end)
     }) {
         Text(node, Modifier.identity(), color = Tech.Ink)
-        Text("Closing now stops an upgrade that is still running and can leave packages half installed.", color = Tech.Amber)
+        Text("Closing now stops an upgrade that is still running and can leave packages half installed.", color = Tech.Caution)
         Text("Close it once the upgrade has finished and the terminal shows a prompt.", color = Tech.Ink)
     }
 }

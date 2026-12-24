@@ -59,7 +59,7 @@ import local.ringleader.core.serviceHealth
             MiniAction("Refresh", enabled = !section.loading) { workspace.loadNodeServices(node) }
         }
         view?.let { serviceProblems(it.services) }?.let { (text, failed) ->
-            Text(text, fontFamily = Tech.Mono, fontSize = 10.5.sp, color = if (failed) Tech.Red else Tech.Amber)
+            Text(text, fontFamily = Tech.Mono, fontSize = 10.5.sp, color = if (failed) Tech.Red else Tech.Caution)
         }
         ReadNotices(section)
         when {
@@ -105,7 +105,7 @@ internal fun serviceHealthLabel(health: ServiceHealth): String = when (health) {
 internal fun serviceHealthTone(health: ServiceHealth): Color = when (health) {
     ServiceHealth.Running -> Tech.Green
     ServiceHealth.Failed, ServiceHealth.Restarting -> Tech.Red
-    ServiceHealth.EnabledNotRunning, ServiceHealth.Transitioning -> Tech.Amber
+    ServiceHealth.EnabledNotRunning, ServiceHealth.Transitioning -> Tech.Caution
     ServiceHealth.Exited, ServiceHealth.Stopped, ServiceHealth.NotInstalled, ServiceHealth.Unknown -> Tech.Muted
 }
 

@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
 val LocalSearchFocus = staticCompositionLocalOf { androidx.compose.ui.focus.FocusRequester() }
 
 /** Load colour: <50% green, 50-85% amber, above 85% red. */
-internal fun ramp(value: Double) = when { value < .5 -> Tech.Green; value <= .85 -> Tech.Amber; else -> Tech.Red }
+internal fun ramp(value: Double) = when { value < .5 -> Tech.Green; value <= .85 -> Tech.Caution; else -> Tech.Red }
 internal fun formatRate(value: Double?): String = when {
     value == null || !value.isFinite() || value < 0 -> "—"
     // Switch unit at 1000, not 1024, so a value never needs four integer digits ("1014.9 KiB/s" clipped).
@@ -745,7 +745,7 @@ internal fun gaugePeak(shown: Double?, range: ClosedFloatingPointRange<Double>?)
     // It used to spring with a bounce, so the needle overshot and came back on every reading.
     val v by animateFloatAsState((shown ?: 0.0).toFloat().coerceIn(0f, 1f), if (reduce) snap() else tween(SPARK_SETTLE_MS, easing = FastOutSlowInEasing))
     val tint by animateColorAsState(thresholds.tone(shown ?: 0.0).color, tween(if (reduce) 0 else 300))
-    val attention = Tech.Amber; val critical = Tech.Red; val track = MetricColors.track; val ink = Tech.Ink; val gap = Tech.Panel
+    val attention = Tech.Caution; val critical = Tech.Red; val track = MetricColors.track; val ink = Tech.Ink; val gap = Tech.Panel
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().drawWithCache {
             val w = 6.dp.toPx(); val band = 2.dp.toPx(); val inset = w / 2 + band + 3.dp.toPx()
@@ -803,7 +803,7 @@ internal fun gaugePeak(shown: Double?, range: ClosedFloatingPointRange<Double>?)
  * Animated proportional bar; colours follow running / stopped / template / other. Each part is set apart from the next
  * by a gap, so two neighbours of similar colour stay apart.
  */
-@Composable fun SplitBar(values: List<Int>, modifier: Modifier = Modifier, colors: List<Color> = listOf(Tech.Green, Tech.Muted.copy(alpha = .55f), Tech.Amber, Tech.Ink.copy(alpha = .7f)),
+@Composable fun SplitBar(values: List<Int>, modifier: Modifier = Modifier, colors: List<Color> = listOf(Tech.Green, Tech.Muted.copy(alpha = .55f), Tech.Caution, Tech.Ink.copy(alpha = .7f)),
     height: Dp = 4.dp) {
     Row(modifier.height(height).background(MetricColors.track.copy(alpha = .5f)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         values.forEachIndexed { i, n ->
@@ -865,11 +865,11 @@ internal fun gaugePeak(shown: Double?, range: ClosedFloatingPointRange<Double>?)
 @Composable fun Shimmer(modifier: Modifier = Modifier) {
     val reduce = LocalReduceMotion.current
     val phase = LocalMotionPhase.current
-    if (reduce || !phase.active.value) { Box(modifier.height(2.dp).background(Tech.Amber.copy(alpha = .35f))); return }
+    if (reduce || !phase.active.value) { Box(modifier.height(2.dp).background(Tech.Motion.copy(alpha = .35f))); return }
     Box(modifier.height(2.dp).drawWithCache {
-        val brush = Brush.horizontalGradient(listOf(Color.Transparent, Tech.Amber.copy(alpha = .8f), Color.Transparent))
+        val brush = Brush.horizontalGradient(listOf(Color.Transparent, Tech.Motion.copy(alpha = .8f), Color.Transparent))
         onDrawBehind {
-            drawRect(Tech.Amber.copy(alpha = .12f))
+            drawRect(Tech.Motion.copy(alpha = .12f))
             val travel = phase.shimmer.floatValue * 1.6f - 0.3f
             translate(left = size.width * travel) { drawRect(brush, size = Size(size.width * 0.4f, size.height)) }
         }
@@ -885,7 +885,7 @@ internal fun gaugePeak(shown: Double?, range: ClosedFloatingPointRange<Double>?)
         when (outcome) {
             TaskOutcome.Running -> {
                 val angle = if (spinning) phase.spin.floatValue else 0f
-                drawCircle(Tech.Amber.copy(alpha = .2f), style = stroke); drawArc(Tech.Amber, angle, 100f, false, style = stroke)
+                drawCircle(Tech.Caution.copy(alpha = .2f), style = stroke); drawArc(Tech.Caution, angle, 100f, false, style = stroke)
             }
             TaskOutcome.Succeeded -> { val p = Path().apply { moveTo(size.width * .18f, size.height * .52f); lineTo(size.width * .42f, size.height * .76f); lineTo(size.width * .84f, size.height * .26f) }; drawPath(p, Tech.Green, style = stroke) }
             TaskOutcome.Unsuccessful -> { val i = size.width * .22f; drawLine(Tech.Red, Offset(i, i), Offset(size.width - i, size.height - i), stroke.width, StrokeCap.Round); drawLine(Tech.Red, Offset(size.width - i, i), Offset(i, size.height - i), stroke.width, StrokeCap.Round) }
@@ -914,7 +914,7 @@ internal fun syncedAgo(updatedAt: java.time.Instant?, now: java.time.Instant): S
     val reduce = LocalReduceMotion.current
     val phase = LocalMotionPhase.current
     val backoff = state.liveBackoffSeconds
-    val tint = when { backoff != null || state.stale -> Tech.Amber; state.live -> Tech.Green; else -> Tech.Muted }
+    val tint = when { backoff != null || state.stale -> Tech.Caution; state.live -> Tech.Green; else -> Tech.Muted }
     val pulsing = !reduce && phase.active.value && state.live && backoff == null
     Row(Modifier.heightIn(min = 22.dp).border(1.dp, tint.copy(alpha = .6f), Tech.Control).clickable(onClick = onToggle).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -985,7 +985,7 @@ internal fun fleetDigest(state: WorkspaceState, total: FleetTotals?): String {
             }
             // Templates are not a state to worry about: a quiet tone, not amber. "Other" (paused, unknown) keeps amber.
             SplitBar(listOf(total.running, total.stopped, total.templates, otherGuests(total)), Modifier.fillMaxWidth(),
-                colors = listOf(Tech.Green, Tech.Muted.copy(alpha = .6f), Tech.Ink.copy(alpha = .28f), Tech.Amber), height = 5.dp)
+                colors = listOf(Tech.Green, Tech.Muted.copy(alpha = .6f), Tech.Ink.copy(alpha = .28f), Tech.Caution), height = 5.dp)
         }
     }
     val cpuMin = textWidth(160.dp, 1.15f)
@@ -1064,9 +1064,9 @@ internal fun fleetDigest(state: WorkspaceState, total: FleetTotals?): String {
                     Canvas(Modifier.size(14.dp)) {
                         val spin = if (spinning) phase.spin.floatValue else 0f
                         val st = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-                        drawArc(if (state.loading) Tech.Amber else Tech.Ink, spin + 30f, 280f, false, style = st)
+                        drawArc(if (state.loading) Tech.Motion else Tech.Ink, spin + 30f, 280f, false, style = st)
                         val a = Math.toRadians((spin + 310f).toDouble()); val r = size.minDimension / 2
-                        drawCircle(if (state.loading) Tech.Amber else Tech.Ink, 1.8.dp.toPx(), center + Offset((r * Math.cos(a)).toFloat(), (r * Math.sin(a)).toFloat()))
+                        drawCircle(if (state.loading) Tech.Motion else Tech.Ink, 1.8.dp.toPx(), center + Offset((r * Math.cos(a)).toFloat(), (r * Math.sin(a)).toFloat()))
                     }
                 }
             }

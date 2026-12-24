@@ -27,7 +27,7 @@ import kotlin.math.sin
  *
  * Each clip is a folder of numbered PNG frames plus frames.txt, one line per frame: `<file> <milliseconds> <keep>`.
  * keep is 1 for a frame that must stay (a hold) and 0 for an in-between frame that tools/readme/make_gif.py may thin out.
- *  - theme-clip: the fleet holding on Dark, crossfading to Pitch Black, to Light and back to Dark, at 60 frames a second.
+ *  - theme-clip: the fleet holding on Dark, crossfading to violet accents, to Light and back to Dark, at 60 frames a second.
  *  - scan-clip: one /24 sweep, as ReadmeShotsTest's clip, at 15 frames a second.
  *  - lens-clip: the pointer runs along the inspector's CPU chart (the hover readout follows it), a click opens the chart
  *    lens, which holds, and a click on the scrim closes it again. 60 frames a second; a fourth column gives the pointer.
@@ -194,9 +194,13 @@ class ReadmeClipsTest {
                 suspend fun step() { time += frame; scene.render(time).close(); yield() }
                 repeat(90) { step() }  // entrances and charts settle
                 val holdMs = 1600.0
-                for (next in listOf(ThemeMode.PitchBlack, ThemeMode.Light, ThemeMode.Dark)) {
+                val violet = AccentColors(mapOf(AccentArea.Highlight to androidx.compose.ui.graphics.Color(0xFFB79CFF),
+                    AccentArea.Charts to androidx.compose.ui.graphics.Color(0xFF3FD0C9)))
+                val looks = listOf<Pair<String, () -> Unit>>("violet" to { Appearance.previewAccents(violet, ease = true) },
+                    "light" to { Appearance.preview(ThemeMode.Light, ease = true) }, "dark" to { Appearance.preview(ThemeMode.Dark, ease = true) })
+                for ((next, change) in looks) {
                     time += frame; clip.add(scene, time, holdMs, keep = true); yield()
-                    Appearance.preview(next, ease = true)
+                    change()
                     // Two frames for every surface to take its picture, the fade itself, and a few frames to land.
                     val frames = (paletteFadeMillis(MotionTier.Full) + 120) * 60 / 1000
                     repeat(frames) { time += frame; clip.add(scene, time, 1000.0 / 60, keep = false); yield() }

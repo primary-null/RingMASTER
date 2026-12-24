@@ -457,7 +457,7 @@ private class TrayTileSlot(val id: TickerTileId, tile: TickerTile, val enter: An
 
 @Composable private fun TileView(tile: TickerTile, width: Dp, narrow: Boolean, nav: TickerNav, trayFocused: Boolean, cursorItem: TrayItem?, index: Int, motion: RmMotion) {
     val ink = toneInk(tile.tone)
-    val rail by animateColorAsState(when (tile.tone) { TickerTone.Calm -> Tech.Edge; TickerTone.Busy -> Tech.Amber.copy(alpha = .75f); else -> ink }, motion.fade(MotionDur.Short))
+    val rail by animateColorAsState(when (tile.tone) { TickerTone.Calm -> Tech.Edge; TickerTone.Busy -> Tech.Caution.copy(alpha = .75f); else -> ink }, motion.fade(MotionDur.Short))
     val bodyRing = trayFocused && cursorItem == TrayItem.Body(index)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -522,7 +522,7 @@ private class TrayTileSlot(val id: TickerTileId, tile: TickerTile, val enter: An
         if (!first && motion.full) { flash.snapTo(1f); flash.animateTo(0f, tween(MotionDur.Emphasis, easing = MotionEase.Standard)) }
     }
     Text(text, modifier, fontFamily = Tech.Mono, fontSize = size, lineHeight = (size.value + 4).sp, fontWeight = FontWeight.SemiBold,
-        color = lerp(ink, Tech.Amber, flash.value * .6f), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+        color = lerp(ink, Tech.Motion, flash.value * .6f), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
 }
 
 private const val LINK_GAP = 9
@@ -552,7 +552,7 @@ internal fun headlineSize(text: String, inner: Dp, fontScale: Float): androidx.c
 // ---- the small parts ----
 
 @Composable private fun ToneDot(tone: TickerTone) {
-    val color by animateColorAsState(when (tone) { TickerTone.Calm -> Tech.Green; TickerTone.Busy -> Tech.Amber; TickerTone.Warning -> hotAmber(); TickerTone.Error -> Tech.Red }, LocalMotion.current.fade(MotionDur.Short))
+    val color by animateColorAsState(when (tone) { TickerTone.Calm -> Tech.Green; TickerTone.Busy -> Tech.Caution; TickerTone.Warning -> hotAmber(); TickerTone.Error -> Tech.Red }, LocalMotion.current.fade(MotionDur.Short))
     Canvas(Modifier.size(6.dp)) { drawRect(color) }
 }
 

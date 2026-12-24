@@ -39,11 +39,11 @@ import local.ringleader.core.WorkspaceState
             Text(
                 if (showDiff) "Hide pending changes" else "Pending network changes, not applied",
                 Modifier.clickable { showDiff = !showDiff }.padding(vertical = 2.dp),
-                color = Tech.Amber, fontSize = 11.sp, lineHeight = 14.sp,
+                color = Tech.Caution, fontSize = 11.sp, lineHeight = 14.sp,
             )
             if (showDiff) Text(pending, fontFamily = Tech.Mono, fontSize = 10.sp, lineHeight = 13.sp, color = Tech.Ink)
         }
-        if (error != null) Text(error, color = if (error == NODE_NETWORK_DENIED) Tech.Amber else Tech.Muted, fontFamily = Tech.Mono, fontSize = 11.sp)
+        if (error != null) Text(error, color = if (error == NODE_NETWORK_DENIED) Tech.Caution else Tech.Muted, fontFamily = Tech.Mono, fontSize = 11.sp)
         when {
             interfaces == null -> Text(if (loading) "Reading the network configuration…" else "—", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 11.sp)
             interfaces.isEmpty() -> Text("No interfaces reported.", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 11.sp)

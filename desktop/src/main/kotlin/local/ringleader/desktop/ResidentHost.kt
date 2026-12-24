@@ -263,6 +263,19 @@ internal class ResidentRuntime(
 
     internal fun isMcpRunning(): Boolean = synchronized(mcpGate) { mcpChannel != null }
 
+    internal fun updateInterruptions(workspaces: List<WorkspaceState>, consoleOpen: Boolean): List<String> = buildList {
+        if (consoleOpen || workspaces.any { it.keptConsoles.isNotEmpty() }) add("Open and paused consoles will close.")
+        val document = engine?.state?.value?.document
+        if (document?.runs?.any { it.phase.inFlight } == true) add("RingMASTER will stop following active schedule runs.")
+        else if (document?.plans?.any { it.enabled } == true) add("Schedules will pause while RingMASTER restarts.")
+        if (workspaces.any { state ->
+                state.powerBusy || state.creation != null || state.submissions.any { it.phase == PowerPhase.Accepted || it.checking } ||
+                    state.storageActions.submissions.any { it.phase == PowerPhase.Accepted }
+            }) add("Open actions and task tracking will close. Tasks already sent to a server may keep running.")
+        if (isMcpRunning()) add("AI app requests will pause until RingMASTER reopens.")
+        if (isEmpty()) add("RingMASTER will close and reopen to install the update.")
+    }
+
     /** Call on the UI thread once the window exists. Installs the tray when the platform offers one. */
     fun installTray() {
         if (tray != null) return

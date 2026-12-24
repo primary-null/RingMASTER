@@ -260,6 +260,6 @@ internal fun consoleFrameToKeep(shown: Boolean, width: Int, height: Int, pixels:
 }
 
 @Composable private fun StatusDot(status: String) {
-    val color = when (status) { "running" -> Tech.Green; "stopped" -> Tech.Muted; else -> Tech.Amber }
+    val color = when (status) { "running" -> Tech.Green; "stopped" -> Tech.Muted; else -> Tech.Caution }
     Box(Modifier.size(6.dp).background(color, CircleShape))
 }

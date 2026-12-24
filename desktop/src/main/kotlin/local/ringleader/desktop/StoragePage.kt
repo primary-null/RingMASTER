@@ -160,8 +160,8 @@ private fun recordedStorage(state: WorkspaceState): List<RecordedStorage> {
     PaneFrame(modifier) {
         SectionLabel("Storage", suffix = "$count recorded")
         Text(RECORDED_CAPTION, fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
-        if (state.stale || state.overview?.indexStale == true) Text("Inventory is stale. Last recorded rows are shown.", color=Tech.Amber,fontSize=10.sp)
-        state.overview?.indexError?.let { Text(it,color=Tech.Amber,fontSize=10.sp) }
+        if (state.stale || state.overview?.indexStale == true) Text("Inventory is stale. Last recorded rows are shown.", color=Tech.Caution,fontSize=10.sp)
+        state.overview?.indexError?.let { Text(it,color=Tech.Caution,fontSize=10.sp) }
         when {
             state.kind == PDM_KIND -> Text(STORAGE_CONTENT_DIRECT_ONLY,color=Tech.Muted,fontSize=11.sp)
             state.overview == null -> if(state.loading) TechBusy() else Text("Connect to a Proxmox server to see its storage.",color=Tech.Muted,fontSize=11.sp)

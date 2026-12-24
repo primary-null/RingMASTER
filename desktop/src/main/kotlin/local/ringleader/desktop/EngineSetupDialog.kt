@@ -74,7 +74,7 @@ internal const val ENGINE_FINGERPRINT_QUESTION = "Is this the fingerprint the in
                 is EngineStep.Token -> TokenStep(setup, step)
                 is EngineStep.Done -> DoneStep(step)
             }
-            setup.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Amber) }
+            setup.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Caution) }
         }
     }
 }
@@ -132,13 +132,13 @@ internal const val ENGINE_FINGERPRINT_QUESTION = "Is this the fingerprint the in
         bundle == null -> Text(
             if (host.filePicker) GUEST_HELPER_NO_BUNDLE else
                 "This build does not include the Engine. Use a release build that includes it, or pair with an Engine already installed in the guest.",
-            fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Amber,
+            fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Caution,
         )
         bundle.packaged -> Hint("Engine ${bundle.version} for ${bundle.arch}, packed with this app. SHA-256 ${bundle.sha256.take(16)}…")
         else -> Text("Engine ${bundle.version} for ${bundle.arch} from a file you chose: not a release file. SHA-256 ${bundle.sha256}",
-            fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Amber)
+            fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Caution)
     }
-    GuestEngineProblems.last?.let { Text(it, fontSize = 11.sp, color = Tech.Amber) }
+    GuestEngineProblems.last?.let { Text(it, fontSize = 11.sp, color = Tech.Caution) }
     if ((bundle == null || !bundle.packaged) && host.filePicker) {
         Row { MiniAction("Choose a bundle file…") { chooseBundle(hub, host) } }
     }
@@ -236,7 +236,7 @@ internal fun chooseBundle(hub: EngineHub, host: AppHost) {
 @Composable private fun FingerprintStep(setup: EngineSetup, step: EngineStep.Fingerprint) {
     Text(ENGINE_FINGERPRINT_QUESTION, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Tech.Ink)
     val pairs = step.seen.shown.split(':').chunked(16).map { it.joinToString(":") }
-    Column(Modifier.identity()) { pairs.forEach { Text(it, fontFamily = Tech.Mono, fontSize = 13.sp, color = Tech.Amber) } }
+    Column(Modifier.identity()) { pairs.forEach { Text(it, fontFamily = Tech.Mono, fontSize = 13.sp, color = Tech.Caution) } }
     Hint("Compare it with the line \"Certificate SHA-256\" in the installer's output. Only a match is trusted.")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MiniAction("Yes, it matches", primary = true) { setup.answer(step.seen, matches = true) }
@@ -261,7 +261,7 @@ internal fun chooseBundle(hub: EngineHub, host: AppHost) {
     Text("Paired. The Radios tab of this guest now looks inside through the RingMASTER Engine.", fontSize = 13.sp, color = Tech.Green)
     Hint("Engine ${step.link.version} at ${step.link.host}:${step.link.port}. Settings › RingMASTER Engine lists it.")
     if (!step.link.tokenInSafe) {
-        Text(ENGINE_TOKEN_THIS_RUN, fontSize = 12.sp, color = Tech.Amber)
+        Text(ENGINE_TOKEN_THIS_RUN, fontSize = 12.sp, color = Tech.Caution)
     }
 }
 

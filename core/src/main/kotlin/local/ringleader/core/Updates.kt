@@ -41,7 +41,7 @@ private val platforms = setOf(
 private val platformId = Regex("^[a-z0-9][a-z0-9_]*(?:[.-][a-z0-9_]+)*$")
 data class UpdateAsset(val platform: String, val url: String, val sha256: String, val size: Long)
 data class UpdateManifest(val version: String, val published: Instant, val notes: String, val notesUrl: String?, val minVersion: String?, val assets: List<UpdateAsset>)
-data class OfferedUpdate(val manifest: UpdateManifest, val asset: UpdateAsset)
+data class OfferedUpdate(val manifest: UpdateManifest, val asset: UpdateAsset, val proof: UpdateProof? = null)
 fun updateHttps(value: String): URI = URI(value).also {
     require(it.scheme == "https" && !it.host.isNullOrBlank() && it.rawUserInfo == null && value.none(Char::isISOControl))
 }
@@ -163,6 +163,8 @@ class UpdatePreferences(val file: Path, private val report: (String) -> Unit = {
     private val props = readInitial()
     val consent get() = props.getProperty("consent")
     val automatic get() = props.getProperty("automatic", "true") == "true"
+    val updateFromCommandLine get() = props.getProperty("updateMethod") == "command-line"
+    fun setUpdateFromCommandLine(enabled: Boolean) = put("updateMethod", if (enabled) "command-line" else "in-app")
     val lastChecked get() = runCatching { Instant.parse(props.getProperty("lastChecked")) }.getOrNull()
     val skippedVersion get() = props.getProperty("skippedVersion")
     val feedPublished get() = runCatching { Instant.parse(props.getProperty("feedPublished")) }.getOrNull()
@@ -245,15 +247,15 @@ class UpdateChecker(val version: String, val preferences: UpdatePreferences, pri
         }
         throw UpdateFetchFailure(UPDATE_UNVERIFIED)
     }
-    private fun recordFailure(state: UpdateState.Failed, span: Trace.Span, error: Throwable) {
-        preferences.put("lastChecked", clock.instant().toString())
+    private fun recordFailure(state: UpdateState.Failed, span: Trace.Span, error: Throwable, explicit: Boolean) {
+        if (!explicit) preferences.put("lastChecked", clock.instant().toString())
         mutableState.value = state
         span.end(error = error)
     }
     /**
      * One check, the feed then its signature, as the state it ends in and whether the feed was missing. Blocking: run it on a worker.
      */
-    private fun evaluate(): Pair<UpdateState, Boolean> {
+    private fun evaluate(explicit: Boolean): Pair<UpdateState, Boolean> {
         val m = fetch(UPDATE_FEED,MANIFEST_LIMIT)
         if (m.status == 404) return UpdateState.Failed("The update feed was not found. Its address may have changed.") to true
         if (m.status != 200) throw UpdateHttpStatus(m.status)
@@ -266,13 +268,14 @@ class UpdateChecker(val version: String, val preferences: UpdatePreferences, pri
         val clampedPublished = minOf(manifest.published, clock.instant())
         // A check that ran out of time leaves nothing behind.
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
-        preferences.put("feedPublished", (if (savedPublished != null) maxOf(savedPublished, clampedPublished) else clampedPublished).toString())
+        if (!explicit) preferences.put("feedPublished", maxOf(savedPublished ?: clampedPublished, clampedPublished).toString())
         return when {
             compareUpdateVersions(manifest.version,version) < 0 -> UpdateState.Failed("The update feed is older than this version.", RELEASE_PAGE)
             compareUpdateVersions(manifest.version,version) == 0 -> UpdateState.UpToDate()
             manifest.minVersion != null && compareUpdateVersions(version,manifest.minVersion) < 0 -> UpdateState.Failed("An in-between update is needed before this version.", RELEASE_PAGE)
-            manifest.version == preferences.skippedVersion -> UpdateState.Skipped(manifest.version)
-            else -> platform()?.let { p -> manifest.assets.find { it.platform == p } }?.let { UpdateState.Available(OfferedUpdate(manifest,it)) }
+            !explicit && manifest.version == preferences.skippedVersion -> UpdateState.Skipped(manifest.version)
+            else -> platform()?.let { p -> manifest.assets.find { it.platform == p } }
+                ?.let { UpdateState.Available(OfferedUpdate(manifest, it, UpdateProof(m.bytes, s.bytes))) }
                 ?: UpdateState.Failed("No build for this system.",RELEASE_PAGE)
         } to false
     }
@@ -283,29 +286,33 @@ class UpdateChecker(val version: String, val preferences: UpdatePreferences, pri
      * on [ioDispatcher]; a virtual clock around it would cancel the fetch before a real request returns. Nobody joins the worker, so a
      * connection still being made (10 s at most) cannot hold the check, or its lock, past the deadline.
      */
-    private suspend fun attempt(): Pair<UpdateState, Boolean> = withContext(ioDispatcher) {
+    private suspend fun attempt(explicit: Boolean): Pair<UpdateState, Boolean> = withContext(ioDispatcher) {
         val done = CompletableDeferred<Pair<UpdateState, Boolean>>()
-        val worker = workers.launch { done.completeWith(runCatching { runInterruptible { evaluate() } }) }
+        val worker = workers.launch { done.completeWith(runCatching { runInterruptible { evaluate(explicit) } }) }
         try { withTimeout(attemptTimeout) { done.await() } }
         catch (e: Throwable) { worker.cancel(); transport.abort(); throw e }
     }
-    suspend fun check() = mutex.withLock {
-        if (disabled || keys.isEmpty() || preferences.consent != "yes") { mutableState.value = resting(); return@withLock }
+    suspend fun check(explicit: Boolean = false) = mutex.withLock {
+        if (disabled || keys.isEmpty() || (!explicit && preferences.consent != "yes")) {
+            mutableState.value = resting()
+            return@withLock
+        }
         mutableState.value = UpdateState.Checking
         val span = Trace.begin(TraceSource.App,"Update check",mapOf("url" to UPDATE_FEED))
         try {
-            val (result, missingFeed) = attempt()
-            preferences.put("lastChecked",clock.instant().toString()); mutableState.value = result
+            val (result, missingFeed) = attempt(explicit)
+            if (!explicit) preferences.put("lastChecked", clock.instant().toString())
+            mutableState.value = result
             // A missing feed is not a successful read. A feed that answered, then had no suitable build, still read successfully.
             if (missingFeed) span.end(error=IllegalStateException("The update feed was not found.")) else span.end(status=200)
             Trace.emit(TraceSource.App,"update-result", result.javaClass.simpleName)
-        } catch (e: TimeoutCancellationException) { recordFailure(UpdateState.Failed(UPDATE_UNREACHABLE), span, e) }
+        } catch (e: TimeoutCancellationException) { recordFailure(UpdateState.Failed(UPDATE_UNREACHABLE), span, e, explicit) }
         catch (e: CancellationException) { mutableState.value = resting(); span.end(); throw e }
         // A network failure is not a trust failure: say which one it was, and do not retry every minute.
-        catch (e: java.io.IOException) { recordFailure(UpdateState.Failed(UPDATE_UNREACHABLE), span, e) }
-        catch (e: UpdateHttpStatus) { recordFailure(UpdateState.Failed("The update feed answered with HTTP ${e.status}."), span, e) }
-        catch (e: UpdateFetchFailure) { recordFailure(UpdateState.Failed(e.message ?: UPDATE_UNVERIFIED, e.releasePage), span, e) }
-        catch (e: Exception) { recordFailure(UpdateState.Failed(UPDATE_UNVERIFIED), span, e) }
+        catch (e: java.io.IOException) { recordFailure(UpdateState.Failed(UPDATE_UNREACHABLE), span, e, explicit) }
+        catch (e: UpdateHttpStatus) { recordFailure(UpdateState.Failed("The update feed answered with HTTP ${e.status}."), span, e, explicit) }
+        catch (e: UpdateFetchFailure) { recordFailure(UpdateState.Failed(e.message ?: UPDATE_UNVERIFIED, e.releasePage), span, e, explicit) }
+        catch (e: Exception) { recordFailure(UpdateState.Failed(UPDATE_UNVERIFIED), span, e, explicit) }
     }
     /** Clock and coroutine delay are independently injectable through Clock and the caller's scope. */
     fun schedule(scope: CoroutineScope): Job = scope.launch {

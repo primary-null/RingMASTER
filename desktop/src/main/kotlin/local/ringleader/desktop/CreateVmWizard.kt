@@ -92,7 +92,7 @@ import local.ringleader.core.*
         }) { columns ->
         preview.problem?.let { Text(it, color = Tech.Red) }
         SectionLabel(steps.first { it.id == current }.title)
-        if (note.isNotEmpty()) Text(note, Modifier.identity(), color = Tech.Amber, fontSize = 12.sp)
+        if (note.isNotEmpty()) Text(note, Modifier.identity(), color = Tech.Caution, fontSize = 12.sp)
         @Composable fun field(id: String, label: String, value: String, change: (String) -> VmDraft) {
             TechField(value, { edit(id, change(it)) }, label, Modifier.identity(), error = errors[id])
         }
@@ -251,14 +251,14 @@ import local.ringleader.core.*
                 number(CreateFields.SOCKETS, "Sockets", draft.sockets) { draft.copy(sockets = it) }
                 number(CreateFields.CORES, "Cores", draft.cores) { draft.copy(cores = it) }
                 val total = (draft.sockets.toLongOrNull() ?: 0) * (draft.cores.toLongOrNull() ?: 0)
-                Text("Total: $total cores${context.nodeCpus?.let { if (total > it) " \u00b7 Overcommits $it host CPUs" else "" }.orEmpty()}", color = Tech.Amber)
+                Text("Total: $total cores${context.nodeCpus?.let { if (total > it) " \u00b7 Overcommits $it host CPUs" else "" }.orEmpty()}", color = Tech.Caution)
                 ListStateView(session.cpuModels, "Reading CPU models\u2026", "No CPU models available.", { onRead(CreateRead.CpuModels(draft.arch)) }) { rows -> TechSelect("Type", rows, rows.firstOrNull { it.name == draft.cpuType }, { edit(CreateFields.CPU_TYPE, draft.copy(cpuType = it.name)) }, { "${it.name} \u00b7 ${it.vendor.orEmpty()}" }) }
                 if (advanced) {
                     number(CreateFields.VCPUS, "vCPUs", draft.vcpus) { draft.copy(vcpus = it) }
                     number(CreateFields.CPU_LIMIT, "CPU limit", draft.cpuLimit) { draft.copy(cpuLimit = it) }
                     Column {
                         TechField(draft.affinity, { edit(CreateFields.AFFINITY, draft.copy(affinity = it)) }, "CPU affinity", enabled = context.identityIsRootPam)
-                        if (!context.identityIsRootPam) HelpTip("Only root@pam can set CPU affinity.") { Text("?", color = Tech.Amber) }
+                        if (!context.identityIsRootPam) HelpTip("Only root@pam can set CPU affinity.") { Text("?", color = Tech.Caution) }
                     }
                     number(CreateFields.CPU_UNITS, "CPU units", draft.cpuUnits) { draft.copy(cpuUnits = it) }
                     TechCheck(draft.numa, { edit(CreateFields.NUMA, draft.copy(numa = it)) }, "NUMA")

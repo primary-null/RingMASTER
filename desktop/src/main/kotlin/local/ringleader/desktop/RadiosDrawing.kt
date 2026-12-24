@@ -56,8 +56,8 @@ import kotlin.math.sin
 
 /** Bluetooth's ink: the chart blue. Wi-Fi's: the chart teal. Neither is a verdict colour (green or red). */
 internal fun radioTint(kind: RadioKind): Color = when (kind) {
-    RadioKind.Bluetooth -> MetricColors.secondary
-    RadioKind.WiFi -> MetricColors.category(2)
+    RadioKind.Bluetooth -> MetricColors.named[0]
+    RadioKind.WiFi -> MetricColors.named[1]
 }
 
 /**
@@ -320,7 +320,7 @@ internal fun signalWord(dbm: Int?): String = when {
 internal fun wifiSignalTint(dbm: Int?): Color = when {
     dbm == null -> Tech.Muted
     dbm >= -65 -> Tech.Green
-    dbm >= -75 -> Tech.Amber
+    dbm >= -75 -> Tech.Caution
     else -> Tech.Muted
 }
 

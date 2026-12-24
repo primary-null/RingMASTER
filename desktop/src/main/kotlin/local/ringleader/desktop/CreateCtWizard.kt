@@ -493,7 +493,7 @@ private fun SwitchLine(label: String, hint: String, checked: Boolean, enabled: B
     }
 }
 
-@Composable private fun WarningLine(text: String) = Text(text, color = Tech.Amber, fontSize = 11.sp)
+@Composable private fun WarningLine(text: String) = Text(text, color = Tech.Caution, fontSize = 11.sp)
 
 private fun updateMount(draft: CtDraft, index: Int, mount: CtMount, update: (CtDraft) -> Unit) =
     update(draft.copy(mounts = draft.mounts.mapIndexed { at, old -> if (at == index) mount else old }))

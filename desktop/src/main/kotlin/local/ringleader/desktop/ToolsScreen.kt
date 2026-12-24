@@ -247,7 +247,7 @@ class ToolsSession(private val scope: CoroutineScope) {
     val plugin = session.plugins.firstOrNull { it.id == session.selectedId } ?: session.plugins.firstOrNull()
     LayoutViewport(600.dp) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (web) Text("Tests run from the server", color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1)
+        if (web) Text("Tests run from the server", color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1)
         if (plugin == null) {
             Text("No tools are available.", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
             return@Column
@@ -288,10 +288,10 @@ class ToolsSession(private val scope: CoroutineScope) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             session.plugins.forEach { plugin ->
                 val ready = session.badge(plugin)
-                TechPanel(Modifier.fillMaxWidth(), selected = plugin.id == selected, rail = if (ready.ready) Tech.Green else Tech.Amber, onClick = { session.select(plugin.id) }, padding = 8.dp) {
+                TechPanel(Modifier.fillMaxWidth(), selected = plugin.id == selected, rail = if (ready.ready) Tech.Green else Tech.Caution, onClick = { session.select(plugin.id) }, padding = 8.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(plugin.name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (ready.ready) "READY" else "UNAVAILABLE", fontFamily = Tech.Mono, fontSize = 9.sp, color = if (ready.ready) Tech.Green else Tech.Amber)
+                        Text(if (ready.ready) "READY" else "UNAVAILABLE", fontFamily = Tech.Mono, fontSize = 9.sp, color = if (ready.ready) Tech.Green else Tech.Caution)
                     }
                     Text(plugin.summary, fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -333,7 +333,7 @@ class ToolsSession(private val scope: CoroutineScope) {
             }
             if (plugin.id == "iperf3") Text(
                 if (draft["server"] == "true") "This opens a listening port on this computer." else " ",
-                Modifier.height(16.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Amber, maxLines = 1,
+                Modifier.height(16.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution, maxLines = 1,
             )
         }
         Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -342,7 +342,7 @@ class ToolsSession(private val scope: CoroutineScope) {
                 if (!session.running && !ready.ready) ready.reason ?: session.status else session.status,
                 Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = when {
-                    session.running -> Tech.Amber
+                    session.running -> Tech.Caution
                     session.statusBad || !ready.ready -> Tech.Red
                     session.status == "Ready" || session.status == "Stopped" -> Tech.Muted
                     else -> Tech.Green

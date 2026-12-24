@@ -55,121 +55,6 @@ internal fun pagesFor(host: AppHost): List<String> = if (host.traceView) ringPag
 /** The rail's pages: [pagesFor], then the Watcher when the parent provides one. It has no Ctrl number, so 1-9 keep their pages. */
 internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pagesFor(host) + if (watcher) listOf(WATCHER_PAGE) else emptyList()
 
-/** Line icons drawn on a 20dp canvas, 1.5dp stroke, round caps. */
-private fun DrawScope.railIcon(kind: String, c: Color) {
-    val st = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
-    val w = size.width; val h = size.height
-    when (kind) {
-        "Desk" -> { // plug
-            drawLine(c, Offset(w * .38f, 0f), Offset(w * .38f, h * .28f), st.width, StrokeCap.Round)
-            drawLine(c, Offset(w * .62f, 0f), Offset(w * .62f, h * .28f), st.width, StrokeCap.Round)
-            drawRoundRect(c, Offset(w * .22f, h * .28f), Size(w * .56f, h * .32f), androidx.compose.ui.geometry.CornerRadius(3f), style = st)
-            drawLine(c, Offset(w * .5f, h * .6f), Offset(w * .5f, h * .78f), st.width, StrokeCap.Round)
-            val tail = Path().apply { moveTo(w * .5f, h * .78f); quadraticTo(w * .5f, h, w * .78f, h * .96f) }
-            drawPath(tail, c, style = st)
-        }
-        "Fleet" -> repeat(3) { n -> // stacked server slabs with status lights
-            val top = n * h / 3 + 1f
-            drawRoundRect(c, Offset(1f, top), Size(w - 2f, h / 3 - 3f), androidx.compose.ui.geometry.CornerRadius(2f), style = st)
-            drawCircle(c, 1.2.dp.toPx(), Offset(w * .78f, top + (h / 3 - 3f) / 2))
-        }
-        "Storage" -> repeat(3) { n -> // stacked disk platters
-            val top = h * (.1f + n * .28f)
-            drawOval(c, Offset(w * .12f, top), Size(w * .76f, h * .22f), style = st)
-            if (n == 2) { drawLine(c, Offset(w * .12f, top + h * .11f), Offset(w * .12f, h * .1f + h * .11f), st.width); drawLine(c, Offset(w * .88f, top + h * .11f), Offset(w * .88f, h * .1f + h * .11f), st.width) }
-        }
-        "Activity" -> { // pulse line
-            val p = Path().apply { moveTo(0f, h * .55f); lineTo(w * .28f, h * .55f); lineTo(w * .4f, h * .15f); lineTo(w * .56f, h * .9f); lineTo(w * .68f, h * .55f); lineTo(w, h * .55f) }
-            drawPath(p, c, style = st)
-        }
-        "Scan" -> { // radar
-            drawCircle(c, w * .46f, center, style = st)
-            drawCircle(c, w * .24f, center, style = Stroke(1.dp.toPx()))
-            drawLine(c, center, Offset(w * .86f, h * .18f), st.width, StrokeCap.Round)
-            drawCircle(c, 1.4.dp.toPx(), Offset(w * .3f, h * .64f))
-        }
-        "Radios" -> { // a mast on a base, waves on both sides
-            val x = w * .50f
-            drawLine(c, Offset(x, h * .34f), Offset(x, h * .92f), st.width, StrokeCap.Round)
-            drawLine(c, Offset(w * .32f, h * .92f), Offset(w * .68f, h * .92f), st.width, StrokeCap.Round)
-            drawCircle(c, 1.8.dp.toPx(), Offset(x, h * .30f))
-            for (r in listOf(w * .20f, w * .38f)) {
-                drawArc(c, 140f, 80f, false, Offset(x - r, h * .30f - r), Size(r * 2, r * 2), style = st)
-                drawArc(c, -40f, 80f, false, Offset(x - r, h * .30f - r), Size(r * 2, r * 2), style = st)
-            }
-        }
-        "VPN" -> { // shield with a keyhole
-            val p = Path().apply { moveTo(w * .5f, h * .04f); lineTo(w * .88f, h * .18f); lineTo(w * .82f, h * .6f); lineTo(w * .5f, h * .96f); lineTo(w * .18f, h * .6f); lineTo(w * .12f, h * .18f); close() }
-            drawPath(p, c, style = st)
-            drawCircle(c, w * .09f, Offset(w * .5f, h * .42f), style = Stroke(1.2.dp.toPx()))
-            drawLine(c, Offset(w * .5f, h * .51f), Offset(w * .5f, h * .68f), st.width, StrokeCap.Round)
-        }
-        "Under the Hood" -> { // microchip with a pulse trace
-            val side = w * .6f
-            val left = (w - side) / 2f
-            val top = (h - side) / 2f
-            drawRoundRect(c, Offset(left, top), Size(side, side), androidx.compose.ui.geometry.CornerRadius(2f), style = st)
-            repeat(3) { i ->
-                val y = top + side * (i + 1) / 4f
-                val pin = w * .14f
-                drawLine(c, Offset(left - pin, y), Offset(left, y), st.width, StrokeCap.Round)
-                drawLine(c, Offset(left + side, y), Offset(left + side + pin, y), st.width, StrokeCap.Round)
-            }
-            val beat = Path().apply {
-                moveTo(left + side * .12f, top + side * .55f)
-                lineTo(left + side * .32f, top + side * .55f)
-                lineTo(left + side * .42f, top + side * .28f)
-                lineTo(left + side * .55f, top + side * .78f)
-                lineTo(left + side * .66f, top + side * .55f)
-                lineTo(left + side * .88f, top + side * .55f)
-            }
-            drawPath(beat, c, style = st)
-        }
-        WATCHER_PAGE -> { // eye: two lids and a pupil
-            val lids = Path().apply {
-                moveTo(w * .04f, h * .5f); quadraticTo(w * .5f, h * .02f, w * .96f, h * .5f)
-                quadraticTo(w * .5f, h * .98f, w * .04f, h * .5f); close()
-            }
-            drawPath(lids, c, style = st)
-            drawCircle(c, w * .15f, center, style = st)
-            drawCircle(c, 1.3.dp.toPx(), center)
-        }
-        "Notifications" -> { // bell with a clapper
-            val bell = Path().apply {
-                moveTo(w * .16f, h * .74f); lineTo(w * .26f, h * .6f); lineTo(w * .26f, h * .4f)
-                quadraticTo(w * .26f, h * .12f, w * .5f, h * .12f); quadraticTo(w * .74f, h * .12f, w * .74f, h * .4f)
-                lineTo(w * .74f, h * .6f); lineTo(w * .84f, h * .74f); close()
-            }
-            drawPath(bell, c, style = st)
-            drawLine(c, Offset(w * .5f, h * .02f), Offset(w * .5f, h * .12f), st.width, StrokeCap.Round)
-            drawLine(c, Offset(w * .42f, h * .88f), Offset(w * .58f, h * .88f), st.width, StrokeCap.Round)
-        }
-        "Schedules" -> { // clock face with hands
-            drawCircle(c, w * .38f, center, style = st)
-            drawLine(c, center, center + Offset(0f, -h * .24f), st.width, StrokeCap.Round)
-            drawLine(c, center, center + Offset(w * .17f, h * .1f), st.width, StrokeCap.Round)
-        }
-        "Tools" -> { // open-end wrench
-            val jaw = Path().apply {
-                moveTo(w * .58f, h * .08f); lineTo(w * .90f, h * .08f); lineTo(w * .90f, h * .36f); lineTo(w * .74f, h * .36f)
-                lineTo(w * .74f, h * .22f); lineTo(w * .58f, h * .22f); close()
-            }
-            drawPath(jaw, c, style = st)
-            drawLine(c, Offset(w * .70f, h * .36f), Offset(w * .30f, h * .76f), st.width, StrokeCap.Round)
-            drawLine(c, Offset(w * .16f, h * .68f), Offset(w * .38f, h * .90f), st.width, StrokeCap.Round)
-        }
-        "Settings" -> { // gear
-            drawCircle(c, w * .2f, center, style = st)
-            repeat(8) { t ->
-                val a = Math.toRadians(t * 45.0); val r1 = w * .32f; val r2 = w * .46f
-                drawLine(c, center + Offset((r1 * Math.cos(a)).toFloat(), (r1 * Math.sin(a)).toFloat()), center + Offset((r2 * Math.cos(a)).toFloat(), (r2 * Math.sin(a)).toFloat()), st.width * 1.4f, StrokeCap.Round)
-            }
-        }
-        "Collapse" -> { val p = Path().apply { moveTo(w * .62f, h * .22f); lineTo(w * .36f, h * .5f); lineTo(w * .62f, h * .78f) }; drawPath(p, c, style = st) }
-        "Expand" -> { val p = Path().apply { moveTo(w * .38f, h * .22f); lineTo(w * .64f, h * .5f); lineTo(w * .38f, h * .78f) }; drawPath(p, c, style = st) }
-    }
-}
-
 @Composable private fun RailRow(icon: String, label: String, expanded: Boolean, active: Boolean = false, hint: String? = null, badge: Int = 0, tooltip: String = label, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -177,27 +62,27 @@ private fun DrawScope.railIcon(kind: String, c: Color) {
     val reduce = LocalReduceMotion.current
     val motion = LocalMotion.current
     val bg by animateColorAsState(if (active) Tech.Raised else if (hovered || focused) Tech.Raised.copy(alpha = .6f) else Color.Transparent, motion.fade(MotionDur.Quick))
-    val tint by animateColorAsState(if (active) Tech.Amber else if (hovered || focused) Tech.Ink else Tech.Muted, motion.fade(MotionDur.Quick))
+    val tint by animateColorAsState(if (active) Tech.Rail else if (hovered || focused) Tech.Ink else Tech.Muted, motion.fade(MotionDur.Quick))
     // The page you are on carries an amber edge; it grows in from the middle. Keyboard focus draws an amber outline.
     val edge by animateFloatAsState(if (active) 1f else if (hovered) .35f else 0f, if (motion.reduced) snap() else motion.productive(MotionDur.Short))
     val row = @Composable {
         Row(Modifier.fillMaxWidth().heightIn(min = ITEM_HEIGHT.dp).background(bg)
             .drawBehind {
-                if (edge > 0f) { val h = size.height * .64f * edge; drawRect(if (active) Tech.Amber else Tech.Edge, Offset(0f, (size.height - h) / 2), androidx.compose.ui.geometry.Size(3.dp.toPx(), h)) }
-                if (focused) drawRect(Tech.Amber, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                if (edge > 0f) { val h = size.height * .64f * edge; drawRect(if (active) Tech.Rail else Tech.Edge, Offset(0f, (size.height - h) / 2), androidx.compose.ui.geometry.Size(3.dp.toPx(), h)) }
+                if (focused) drawRect(Tech.Rail, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
-            .hoverable(interaction).clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(start = 20.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            .hoverable(interaction).clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(start = 19.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             Box {
-                Canvas(Modifier.size(20.dp)) { railIcon(icon, tint) }
-                if (badge > 0 && !expanded) Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp).heightIn(min = 14.dp).background(Tech.Amber, Tech.Control).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                    Text(noticeBadgeText(badge) ?: "", fontSize = 9.sp, color = Tech.OnAccent, fontWeight = FontWeight.Bold, fontFamily = Tech.Mono)
+                Canvas(Modifier.size(22.dp)) { railIcon(icon, tint) }
+                if (badge > 0 && !expanded) Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp).heightIn(min = 14.dp).background(Tech.Rail, Tech.Control).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    Text(noticeBadgeText(badge) ?: "", fontSize = 9.sp, color = Tech.OnRail, fontWeight = FontWeight.Bold, fontFamily = Tech.Mono)
                 }
             }
             AnimatedVisibility(expanded, enter = fadeIn(tween(if (reduce) 0 else 160, delayMillis = if (reduce) 0 else 120)), exit = fadeOut(tween(if (reduce) 0 else 60))) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(label, fontSize = 13.sp, lineHeight = 16.sp, color = if (active) Tech.Ink else tint, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (badge > 0) Box(Modifier.background(Tech.Amber, Tech.Control).padding(horizontal = 5.dp, vertical = 1.dp)) { Text(noticeBadgeText(badge) ?: "", fontSize = 9.sp, color = Tech.OnAccent, fontWeight = FontWeight.Bold, fontFamily = Tech.Mono) }
+                    if (badge > 0) Box(Modifier.background(Tech.Rail, Tech.Control).padding(horizontal = 5.dp, vertical = 1.dp)) { Text(noticeBadgeText(badge) ?: "", fontSize = 9.sp, color = Tech.OnRail, fontWeight = FontWeight.Bold, fontFamily = Tech.Mono) }
                     hint?.let { Text(it, fontSize = 9.sp, color = Tech.Muted.dimmed(.7f), fontFamily = Tech.Mono) }
                 }
             }
@@ -233,7 +118,7 @@ private fun DrawScope.railIcon(kind: String, c: Color) {
     val offset by animateDpAsState(((index.coerceAtLeast(0)) * ITEM_HEIGHT + 8).dp, motion.spatial(MotionSpring.SpatialFast))
     val running = state.tasks.orEmpty().count { it.outcome == TaskOutcome.Running }
     val backoff = state.liveBackoffSeconds
-    val beacon = when { !state.connected -> Tech.Muted; backoff != null || state.stale -> Tech.Amber; state.live -> Tech.Green; else -> Tech.Muted }
+    val beacon = when { !state.connected -> Tech.Muted; backoff != null || state.stale -> Tech.Caution; state.live -> Tech.Green; else -> Tech.Muted }
     val pulseOn = !reduce && state.live && backoff == null && state.connected && LocalMotionPhase.current.active.value
     val entries = if (pins != null && connectionKey != null) pins.list(connectionKey) else emptyList()
     var moreOpen by remember { mutableStateOf(false) }
@@ -256,7 +141,7 @@ private fun DrawScope.railIcon(kind: String, c: Color) {
                     RailRow(item, label, expanded, active = page == item, hint = keys, badge = if (item == "Activity") running else 0,
                         tooltip = label + (keys?.let { "  ·  $it" } ?: "") + if (item == "Activity" && running > 0) "  ·  $running running" else "") { onPage(item) }
                 } }
-                if (index >= 0) Box(Modifier.offset(y = offset).size(3.dp, 24.dp).background(Tech.Amber))
+                if (index >= 0) Box(Modifier.offset(y = offset).size(3.dp, 24.dp).background(Tech.Rail))
             }
             if (entries.isNotEmpty() && pins != null && connectionKey != null) {
                 Spacer(Modifier.height(4.dp))
@@ -284,13 +169,13 @@ private fun DrawScope.railIcon(kind: String, c: Color) {
                 tooltip = "Notifications" + if (unreadNotices > 0) "  ·  $unreadNotices unread" else "", onClick = open) }
             Box {
             RailRow("Settings", "Settings", expanded, tooltip = "Settings · Ctrl ,", onClick = onSettings)
-                if (updateAvailable) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(5.dp).background(Tech.Amber, androidx.compose.foundation.shape.CircleShape))
+                if (updateAvailable) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(5.dp).background(Tech.Rail, androidx.compose.foundation.shape.CircleShape))
             }
             BeaconStatus(state, expanded, beacon, pulseOn)
             RailRow(if (expanded) "Collapse" else "Expand", "Collapse", expanded, hint = "Ctrl B", tooltip = "Expand  ·  Ctrl B") { expanded = !expanded; prefs.put("expanded", expanded) }
             // The version stays visible collapsed too; the full line (and About) is one click away.
             Text((if (updateAvailable) "\u2022 " else "") + if (expanded) "${AppVersion.value} · $platform" else AppVersion.value, Modifier.padding(start = if (expanded) 20.dp else 0.dp, bottom = 8.dp).then(if (expanded) Modifier else Modifier.fillMaxWidth())
-                .clickable(onClick = onAbout), fontSize = 9.sp, color = if (updateAvailable) Tech.Amber else Tech.Muted.copy(alpha = .7f), fontFamily = Tech.Mono, maxLines = 1,
+                .clickable(onClick = onAbout), fontSize = 9.sp, color = if (updateAvailable) Tech.Rail else Tech.Muted.copy(alpha = .7f), fontFamily = Tech.Mono, maxLines = 1,
                 textAlign = if (expanded) null else androidx.compose.ui.text.style.TextAlign.Center)
         }
         VerticalScrollbar(rememberScrollbarAdapter(railScroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = visibleScrollbarStyle())
@@ -311,7 +196,7 @@ private fun DrawScope.railIcon(kind: String, c: Color) {
     val missing = liveness == PinLiveness.Missing
     val label = pin.railLabel(guest)
     val status = pinLivenessLabel(liveness, guest)
-    val dot = when (liveness) { PinLiveness.Running -> Tech.Green; PinLiveness.Busy -> Tech.Amber; PinLiveness.Stale -> Tech.Muted; else -> Tech.Muted }
+    val dot = when (liveness) { PinLiveness.Running -> Tech.Green; PinLiveness.Busy -> Tech.Caution; PinLiveness.Stale -> Tech.Muted; else -> Tech.Muted }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -320,7 +205,7 @@ private fun DrawScope.railIcon(kind: String, c: Color) {
     val bg by animateColorAsState(if (hovered || focused) Tech.Raised.copy(alpha = .6f) else Color.Transparent, LocalMotion.current.fade(MotionDur.Quick))
     val row = @Composable {
         Row(Modifier.fillMaxWidth().heightIn(min = PIN_ROW.dp).background(bg)
-            .drawBehind { if (focused) drawRect(Tech.Amber, style = Stroke(1.dp.toPx())) }
+            .drawBehind { if (focused) drawRect(Tech.Rail, style = Stroke(1.dp.toPx())) }
             .alpha(if (missing) .45f else 1f)
             .hoverable(interaction)
             .onPointerEvent(PointerEventType.Press, pass = PointerEventPass.Initial) { if (it.button == PointerButton.Secondary) menu = true }
@@ -388,7 +273,7 @@ internal fun pinRowKey(key: androidx.compose.ui.input.key.Key, alt: Boolean, shi
     val label = sessionLabel(state, profile)
     val open = sessionOpen(state)
     val status = when { !open -> if (state.error != null) "Not connected" else "Not connected yet"; state.liveBackoffSeconds != null -> "Retrying"; state.stale -> "Stale"; state.live -> "Live"; else -> "Paused" }
-    val dot = when { !open -> Tech.Muted; state.liveBackoffSeconds != null || state.stale -> Tech.Amber; state.live -> Tech.Green; else -> Tech.Muted }
+    val dot = when { !open -> Tech.Muted; state.liveBackoffSeconds != null || state.stale -> Tech.Caution; state.live -> Tech.Green; else -> Tech.Muted }
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -396,14 +281,14 @@ internal fun pinRowKey(key: androidx.compose.ui.input.key.Key, alt: Boolean, shi
     val row = @Composable {
         Row(Modifier.fillMaxWidth().heightIn(min = SESSION_ROW.dp).background(bg)
             .drawBehind {
-                if (active) drawRect(Tech.Amber, Offset(0f, size.height * .18f), Size(3.dp.toPx(), size.height * .64f))
-                if (focused) drawRect(Tech.Amber, style = Stroke(1.dp.toPx()))
+                if (active) drawRect(Tech.Rail, Offset(0f, size.height * .18f), Size(3.dp.toPx(), size.height * .64f))
+                if (focused) drawRect(Tech.Rail, style = Stroke(1.dp.toPx()))
             }
             .hoverable(interaction).clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
             .padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(16.dp)) {
-                Box(Modifier.fillMaxSize().background(Tech.Raised, Tech.Control).border(1.dp, if (active) Tech.Amber else Tech.Edge, Tech.Control), contentAlignment = Alignment.Center) {
-                    Text("$number", fontSize = 9.sp, lineHeight = 9.sp, fontFamily = Tech.Mono, fontWeight = FontWeight.Bold, color = if (active) Tech.Amber else Tech.Muted, maxLines = 1)
+                Box(Modifier.fillMaxSize().background(Tech.Raised, Tech.Control).border(1.dp, if (active) Tech.Rail else Tech.Edge, Tech.Control), contentAlignment = Alignment.Center) {
+                    Text("$number", fontSize = 9.sp, lineHeight = 9.sp, fontFamily = Tech.Mono, fontWeight = FontWeight.Bold, color = if (active) Tech.Rail else Tech.Muted, maxLines = 1)
                 }
                 if (!expanded) Canvas(Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp).size(5.dp)) { drawCircle(dot) }
             }
@@ -420,7 +305,7 @@ internal fun pinRowKey(key: androidx.compose.ui.input.key.Key, alt: Boolean, shi
     val label = "+$hidden more"
     val row = @Composable {
         Row(Modifier.fillMaxWidth().heightIn(min = PIN_MORE.dp).clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (expanded) label else "+$hidden", fontSize = 11.sp, color = Tech.Amber, fontFamily = Tech.Mono, maxLines = 1)
+            Text(if (expanded) label else "+$hidden", fontSize = 11.sp, color = Tech.Rail, fontFamily = Tech.Mono, maxLines = 1)
         }
     }
     if (expanded) row() else HelpTip(label) { row() }
@@ -487,7 +372,7 @@ private fun DrawScope.pinGlyph(kind: String, c: Color) {
             }
             if (expanded) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(state.address.removePrefix("https://").ifBlank { "Not connected" }, Modifier.identity(), fontSize = 11.sp, lineHeight = 14.sp, fontFamily = Tech.Mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(beaconText, fontSize = 10.sp, lineHeight = 13.sp, color = if (backoff != null) Tech.Amber else Tech.Muted, fontFamily = Tech.Mono, maxLines = 1)
+                Text(beaconText, fontSize = 10.sp, lineHeight = 13.sp, color = if (backoff != null) Tech.Caution else Tech.Muted, fontFamily = Tech.Mono, maxLines = 1)
             }
         }
     }

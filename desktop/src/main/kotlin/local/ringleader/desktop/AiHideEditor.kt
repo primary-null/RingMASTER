@@ -108,7 +108,7 @@ internal fun AiHideEditor(
             }
         }
         if (draft.selected.size == AI_HIDDEN_LIMIT) Text("Up to $AI_HIDDEN_LIMIT items.", color = Tech.Muted, fontSize = 12.sp)
-        if (error != null) Text(error, color = Tech.Amber, fontSize = 12.sp)
+        if (error != null) Text(error, color = Tech.Caution, fontSize = 12.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MiniAction(if (saving) "Saving…" else "Save hidden items", primary = true, enabled = !saving, onClick = onSave)
             MiniAction("Cancel", enabled = !saving, onClick = onCancel)
