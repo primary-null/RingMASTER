@@ -50,7 +50,8 @@ On Windows, run `Get-FileHash <file>` in PowerShell and compare the result with 
 - Live CPU, memory, network and disk for every node and guest, with history from an hour to a year.
 - Create VMs and containers, control power, and manage snapshots.
 - Browse storage, upload ISO images and templates, and manage backup notes and protection.
-- Follow cluster tasks and their logs, check node services, and install Proxmox updates.
+- Follow cluster tasks and their logs, and check node services.
+- Review and install Proxmox updates node by node, and move running guests to other nodes before a restart.
 - Keep up to six connections open at once, and pin the guests you use most.
 
 ![A virtual machine's summary with CPU and memory gauges and an hour of history](docs/images/guest-summary.png)
