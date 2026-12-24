@@ -6,15 +6,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * NetworkDefaults.install() has to run before anything resolves a name or connects, in every process the app starts: the window, the
- * resident process that owns the schedules, and the browser-hosted mode all start in desktop/Main.kt. This keeps that true.
+ * NetworkDefaults.install() has to run before anything resolves a name or connects in the desktop and browser modes.
  */
 class NetworkDefaultsEntryTest {
-    @Test fun mainInstallsTheNetworkDefaultsBeforeAnythingElse() {
+    @Test fun desktopAndWebInstallNetworkDefaultsBeforeAnythingElse() {
         val text = File("src/main/kotlin/local/ringleader/desktop/Main.kt").readText(Charsets.UTF_8)
         val body = text.substringAfter("fun main(args: Array<String>) {")
-        val first = body.lines().map { it.trim() }.first { it.isNotEmpty() && !it.startsWith("//") }
-        assertEquals("NetworkDefaults.install()", first, "the first statement of main")
+        val statements = body.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("//") }
+        assertEquals(listOf(
+            "if (args.size == 1 && args[0] == \"--mcp\") {",
+            "McpBridge.start()",
+            "return",
+            "}",
+            "NetworkDefaults.install()",
+        ), statements.take(5), "desktop and web install network defaults immediately after the MCP branch")
     }
 
     @Test fun noOtherProgramEntryPointStartsWithoutIt() {

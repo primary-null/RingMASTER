@@ -35,7 +35,6 @@ class PdmFleetTest {
     private val origin = "https://pdm.example.test:8443"
     private val token = "fixture@pdm!read"
     private val secret = "sec=ret:part"
-
     @Test fun headersPreserveEqualsAndColonInTheSecret() {
         assertEquals("PDMAPIToken=$token:$secret", authorizationHeader(PDM_KIND, token, secret))
         assertEquals("PVEAPIToken=$token=$secret", authorizationHeader(DIRECT_PVE_KIND, token, secret))
@@ -80,7 +79,7 @@ class PdmFleetTest {
                 """{"type":"pve-qemu","vmid":0,"name":"zero","node":"node-a","status":"running"}""",
                 """{"type":"pve-qemu","name":"missing","node":"node-a","status":"running"}""",
                 """{"type":"pve-qemu","vmid":"100","name":"string","node":"node-a","status":"running"}""",
-                """{"type":"pve-node","node":"should-drop","status":"online"}""",
+                """{"type":"pve-node","node":"guestless-node","status":"online"}""",
                 """{"type":"pve-storage","node":"storage-only","storage":"local","status":"available"}""",
                 """{"type":"pbs-datastore","name":"store"}""",
                 qemu(100, "desktop", extra = ""","cpu":0.5,"maxcpu":4,"mem":11,"maxmem":22,"disk":33,"maxdisk":44,"uptime":7"""),
@@ -88,11 +87,12 @@ class PdmFleetTest {
             )),
             group("bb", listOf(qemu(100, "other", node = "node-c"))),
         ), origin)
+        assertEquals(listOf("guestless-node"), mergePdmFleet(null, origin, document(groups = groups)).remotes.first().nodes)
         val guests = groups.flatMap { it.guests }
         assertEquals(listOf("aa", "aa", "bb"), guests.map { it.scope })
         assertEquals(listOf("VM", "Container", "VM"), guests.map { it.kind })
         assertEquals(setOf("desktop", "ct", "other"), guests.map { it.name }.toSet())
-        assertTrue(guests.none { it.node == "should-drop" || it.node == "storage-only" || it.name == "store" })
+        assertTrue(guests.none { it.node == "guestless-node" || it.node == "storage-only" || it.name == "store" })
         val desktop = guests.first { it.name == "desktop" }
         val container = guests.first { it.name == "ct" }
         val other = guests.first { it.name == "other" }

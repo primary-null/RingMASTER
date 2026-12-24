@@ -132,7 +132,7 @@ class ProfileDesk(
     var router: ((Connection, String?) -> Unit)? = null
     /** Called with a profile id when that profile is deleted or its connection details change: other sessions opened from it must close. */
     var profileInvalidated: ((String) -> Unit)? = null
-
+    var aiSharing: AiSharingService? = null
     /** Point the desk at [workspace], the session now in view, opened from the saved profile [connectedProfileId] if any. */
     fun attach(workspace: Workspace, connectedProfileId: String?) {
         this.workspace = workspace
@@ -394,8 +394,7 @@ class ProfileDesk(
 
     /**
      * Remember an explicit approval. A profile without its own pin records it in certificates.json; a profile with one has
-     * that pin (and its key) replaced in profiles.json. Approval survives authentication failure. Returns the profile as it
-     * now is.
+     * that pin (and its key) replaced in profiles.json. Approval survives authentication failure. Returns the profile as it now is.
      */
     private fun recordApproval(profile: ConnectionProfile, approval: ManualTrust?, pin: String?): ConnectionProfile {
         if (approval == null || pin == null) return profile
@@ -404,6 +403,7 @@ class ProfileDesk(
             val profiles = mutableState.value.profiles.map { if (it.id == profile.id) updated else it }
             try { store.save(profiles) } catch (e: ProfileStoreException) { throw IllegalStateException(e.message ?: "The profile could not be saved; nothing was opened.") }
             mutableState.update { it.copy(profiles = profiles) }
+            if (profile.sha256Pin != pin) revokeAiSharingAsync(store.file, profile.id, aiSharing, vault, scope)
             return updated
         }
         val origin = certificateOrigin(profile.origin)
@@ -550,9 +550,9 @@ class ProfileDesk(
 
     /** Drop one profile's remembered secret. The marker stays when the password safe refuses, so the user can try again. */
     fun forgetRemembered(profileId: String) {
-        scope.launch {
+        val hadAi = revokeAiSharingStore(store.file, profileId, aiSharing); scope.launch {
             try {
-                vault.forget(profileId)
+                if (hadAi) forgetAiTokenFromVault(vault, profileId); vault.forget(profileId)
                 synchronized(gate) { rememberedIds.remove(profileId) }
                 persistMarkers()
                 dropPendingFor(profileId)
@@ -568,7 +568,7 @@ class ProfileDesk(
 
     /** Clear every remembered secret and the marker list. Null on success, otherwise one plain sentence. */
     fun forgetAllRemembered(): String? = try {
-        vault.forgetAll()
+        revokeAiSharingStore(store.file, null, aiSharing); vault.forgetAll()
         dropPending()
         synchronized(gate) { rememberedIds.clear() }
         persistMarkers()
@@ -789,14 +789,14 @@ class ProfileDesk(
      * until Clear everything, and the desk says so.
      */
     private fun forgetVaultEntry(profileId: String) {
-        dropPendingFor(profileId)
+        dropPendingFor(profileId); val hadAi = revokeAiSharingStore(store.file, profileId, aiSharing)
         val had = synchronized(gate) { rememberedIds.remove(profileId) }
         if (had) persistMarkers()
         val ids = synchronized(gate) { rememberedIds.toSet() }
         mutableState.update { it.copy(remembered = ids) }
         scope.launch {
             try {
-                vault.forget(profileId)
+                if (hadAi) forgetAiTokenFromVault(vault, profileId); vault.forget(profileId)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {

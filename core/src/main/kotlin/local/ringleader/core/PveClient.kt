@@ -56,7 +56,7 @@ data class FleetRemote(
     val scope: String,
     val product: String,
     val stale: Boolean = false,
-    val error: String? = null,
+    val error: String? = null, val nodes: List<String> = emptyList(),
 )
 
 data class Overview(
@@ -533,7 +533,7 @@ class PveClient(
 internal val PDM_READ_PATHS = setOf(
     "/api2/json/version",
     "/api2/json/remotes/remote",
-    "/api2/json/resources/list?max-age=0",
+    "/api2/json/resources/list?max-age=0", PERMISSIONS_PATH,
 )
 
 internal class ProxmoxTransport(
@@ -568,7 +568,7 @@ internal class ProxmoxTransport(
     }
 
     fun pdm(address: String, tokenId: String, secret: String, fingerprint: String, path: String): String {
-        require(path in PDM_READ_PATHS) { "A PDM request cannot use a direct Proxmox VE path." }
+        require(isAllowedPdmReadPath(path)) { "A PDM request cannot use a direct Proxmox VE path." }
         return exchange(address, tokenId, secret, fingerprint, path, null, PDM_KIND)
     }
 
@@ -820,8 +820,8 @@ private fun optionalPlain(row: JsonObject, key: String): String? {
 }
 
 private fun isDirectPath(path: String): Boolean {
-    // PDM uses the same path through its own client. A direct PVE session may read it for the release.
-    if (path == PVE_VERSION_PATH) return true
+    // PDM uses the same path through its own client. A direct PVE session may read version and permissions too.
+    if (path == PVE_VERSION_PATH || path == PERMISSIONS_PATH) return true
     if (path in PDM_READ_PATHS) return false
     if (path.startsWith("/api2/json/pve/")) return false
     if (path.startsWith("/api2/json/remotes/")) return false

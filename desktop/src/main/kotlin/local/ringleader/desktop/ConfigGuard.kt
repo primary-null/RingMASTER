@@ -2,6 +2,7 @@ package local.ringleader.desktop
 
 import local.ringleader.core.createOwnerOnlyDirectories
 import local.ringleader.core.grantOwnerOnly
+import local.ringleader.core.isAiLocalConfigFile
 import local.ringleader.core.profileFile
 import java.nio.file.*
 import java.time.*
@@ -82,7 +83,10 @@ class ConfigGuard(private val config: Path = profileFile().parent, private val v
         grantOwnerOnly(staging)
         try {
             val files = if (Files.isDirectory(config)) Files.walk(config).use { s -> s.filter { Files.isRegularFile(it,LinkOption.NOFOLLOW_LINKS) }
-                .filter { config.relativize(it).getName(0).toString() !in setOf("backups","plugins") }
+                .filter {
+                    val name = config.relativize(it).getName(0).toString()
+                    name !in setOf("backups","plugins") && !McpChannel.isEndpoint(name) && !isAiLocalConfigFile(name)
+                }
                 // A run marker says that one process is running now. It comes and goes, and restored later it would report a crash that never was.
                 .filter { !CrashLog.isMarkerFileName(it.fileName.toString()) }.toList() } else emptyList()
             val backgrounds = files.filter { config.relativize(it).getName(0).toString() == "backgrounds" }

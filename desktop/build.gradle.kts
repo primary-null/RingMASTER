@@ -38,6 +38,7 @@ dependencies {
         exclude(group = "io.netty", module = "netty-codec-native-quic")
     }
     implementation("io.ktor:ktor-server-websockets:3.6.0")
+    implementation("io.modelcontextprotocol:kotlin-sdk-server:0.16.0")
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
@@ -175,6 +176,8 @@ compose.desktop {
 tasks.test {
     useJUnitPlatform()
     systemProperty("ringleader.buildVersion", project.version.toString())
+    // The MCP test launches the application in a child JVM, outside Gradle's test class loader.
+    doFirst { systemProperty("ringleader.testClasspath", classpath.asPath) }
     // Skia unpacks its native library under user.home/.skiko by default. Keep it in the build folder so tests never
     // write to the real home and still run for accounts whose home is not writable (sandboxed CI and build runners).
     systemProperty("skiko.data.path", layout.buildDirectory.dir("skiko").get().asFile.absolutePath)
