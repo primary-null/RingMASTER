@@ -98,6 +98,15 @@ internal fun copyUpdateImage(installed: InstalledPackage, target: Path): Path {
     return target.resolve(installed.image.relativize(installed.launcher))
 }
 
+/**
+ * For starting a packaged launcher from this one. A launcher marks its own process with this variable and children inherit it;
+ * on Arch, a launcher that finds the mark exits at once instead of starting the app.
+ */
+internal fun ProcessBuilder.withoutLauncherMark(os: String = System.getProperty("os.name")): ProcessBuilder =
+    apply { if (!os.startsWith("Windows", ignoreCase = true)) environment().remove(LAUNCHER_MARK) }
+
+internal const val LAUNCHER_MARK = "_JPACKAGE_LAUNCHER"
+
 internal fun startUpdateHelper(installed: InstalledPackage, prepared: PreparedUpdate) {
     val job = prepared.record.parent
     val ready = job.resolve(READY_FILE)
@@ -113,7 +122,7 @@ internal fun startUpdateHelper(installed: InstalledPackage, prepared: PreparedUp
             if (Files.exists(staging, NOFOLLOW_LINKS)) runCatching { removeCopiedUpdateImage(staging) }
         }
     }
-    val child = ProcessBuilder(launcher.toString(), "--finish-update", prepared.record.toString())
+    val child = ProcessBuilder(launcher.toString(), "--finish-update", prepared.record.toString()).withoutLauncherMark()
         .directory(helper.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
     while (child.isAlive && System.nanoTime() < deadline) {
@@ -224,6 +233,6 @@ internal fun reopenAfterUpdateFailure(installed: InstalledPackage) {
 }
 
 private fun launchUpdateApp(launcher: Path) {
-    ProcessBuilder(launcher.toString()).directory(launcher.parent.toFile())
+    ProcessBuilder(launcher.toString()).withoutLauncherMark().directory(launcher.parent.toFile())
         .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
 }

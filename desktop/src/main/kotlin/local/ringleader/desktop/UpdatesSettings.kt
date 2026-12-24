@@ -79,7 +79,13 @@ internal fun offeredAssetLines(asset: UpdateAsset): List<String> = listOf(update
     val active = updater?.visible
     if (installPreview != null) {
         // For pictures: the same card, with nothing downloading behind it.
-        UpdateProgressView(checker.version, installPreview.first, installPreview.second) { MiniAction("Cancel download") {} }
+        UpdateProgressView(checker.version, installPreview.first, installPreview.second) {
+            if (installPreview.second is UpdateInstallState.Downloading) MiniAction("Cancel download") {}
+            if (installPreview.second == UpdateInstallState.ReadyToRestart) {
+                MiniAction("Restart and update", primary = true) {}
+                MiniAction("Later") {}
+            }
+        }
     } else if (enabled && resident != null && updater != null && active != null) {
         val progress by active.installation.state.collectAsState()
         if (showProgress) UpdateProgressView(

@@ -10,11 +10,6 @@ git config --global --add safe.directory "$PWD"
 git apply --ignore-whitespace .helper/updtest/test.patch || { echo "RESULT FAIL: patch"; exit 1; }
 sed -i "s|@TESTKEY@|$pub|" core/src/main/kotlin/local/ringleader/core/ReleaseKeys.kt
 chmod +x gradlew
-D=desktop/src/main/kotlin/local/ringleader/desktop/DesktopUpdateRun.kt; L=local.ringleader.core.UpdTest.log
-sed -i 's/\r$//' $D
-sed -i "s|launch.onSuccess { resident.quit() }.onFailure { error ->|&\n                $L(\"start failed: \" + error.stackTraceToString().take(700))|" $D
-sed -i "s|    val expected = helper.resolve(installed.image.relativize(installed.launcher))|&\n    $L(\"finish: self=\" + updateLauncher() + \" expected=\" + expected + \" up=\" + generateSequence(ProcessHandle.current()) { it.parent().orElse(null) }.map { it.pid().toString() + \":\" + it.info().command().orElse(\"?\") }.toList())|" $D
-git diff $D | grep '^+' ; [ "$(grep -c UpdTest $D)" = 2 ] || { echo "RESULT FAIL: probe"; exit 1; }
 case $os in
   debian) id=debian-13-amd64-deb; suffix=debian-13-amd64.deb; task=packageDeb ;;
   ubuntu) id=ubuntu-26.04-amd64-deb; suffix=ubuntu-26.04-amd64.deb; task=packageDeb ;;
@@ -60,6 +55,12 @@ mkdir -p /run/dbus /etc/polkit-1/rules.d; dbus-uuidgen --ensure; dbus-daemon --s
 polkit() { pkill -x polkitd; sleep 1; "$(ls /usr/lib/polkit-1/polkitd /usr/libexec/polkitd /usr/lib/polkitd 2>/dev/null | head -n 1)" --no-debug >/tmp/polkit.log 2>&1 & sleep 2; }
 polkit
 
+reset; cli --check; expect 'terminal check finds the update' 3 $A
+cli --yes; expect 'authorization refused leaves the old version' 1 $A
+manual=$(grep -oE 'sudo .*' /tmp/cli.log | head -n 1)
+if [ -n "$manual" ]; then bash -c "${manual#sudo }" > /tmp/manual.log 2>&1; code=$?; expect 'the printed manual command installs it' 0 $B; tail -n 3 /tmp/manual.log
+else result FAIL 'no manual command was printed'; fi
+
 cat > /etc/polkit-1/rules.d/49-test.rules <<'R'
 polkit.addRule(function(action, subject) {
   if (action.id == "org.freedesktop.policykit.exec" && subject.user == "tester") return polkit.Result.YES;
@@ -67,28 +68,17 @@ polkit.addRule(function(action, subject) {
 R
 chmod 644 /etc/polkit-1/rules.d/49-test.rules; polkit
 
-reset; touch $T/autodrive; echo "links: $(find /opt/ringmaster -type l ! -path "*/legal/*" -printf "%P -> %l; " | head -c 900)"; find /opt/ringmaster ! -readable | head -5; rm -f $T/log.txt
+reset; cp $T/$pkg /tmp/good; printf x | dd of=$T/$pkg bs=1 seek=5000000 conv=notrunc 2>/dev/null
+cli --yes; expect 'a damaged download is refused' 1 $A; cp /tmp/good $T/$pkg
+cli --yes; expect 'terminal update' 0 $B
+cli --check; expect 'terminal check when up to date' 0 $B
+
+reset; touch $T/autodrive; rm -f $T/log.txt
 Xvfb :9 -screen 0 1400x900x24 >/dev/null 2>&1 & sleep 2
 su tester -c 'DISPLAY=:9 SKIKO_RENDER_API=SOFTWARE_COMPAT /opt/ringmaster/bin/ringmaster' > /tmp/app.log 2>&1 &
-for _ in $(seq 1 30); do sleep 2; grep -qE 'notes shown|failed|Failed|no installer' $T/log.txt 2>/dev/null && break; done
-ps -eo pid,ppid,stat,args --forest | grep -i ringmaster | cut -c1-160 | head; sleep 8; sed 's/^/    /' $T/log.txt
+for _ in $(seq 1 70); do sleep 2; grep -qE 'notes shown|Failed|no installer' $T/log.txt 2>/dev/null && break; done
+sleep 8; sed 's/^/    /' $T/log.txt
 if [ "$(version)" = $B ] && grep -q "app started version=$B" $T/log.txt && [ "$(grep -c 'notes shown' $T/log.txt)" = 1 ] && pgrep -u tester -f /opt/ringmaster >/dev/null
 then result PASS "in-app update installed, reopened as $B and showed the notes once"; else result FAIL "in-app update ($(version))"; tail -n 20 /tmp/app.log; fi
 su tester -c 'ls ~/.cache/ringmaster/updates ~/.cache/ring-leader/updates 2>/dev/null' | sed 's/^/    left in cache: /'
-job=$(ls -d /home/tester/.cache/ring-leader/updates/*/ | head -n 1); app=$(pgrep -u tester -x ringmaster | tail -n 1)
-echo "EXP app pid $app env: $(tr '\0' '\n' < /proc/$app/environ | grep -iE 'jpack|LD_|JAVA|JDK' | tr '\n' ' ')"
-echo "EXP launcher owned: $(pacman -Qo /opt/ringmaster/bin/ringmaster) cores: $(cat /proc/sys/kernel/core_pattern)"
-cat > /tmp/exp.sh <<X
-cd ${job}finisher; export DISPLAY=:9 SKIKO_RENDER_API=SOFTWARE_COMPAT
-try() { n=\$1; shift; timeout 15 "\$@" > /tmp/e.\$n 2>&1; echo "EXP \$n exit \$? \$(head -c 260 /tmp/e.\$n | tr '\n' '|')"; }
-for k in 1 2 3; do try help\$k ./bin/ringmaster --update --help; done
-try jp env _JPACKAGE_LAUNCHER=/opt/ringmaster/bin/ringmaster ./bin/ringmaster --update --help
-xargs -0 env -i < /proc/$app/environ > /dev/null 2>&1
-while IFS= read -r -d '' kv; do export "\$kv"; done < /proc/$app/environ
-try appenv ./bin/ringmaster --update --help
-try null sh -c './bin/ringmaster --update --help > /dev/null 2>&1; echo code \$?'
-timeout 20 strace -f -o /tmp/st -e trace=process,signal,openat ./bin/ringmaster --update --help > /dev/null 2>&1; echo "EXP strace exit \$?"
-grep -E 'exit_group|SIG(ABRT|SEGV)|execve|wait4|libapplauncher|\.cfg' /tmp/st | grep -v ENOENT | cut -c1-170 | head -n 24
-X
-chmod 755 /tmp/exp.sh; su tester -c 'bash /tmp/exp.sh'
 echo "TOTAL $fails failed"; [ $fails = 0 ]
