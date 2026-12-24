@@ -1,25 +1,27 @@
 name: Release helper
 
-# Temporary. Runs only from the release-helper branch: shows why a release build job failed.
+# Temporary. Runs only from the release-helper branch: retries the failed job of one release build, once.
 on:
   push:
     branches: [release-helper]
 
 permissions:
-  actions: read
+  actions: write
 
 jobs:
-  diagnose:
-    name: Read the failed job
+  retry:
+    name: Retry the failed job
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - env:
+      - name: Retry
+        env:
           GH_TOKEN: ${{ github.token }}
+          RUN: '51467442622'
         shell: bash
         run: |
-          note() { echo "::notice title=$1::$(sed 's/%/%25/g' "$2" | awk '{printf "%s%%0A", $0}')"; }
-          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/159048652370/logs" | tr -d '\r' | sed -E 's/^[^ ]+Z //; s/\x1b\[[0-9;]*m//g' > clean.log
-          grep -n -A 25 -E ' FAILED$|tests completed' clean.log | grep -v ' w: ' | cut -c1-300 | head -n 110 > fail.log
-          split -l 30 fail.log f.; for f in f.*; do note "$f" "$f"; done
-          end=$(grep -n 'exit code 1' clean.log | head -n 1 | cut -d: -f1); head -n "${end:-999999}" clean.log | tail -n 40 | cut -c1-300 > tail.log; note tail tail.log
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion) \(.run_attempt) \(.head_sha)"')
+          echo "::notice title=before::$state"
+          [ "$state" = "completed failure 1 09eec408541339b588d3fc48513edaba9de5bc60" ] || { echo "::error::Unexpected state, not retrying"; exit 1; }
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" 2> err.log \
+            || { echo "::error title=retry::$(tr '\n' ' ' < err.log)"; exit 1; }
