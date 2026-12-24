@@ -22,7 +22,15 @@ Get the latest version from the [Releases page](https://github.com/primary-null/
 | Fedora 45, x86_64 | `ringmaster-<version>-fedora-45-x86_64.rpm` |
 | Arch Linux, x86_64 | `ringmaster-<version>-arch-x86_64.pkg.tar.zst` |
 
-Every package includes its own Java runtime, so there is nothing else to install. Windows 10 may work but is not tested. To upgrade, install the newer package the same way. RingMASTER can tell you when one is out (Settings > Updates).
+Every package includes its own Java runtime, so there is nothing else to install. Windows 10 may work but is not tested.
+
+### Updating
+
+Open **Settings > Updates** and choose **Update now**. RingMASTER downloads the package, checks it against the signed release, then asks before it closes, installs and reopens. On Linux, your system may ask for your password. In-place updates start with the release that includes this feature. To get that release from an older version, install its package once using the steps below.
+
+![Settings > Updates while a new version downloads, with the four stages, speed and time left](docs/images/update.png)
+
+You can also update with one command: see [Updating from a terminal](docs/command-line-updates.md).
 
 ### Windows
 
@@ -30,7 +38,7 @@ Every package includes its own Java runtime, so there is nothing else to install
 2. Run the `.msi`. It installs for your Windows account only, without an administrator prompt, and adds RingMASTER to the Start menu.
 3. The installer is not code-signed yet, so Windows SmartScreen may show "Windows protected your PC". Choose **More info**, then **Run anyway**. Your browser may also ask whether to keep the file.
 
-A newer `.msi` upgrades the installed version in place. To remove RingMASTER, use Settings > Apps > Installed apps.
+To remove RingMASTER, use Settings > Apps > Installed apps.
 
 ### Debian and Ubuntu
 
@@ -89,22 +97,19 @@ gh attestation verify RingMASTER-<version>.msi --repo primary-null/RingMASTER
 
 **Connect**
 - Saved connections to Proxmox VE and Proxmox Datacenter Manager. Sign in with an API token or a password, with a TOTP or recovery code on two-factor accounts.
-- RingMASTER never writes a secret to its own files. Each connection asks for its secret when it opens, unless you tick **Remember on this computer**. Then your operating system's password vault keeps it: Windows Credential Manager, or the Secret Service on Linux (such as GNOME Keyring or KeePassXC). The secret is stored only after a sign-in with it has worked. There is no file fallback: without a vault you type the secret each time. Forget removes it, and so do deleting the connection, changing its server, user, token ID or certificate pin, and Clear everything. Other programs you run under the same account can read what the vault holds.
-- Quicker sign-in: choosing Password fills in root@pam, and a user without a realm signs in as name@pam. Choosing a saved connection puts the cursor in the password field, so Enter connects. While a connection's sign-in form is open, the window title names it, so a password manager's auto-type can match it.
+- RingMASTER never writes a secret to its own files. Each connection asks for its secret when it opens, unless you tick **Remember on this computer**. Then your operating system's password vault keeps it: Windows Credential Manager, or the Secret Service on Linux (such as GNOME Keyring or KeePassXC). The secret is stored only after a sign-in with it has worked. Without a vault you type the secret each time. **Forget** removes it, and so does changing the connection's server, user, token ID or certificate pin. Other programs you run under the same account can read what the vault holds.
 - Normal TLS validation, or a SHA-256 certificate pin you enter. There is no trust-on-first-use and no switch to ignore certificate errors.
 - Up to six connections open at once, each with its own live data, tasks and secret.
-
-![The connection desk with a saved connection selected and the Remember on this computer option](docs/images/sign-in.png)
 
 **Fleet**
 - Guests grouped by node (or by PDM remote, then node), with search and filters, and live CPU, memory, network and disk with sparklines. The view refreshes every 5 s, 10 s, 30 s or 2 min, pauses while the window is minimised, and backs off after errors.
 - History charts for nodes and guests, from an hour to a year, with drag to zoom, a shared crosshair and CSV export.
-- Hover any live chart or gauge to read its value and time. Click it to open it large over the page, with live samples and, for nodes and guests, server history from an hour to a year. Esc or a click outside closes it.
+- Hover any live chart or gauge to read its value and time. Click it to open it large over the page.
 - Guest pages: summary, hardware, snapshots (create with RAM, roll back, delete), backups, radios, console and actions.
 - New VM and New container: a guided form with the node's own storages, bridges, ISO images and templates, and one confirmation that lists what will be created.
 - Power actions: start, shut down, reboot, stop, reset, suspend and resume. The confirmation names the server, node, guest and action.
-- Node tools include services and the system log. In Fleet, select a node and open **Proxmox updates**. **Check for updates** refreshes its package lists with `Sys.Modify`. **Upgrade node** opens the interactive Proxmox upgrade terminal for a direct `root@pam` login. Other identities can use the node shell with `Sys.Console` and a root login. Package actions require a direct Proxmox VE connection.
-- Storage: usage and contents of every storage, and, each with its own confirmation, upload an ISO image or template, download one from a URL or the template list, remove a volume, and edit a backup's notes or protection.
+- Node tools include services and the system log. **Proxmox updates** refreshes a node's package lists (needs `Sys.Modify`) and opens the interactive upgrade terminal for a `root@pam` login. Package actions need a direct Proxmox VE connection.
+- Storage: usage and contents of every storage. Upload or download ISO images and templates, remove a volume, and edit a backup's notes or protection, each with its own confirmation.
 - Permissions: what the signed-in account may do, feature by feature, and which privilege each feature needs.
 - Pins: keep a guest, one of its tabs, or a web page it serves in the sidebar, with a live dot for the guest's state.
 - Tags mark templates, HA, locks, protected backups, unplugged network cards, firewalls and shared storage.
@@ -115,34 +120,36 @@ gh attestation verify RingMASTER-<version>.msi --repo primary-null/RingMASTER
 
 **Consoles**
 - An in-app VNC console for VMs, and in-app terminals for containers, nodes and serial ports. VMs with a SPICE display open in remote-viewer.
-- A list of guests beside the console, each with its last screen, so you can click from one console to the next. Ctrl+Alt+PageUp and Ctrl+Alt+PageDown do the same from the keyboard. When the console takes the keyboard, a short note says so and fades, and a toolbar chip keeps showing where your keys go.
-- Immersive console: Ctrl+Alt+Enter fills the screen with the guest and also exits it, even while the console holds the keyboard. Rest the pointer at the top edge to reveal the console bar and its Exit immersive button. F11 toggles full screen, and Esc leaves it, when the console is not capturing the keyboard.
-- A console you leave stays connected, paused, for a time you choose: Off, 5, 10 or 30 minutes, or 1 hour (10 minutes by default), at most 4 per connection. Going back shows the live picture at once, without reconnecting.
+- A list of guests beside the console, each with its last screen, so you can click from one console to the next. Ctrl+Alt+PageUp and Ctrl+Alt+PageDown do the same from the keyboard. A toolbar chip shows whether your keys go to the guest.
+- Immersive console: Ctrl+Alt+Enter fills the screen with the guest and also exits it, even while the console holds the keyboard. F11 toggles full screen when the console is not capturing the keyboard.
+- A console you leave stays connected, paused, for a time you choose: Off, 5, 10 or 30 minutes, or 1 hour (10 minutes by default), at most 4 per connection.
 
 ![The console page with the guest list beside a running console; another guest's console is kept open](docs/images/console.png)
 
 **Activity**
 - The cluster's tasks with counts by outcome, and a live task log you can follow, copy and save. A task that ends with warnings counts as succeeded and is marked amber.
 
-![Recent activity listing sample tasks with status, start time in UTC and duration](docs/images/activity.png)
+**AI apps (optional, read-only)**
+- Let an AI app on this computer, such as ChatGPT or Antigravity, answer questions about your servers through the Model Context Protocol: nodes, guests, storage, tasks and backup health. It cannot change anything.
+- Off until you turn it on in Settings > AI apps, then only for the connections you share. Each needs its own API token, and RingMASTER refuses one that can do more than read.
+- Hide any node or guest, see every request in an activity list, and end all access with **Disconnect AI**. It works only while RingMASTER is running.
+- What an AI app reads is sent to the company behind that app.
+
+![Settings > AI apps: a shared connection with its read-only token and the list of recent requests](docs/images/ai-apps.png)
 
 **Radios: Bluetooth and Wi-Fi**
 - One map of every Bluetooth and Wi-Fi adapter: this computer's, each node's (USB and PCI), and which guest each one is given to, with how sure that match is. Lines are solid to a running guest and dashed to a stopped one.
 - Four states, each drawn in its own icon, colour and word: Active, Ready, Inactive (kept for a stopped guest) and Disabled (turned off by a radio switch). They change live as guests start and stop.
-- A Radios strip on Fleet, a Radios tab on each guest, and a radios section on each node.
 - Wi-Fi: the networks this computer sees, with channels and signal over time, or the networks a VM sees through its own adapter. Bluetooth: a live scan on this computer or inside a VM.
-- Network names and Bluetooth and Wi-Fi addresses stay hidden until you choose Show names, and never go into diagnostics. Saved Wi-Fi passwords are never read. Nothing here changes anything on a server, and a command runs inside a guest only when you click for it.
+- Network names and Bluetooth and Wi-Fi addresses stay hidden until you choose Show names, and never go into diagnostics. Saved Wi-Fi passwords are never read, and a command runs inside a guest only when you click for it.
 - On Windows, Wi-Fi scans need Location turned on (Settings > Privacy & security > Location). On Linux they use NetworkManager or `iw`. Listing a node's USB adapters needs an account that may list USB devices (in Proxmox VE, `Sys.Modify` on `/`).
 
 ![The Radios map: this computer and two nodes with their Bluetooth and Wi-Fi adapters, lines to the guests that hold them](docs/images/radios.png)
 
 **RingMASTER Engine (optional, for Linux guests)**
 - Where the QEMU guest agent cannot answer (a container, or an account without guest-agent rights), a guest's Radios tab offers to set up the RingMASTER Engine: a small program that runs inside the guest and answers RingMASTER over TLS on port 8696.
-- It only reads which radios the guest has, and scans when you ask. It has no shell, runs nothing it is sent, never reads a saved Wi-Fi password, and runs as its own account without root. It answers only local networks and tailnets.
-- Install it with one click through the guest agent where that is allowed, by pasting one command that fetches it from RingMASTER over a one-time link, or, for a guest with internet, from this release page, checked by its SHA-256. You pair it by comparing the certificate fingerprint the installer prints and typing its one-time pairing token. Settings > RingMASTER Engine lists the pairings and removes them.
-- The Engine is built for Linux on x86_64 and aarch64 by this repository's release workflow and ships inside each RingMASTER package. Remove it from a guest with `sudo sh /usr/local/lib/ringmaster-engine/uninstall.sh`.
-- An upgrade keeps the pairing, and goes back to the version that worked if the new one does not start. If you lose the token, run `sudo sh /usr/local/lib/ringmaster-engine/install.sh --new-token` in the guest and pair again.
-- On Windows, RingMASTER can also pair with an Engine in one local WSL 2 distribution: Settings > RingMASTER Engine > **Set up WSL Engine…**. It listens on 127.0.0.1 only and needs no Proxmox connection. RingMASTER shows the commands and you run them. Windows stops a distribution seconds after its last terminal closes, so keep one open while you use it.
+- It only reads which radios the guest has, and scans when you ask. It has no shell, runs without root, and answers only local networks and tailnets.
+- [Setting up the Engine](docs/engine.md) covers installing, pairing, upgrading and removing it, and the WSL option on Windows.
 
 **Network and devices**
 - A scan of your private networks that finds Proxmox VE, Backup Server and Datacenter Manager, Pi-hole, AdGuard Home, Home Assistant and other web services. It sends no credentials, and it shows each certificate for you to compare rather than trusting it.
@@ -158,29 +165,29 @@ gh attestation verify RingMASTER-<version>.msi --repo primary-null/RingMASTER
 - Watcher: keep an eye on chosen nodes and guests across your saved connections, with notifications when one changes state or stays under heavy load, and when a task fails.
 
 **The app**
-- A theme-aware notification-area menu with shortcuts to Fleet, Activity, Notifications, Schedules, other pages and tools, Settings, update checks and About. It shows the running version and schedule status; shortcuts bring the app forward.
-- Its own title bar in the colours of the theme you choose, with dragging, resizing, minimize and maximize. On 64-bit Windows the native frame supports Snap. Set `RINGMASTER_NATIVE_FRAME=0` or the JVM property `ringmaster.nativeFrame=false` to use the Compose frame.
-- Dark, Pitch Black (true black for OLED screens) and Light themes, or follow the system. Switching crossfades the whole window. A High Contrast theme uses pure black or white with the strongest text and edges, and when the operating system asks for high contrast (Windows contrast themes, a Linux desktop's high-contrast theme) RingMASTER follows it, with the Windows theme's own colours; this can be turned off in Settings. Custom backgrounds, an interface size for each display, and Reduce motion, which follows the operating system unless you set it.
+- A notification-area menu with shortcuts to the main pages, Settings and update checks, plus schedule status.
+- Its own title bar in the colours of the theme you choose, with dragging, resizing, minimize and maximize. On 64-bit Windows it supports Snap; set `RINGMASTER_NATIVE_FRAME=0` to turn the native frame off.
+- Dark, Pitch Black (true black for OLED screens) and Light themes, or follow the system. A High Contrast theme uses pure black or white, and RingMASTER follows the operating system's own high-contrast setting unless you turn that off. Custom backgrounds, an interface size for each display, and Reduce motion, which follows the operating system unless you set it.
+- Accent colours: pick your own for the main highlight, sidebar, charts and motion, from ready-made looks or a colour picker, and share them as a short theme code. Picks are adjusted to stay readable on each theme. Running green, error red and warning amber never change.
 - Under the Hood: a live trace of every API call, socket, process, refresh and task poll, with latency, counts per source and the slowest and failed operations. Request bodies and secrets are never recorded.
-- Browser mode: start RingMASTER with `--web` and it serves itself to a browser on this computer. Each login link works once; press Enter in the terminal (or New link in Settings) for another. A fixed `RINGMASTER_WEB_KEY` of 24 or more characters can be reused and is never printed. Sessions end after 30 minutes idle or 12 hours, and the page has a Sign out button.
-  - To serve a network address, add `--allow-remote` and TLS: either `--tls-keystore`, or `--public-origin` with the `https://` address of a reverse proxy or tunnel that terminates TLS in front of RingMASTER. `--bind 0.0.0.0` and `--bind ::` are accepted only with `--public-origin`.
-  - Tools that act on the computer running RingMASTER (JSON plug-ins, iperf's server and custom-path modes, VPN changes) stay read-only in the browser unless you pass `--allow-host-actions`. On a listener other computers can reach (a network bind or `--public-origin`), RingMASTER refuses to start with `--allow-host-actions` unless you also pass `--allow-remote-host-actions`, because every signed-in browser then runs programs on this computer.
+- Browser mode: start RingMASTER with `--web` and it serves itself to a browser on this computer, with one-time login links. See [Browser mode](docs/browser-mode.md) for keys, sessions, TLS and serving a network address.
 - Showcase blur for screenshots (Ctrl+Shift+B; hold Alt to peek).
 - Keyboard: Ctrl 1-9 for pages, Ctrl , for settings, Ctrl B for the sidebar, Ctrl F to search the fleet, F5 to refresh, and Ctrl +, Ctrl - and Ctrl 0 for the interface size.
 
-![The fleet overview fading smoothly from the Dark theme to Pitch Black, then to Light, and back to Dark](docs/images/theme.gif)
+![The fleet overview fading from the Dark theme to a custom accent colour, then to Light, and back](docs/images/theme.gif)
 
-![The Settings sheet over the fleet, showing the theme choices](docs/images/settings.png)
+![The colour picker with a live sample of the parts it recolours](docs/images/colour-picker.png)
 
 ![Under the Hood showing a stream of synthetic API calls, latency bands and the slowest requests](docs/images/under-the-hood.png)
 
-**Not yet:** guest editing, creating or restoring backups, node actions, firewall, SDN, attaching radios to guests, pairing and connecting Bluetooth devices, a file manager, and installing updates in place.
+**Not yet:** guest editing, creating or restoring backups, node actions, firewall, SDN, attaching radios to guests, pairing and connecting Bluetooth devices, and a file manager.
 
 ## Privacy and network use
 
 - No telemetry, no analytics and no account.
-- RingMASTER connects only to the servers you add, the networks you scan and the hosts you test.
-- Update checks are optional, and RingMASTER asks before the first one. A check downloads `ringmaster-update.json` and its signature from this repository's latest release. GitHub answers with redirects, so a check contacts github.com and its release file server (release-assets.githubusercontent.com) and nowhere else; a redirect to any other host, a different port or plain HTTP ends the check. Each request is an ordinary HTTPS request with `User-Agent: RingMASTER/<version>` and nothing about you or your servers; GitHub sees normal web request details, including your IP address. It offers only releases signed with the project's key, never offers a downgrade, and opens the download page rather than installing anything. Set `RINGMASTER_DISABLE_UPDATES=1` to turn checks off entirely.
+- RingMASTER connects only to the servers you add, the networks you scan, the hosts you test and, if you allow it, GitHub for updates.
+- AI access is off by default. When you turn it on, the AI app you chose sends what it reads to its own provider.
+- Update checks are optional, and RingMASTER asks before the first one. A check downloads `ringmaster-update.json` and its signature from this repository's latest release. Checks and package downloads contact github.com and its release file server (release-assets.githubusercontent.com). A redirect to any other host, a different port or plain HTTP stops the request. Each request sends `User-Agent: RingMASTER/<version>` and nothing about you or your servers. GitHub sees normal web request details, including your IP address. Automatic checks only retrieve the signed feed. The package is downloaded only when you choose to update. Linux package managers may contact your configured repositories for dependencies. Set `RINGMASTER_DISABLE_UPDATES=1` to disable desktop and command-line updates.
 - The consoles are part of the app, so RingMASTER does not download a browser engine. An older Chromium engine download, if one is still in the cache, is left alone.
 - What RingMASTER keeps stays on this computer: settings and a cache in your home folder, and remembered secrets in your password vault. [Removing RingMASTER](#removing-ringmaster) says where.
 
