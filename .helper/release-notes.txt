@@ -1,11 +1,13 @@
-RingMASTER 0.29.0
+RingMASTER 0.40.0
 
 New
-- AI apps can read your servers. ChatGPT, Antigravity and other apps that use the Model Context Protocol can ask RingMASTER about your connections, nodes, guests, storage, recent tasks, task logs and backups. They can only read: nothing can be started, stopped or changed.
-- You decide what is shared. Turn it on in Settings > AI apps, then share each connection with its own API token. RingMASTER checks the token first and refuses any token it cannot confirm is read-only. AI apps never receive the token.
-- Hide from AI: choose nodes and guests that AI apps should not see. They are left out of every answer, including task lists, logs and backup results.
-- AI apps can ask only while RingMASTER is running (the tray is enough). Every request is listed under Activity in Settings > AI apps, and stopping sharing ends requests that are still running.
-- Ready-made setup for ChatGPT, Antigravity and Grok Build: copy the entry from Settings > AI apps into the app's settings.
-- Text from servers, such as names and log lines, is marked as untrusted for the AI app. Passwords, tokens and addresses in it are masked.
+- Update inside the app. When a new version is out, open Settings > Updates to download, check and install it, with each step shown as it happens. RingMASTER closes, updates and opens again.
+- Every download is checked against the signed release before it is installed. If an update on Windows fails, your previous version is put back.
+- Update from a terminal instead, if you prefer. Settings > Updates > How to update shows the command for your computer.
+- Your own colours. Settings > Appearance has separate colours for highlights, the sidebar, charts and motion. Pick a preset, or any colour with the new colour picker, and see a sample before you apply it. Warning and error colours stay the same.
+- A new app icon, and new sidebar icons drawn as one set.
 
-Validation scope: the automated tests passed on Windows, Debian 13, Ubuntu 26.04, Fedora 45 and Arch. The Engine is unchanged at version 0.2.0.
+Improved
+- The two lines in network charts always use clearly different colours.
+
+Versions before 0.40.0 cannot install updates themselves, so download this one from the release page. Your settings are kept.
