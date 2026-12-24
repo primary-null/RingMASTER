@@ -15,15 +15,31 @@ class LivePermissionsGateway(private val client: PveClient = PveClient()) : Perm
     }
 }
 
-/** Read-only node calls: services, system log pages, the cached package update list, and the network list. Direct Proxmox VE only. */
+/** Read-only node calls: services, the system log, package updates and what an update needs to know, and the network list. Direct Proxmox VE only. */
 interface NodeToolsGateway {
     suspend fun services(connection: Connection, node: String): List<NodeService>
     suspend fun syslog(connection: Connection, node: String, start: Int, limit: Int, service: String?): SyslogPage
     suspend fun updates(connection: Connection, node: String): List<PackageUpdate>
     suspend fun network(connection: Connection, node: String): NodeNetworkReport
+    suspend fun versions(connection: Connection, node: String): NodeVersions = error("Installed versions are not available.")
+    suspend fun cluster(connection: Connection): ClusterHealth = error("The cluster state is not available.")
+    suspend fun notBackedUp(connection: Connection): Set<Int> = error("Backup coverage is not available.")
+    suspend fun changelog(connection: Connection, node: String, update: PackageUpdate): String = error("The changelog is not available.")
 }
 
 class LiveNodeToolsGateway(private val client: PveClient = PveClient()) : NodeToolsGateway {
+    private val updateReads = NodeUpdateReads()
+
+    override suspend fun versions(connection: Connection, node: String) =
+        runInterruptible(Dispatchers.IO) { updateReads.versions(connection, node) }
+
+    override suspend fun cluster(connection: Connection) = runInterruptible(Dispatchers.IO) { updateReads.cluster(connection) }
+
+    override suspend fun notBackedUp(connection: Connection) = runInterruptible(Dispatchers.IO) { updateReads.notBackedUp(connection) }
+
+    override suspend fun changelog(connection: Connection, node: String, update: PackageUpdate) =
+        runInterruptible(Dispatchers.IO) { updateReads.changelog(connection, node, update) }
+
     override suspend fun services(connection: Connection, node: String): List<NodeService> {
         requireDirectRequest(connection)
         return runInterruptible(Dispatchers.IO) { client.nodeServices(connection, node) }

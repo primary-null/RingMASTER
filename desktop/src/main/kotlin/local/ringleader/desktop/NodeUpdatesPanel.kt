@@ -50,6 +50,7 @@ private const val UPDATE_ROWS_SHOWN = 100
             when (request.action) {
                 NodeMaintenanceAction.Check -> maintenance.check(request)
                 NodeMaintenanceAction.Upgrade -> maintenance.startUpgrade(request)
+                NodeMaintenanceAction.Restart -> maintenance.restart(request)
             }
         }
     }

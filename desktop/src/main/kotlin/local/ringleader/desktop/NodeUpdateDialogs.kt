@@ -46,16 +46,16 @@ import local.ringleader.core.WorkspaceState
     onConfirm: () -> Unit,
 ) {
     val upgrade = request.action == NodeMaintenanceAction.Upgrade
-    val title = if (upgrade) "Upgrade node" else "Check for updates"
+    val title = if (upgrade) "Update node" else "Check for updates"
     val cancel = remember { FocusRequester() }
     StorageDialog(title, onClose, initialFocus = cancel, actions = {
         TechAction("Cancel", Modifier.focusRequester(cancel), onClick = onClose)
-        TechAction(if (upgrade) "Open upgrade terminal" else "Check for updates", active = true, onClick = onConfirm)
+        TechAction(if (upgrade) "Start update" else "Check for updates", active = true, onClick = onConfirm)
     }) {
         Text("${request.node} · ${request.origin}", Modifier.identity(), color = Tech.Ink)
         if (upgrade) {
-            Text("Upgrading this node may affect its guests. A new kernel may require a reboot.", color = Tech.Caution)
-            Text("Review the package changes and answer prompts in the Proxmox terminal.", color = Tech.Ink)
+            Text("Updating may affect this node's guests. A new kernel needs a restart afterwards.", color = Tech.Caution)
+            Text("Proxmox shows the exact package changes next, and nothing is installed until you confirm them.", color = Tech.Ink)
         } else {
             Text("Fetch fresh package lists from this node's configured repositories.", color = Tech.Ink)
         }
@@ -84,7 +84,7 @@ import local.ringleader.core.WorkspaceState
         var session by remember { mutableStateOf<TerminalSession?>(null) }
         var closing by remember { mutableStateOf(false) }
         val end = { maintenance.endUpgrade(request) }
-        NodeTerminalDialog(opened, workspace, TerminalTarget(request.node), {
+        NodeUpgradeDialog(opened, workspace, request.node, session, {
             if (upgradeCloseNeedsConfirmation(session)) closing = true else end()
         }) { maintenance.openUpgrade(request).also { session = it } }
         if (closing) UpgradeCloseDialog(request.node, { closing = false }, end)
@@ -92,7 +92,8 @@ import local.ringleader.core.WorkspaceState
 }
 
 /** A session with a reason has already ended, so closing its window interrupts nothing. */
-internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) = session != null && session.reason == null
+internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) =
+    session != null && session.reason == null && session.upgrade?.progress?.value?.ended != true
 
 @Composable private fun UpgradeCloseDialog(node: String, keep: () -> Unit, end: () -> Unit) {
     val stay = remember { FocusRequester() }
@@ -111,7 +112,6 @@ internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) = session 
     workspace: Workspace,
     target: TerminalTarget,
     close: () -> Unit,
-    openUpgrade: (suspend () -> TerminalSession)? = null,
 ) {
     RegisterModal(ModalKind.Shell, null)
     Dialog(onDismissRequest = close, properties = DialogProperties(
@@ -125,13 +125,13 @@ internal fun upgradeCloseNeedsConfirmation(session: TerminalSession?) = session 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(14.dp, 3.dp).background(Tech.Amber))
                     Text(
-                        if (openUpgrade == null) "NODE SHELL" else "PROXMOX UPGRADE", fontFamily = Tech.Mono,
+                        "NODE SHELL", fontFamily = Tech.Mono,
                         fontSize = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = Tech.Muted,
                     )
                     Text(target.node, Modifier.weight(1f).identity(), fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Ink)
                     MiniAction("Close", onClick = close)
                 }
-                TerminalView(state, workspace, target, Modifier.weight(1f), openUpgrade = openUpgrade)
+                TerminalView(state, workspace, target, Modifier.weight(1f))
             }
         }
     } }

@@ -602,6 +602,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                     "VPN" -> VpnScreen(vpnSession, if (state.connected) state.address else null, deskState.profiles.map { it.origin }) { scannedSelection = it; scannedAt = System.nanoTime(); desk.discardSecrets(); page = "Desk" }
                     "Tools" -> ToolsScreen(toolsSession)
                     "Under the Hood" -> UnderTheHoodScreen(state)
+                    "Updates" -> NodeUpdatesScreen(state, workspace, onConnect = { page = "Desk" })
                     "Storage" -> StoragePage(state, workspace,profileLabel=activeProfile?.displayName ?: "Manual connection")
                     "Schedules" -> SchedulesScreen(resident, onSettings = { settingsSection = SettingsSection.Background; settingsOpen = true },
                         requestedRun = scheduleRunRequest, onRunOpened = { scheduleRunRequest = null })
@@ -641,7 +642,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
 internal const val SERVICE_PIN_DESKTOP_ONLY = "Service pins open from the desktop app. To see this link, open the pin's menu and choose Edit address."
 
 /** Pages that show one connection's data. The heading names the session in view on these when several are open. */
-private val sessionPages = setOf("Fleet", "Storage", "Activity", "Under the Hood")
+private val sessionPages = setOf("Fleet", "Storage", "Activity", "Under the Hood", "Updates")
 
 /** Short name of a session for the rail and headings: the saved profile's name, else the server's host and port. */
 internal fun sessionLabel(state: WorkspaceState, profile: ConnectionProfile?): String = when {

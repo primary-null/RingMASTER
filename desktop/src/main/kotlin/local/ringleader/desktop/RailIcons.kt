@@ -36,6 +36,7 @@ internal fun DrawScope.railIcon(kind: String, c: Color) {
         "Tools" -> g.drawTools()
         "Under the Hood" -> g.drawUnderTheHood()
         "Schedules" -> g.drawSchedules()
+        "Updates" -> g.drawUpdates()
         WATCHER_PAGE -> g.drawWatcher()
         "Notifications" -> g.drawNotifications()
         "Settings" -> g.drawSettings()
@@ -287,6 +288,15 @@ private fun RailGrid.drawSchedules() {
     line(8.0f, 2.6f, 8.0f, 6.6f)
     line(16.0f, 2.6f, 16.0f, 6.6f)
     scope.drawPath(path { move(8.2f, 15.2f); line(10.9f, 17.8f); line(16.0f, 12.6f) }, c, style = stroke)
+}
+
+/** Node updates: a server unit with an arrow coming down into it. */
+private fun RailGrid.drawUpdates() {
+    roundBox(3.0f, 14.6f, 18.0f, 6.6f, 1.6f, filled = true)
+    line(12.0f, 2.6f, 12.0f, 11.2f)
+    scope.drawPath(path { move(8.0f, 7.4f); line(12.0f, 11.4f); line(16.0f, 7.4f) }, c, style = stroke)
+    line(6.4f, 17.9f, 6.6f, 17.9f)
+    line(13.0f, 17.9f, 17.6f, 17.9f, thin)
 }
 
 /** Watcher: watchful almond eye with iris ring and solid pupil. */

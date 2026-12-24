@@ -261,8 +261,8 @@ class Workspace(
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(WorkspaceState())
     val state = mutableState.asStateFlow()
-    val nodeMaintenance = NodeMaintenance(scope, { state.value }, { connection }, { mutationLeases }, ::nodeToolsRefusal,
-        { epoch -> if (state.value.connectionEpoch == epoch) expire() }, { node -> if ((updatesTarget ?: node) == node) loadNodeUpdates(node) })
+    val nodeMaintenance = NodeMaintenance(scope, { state.value }, { connection }, { mutationLeases }, ::nodeToolsRefusal, tools = nodeToolsGateway,
+        expire = { if (state.value.connectionEpoch == it) expire() }, reload = { if ((updatesTarget ?: it) == it) loadNodeUpdates(it) })
 
     /** Where this session is connected and as whom, for the Watcher. No secret; null when not connected. */
     fun watchScope(profileId: String? = null): WatchScope? {

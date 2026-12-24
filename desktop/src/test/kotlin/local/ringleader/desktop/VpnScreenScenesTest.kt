@@ -359,7 +359,7 @@ class VpnScreenScenesTest {
         val h = CreateScene(scene)
         try {
             var waited = 0
-            while ((s.snapshot == null || s.acceptRoutes == null) && waited++ < 400) { h.frames(); delay(25) }
+            while ((s.snapshot == null || s.acceptRoutes == null) && waited++ < 400) { h.frames(); delay(25) }; h.frames()
             h.click("Use these networks on this computer")
             val before = fake.acceptReads
             h.click("Use these networks")

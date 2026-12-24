@@ -131,4 +131,58 @@ class NodeMaintenanceTest {
         }
         Connection(origin, "root@pam!token", "fixture-only", "", PDM_KIND).use { assertFalse(it.canOpenNodeUpgrade()) }
     }
+
+    @Test fun checkAllGoesNodeByNodeAndNamesTheOnesThatFailed() = runTest {
+        token().use { connection ->
+            val snapshot = WorkspaceState(connected = true, connectionEpoch = 1)
+            val leases = MutationLeases()
+            val events = mutableListOf<String>()
+            val workbench = NodeMaintenance(
+                this, { snapshot }, { connection }, { leases }, { _, _ -> null }, { error("Unexpected expiry") }, { events += "reload $it" },
+                refresh = { _, request -> events += "post ${request.node}"; if (request.node == "node-b") throw GuestPermissionException(); upid },
+                status = { _, _, _ -> PowerTaskStatus(PowerPhase.Succeeded, "fixture") },
+            )
+            val requests = listOf("node-a", "node-b", "node-c").map { assertNotNull(workbench.capture(it, NodeMaintenanceAction.Check)) }
+            workbench.checkAll(requests)
+            runCurrent()
+            assertEquals(listOf("post node-a", "reload node-a", "post node-b", "post node-c", "reload node-c"), events)
+            val result = assertNotNull(workbench.result.value)
+            assertTrue(result.error && !result.running)
+            assertEquals("Refreshed 2 of 3 nodes. Not refreshed: node-b.", result.message)
+            assertNull(leases.acquireScheduled(GuestKey(origin, "VM", 100), "scheduled"))
+        }
+    }
+
+    @Test fun aRestartIsSentOnceAndOnlyFromItsOwnConfirmation() = runTest {
+        token().use { connection ->
+            val sent = mutableListOf<String>()
+            val workbench = NodeMaintenance(
+                this, { WorkspaceState(connected = true, connectionEpoch = 1) }, { connection }, { MutationLeases() }, { _, _ -> null },
+                { error("Unexpected expiry") }, {}, restart = { _, node -> sent += node },
+            )
+            workbench.restart(assertNotNull(workbench.capture(node, NodeMaintenanceAction.Check))); runCurrent()
+            assertTrue(sent.isEmpty())
+            val request = assertNotNull(workbench.capture(node, NodeMaintenanceAction.Restart))
+            workbench.restart(request); runCurrent(); workbench.restart(request); runCurrent()
+            assertEquals(listOf(node), sent)
+        }
+    }
+
+    @Test fun aRootSignInIsUsedForOneUpgradeAndLeavesTheSessionAlone() = runTest {
+        token().use { connection ->
+            val used = mutableListOf<String>()
+            val workbench = NodeMaintenance(
+                this, { WorkspaceState(connected = true, connectionEpoch = 1) }, { connection }, { MutationLeases() }, { _, _ -> null },
+                { error("A refused root sign-in must not end the open session") }, {},
+                upgrade = { login, _, _ -> used += login.tokenId; throw SessionExpiredException() },
+            )
+            val request = SecretChars.copyOf("fixture-only").let { typed ->
+                try { assertNotNull(workbench.captureAsRoot(node, typed, null)) } finally { typed.close() }
+            }
+            val refused = assertFailsWith<IllegalStateException> { workbench.openUpgrade(request) }
+            assertTrue(refused.message.orEmpty().contains("root@pam"))
+            assertEquals(listOf("root@pam"), used)
+            assertEquals("fixture@pve!test", connection.tokenId)
+        }
+    }
 }

@@ -257,6 +257,8 @@ class TerminalSession internal constructor(
     /** How long a paste waits for any echo before it decides there is none, and for echo that stopped before it gives up; tests shorten them. */
     private val pasteProbeMillis: Long = TERMINAL_PASTE_PROBE_MS,
     private val pasteStallMillis: Long = TERMINAL_PASTE_STALL_MS,
+    /** Follows the output when this terminal runs a node upgrade. */
+    val upgrade: UpgradeRun? = null,
     private val afterClose: () -> Unit = {},
 ) : AutoCloseable, WebSocket.Listener {
     private val trace = Trace.begin(TraceSource.Terminal, "Terminal websocket", session=true)
@@ -298,6 +300,7 @@ class TerminalSession internal constructor(
             all.copyOfRange(2, all.size)
         }
         if (output.isEmpty()) return
+        upgrade?.accept(output)
         try { model.feed(output) } catch (e: java.io.IOException) { if (!closed.get()) { reason = TERMINAL_LOST; cause = e; close() } }
     }
     /** Text frames are UTF-8 on the wire; a surrogate pair split across partial frames is joined before encoding. */
@@ -469,13 +472,13 @@ class TerminalSession internal constructor(
     }
 }
 internal fun openTerminalSession(
-    connection: Connection, target: TerminalTarget, afterClose: () -> Unit = {}, proxy: () -> String,
+    connection: Connection, target: TerminalTarget, afterClose: () -> Unit = {}, upgrade: UpgradeRun? = null, proxy: () -> String,
 ): TerminalSession = connection.withSecret { secret ->
     val info = parseTermProxy(Trace.call(TraceSource.Terminal, "POST termproxy") { proxy() })
     val origin = serverOrigin(connection.address)
     val uri=URI("wss://${origin.rawAuthority}${target.base()}/vncwebsocket?port=${info.port}&vncticket=${URLEncoder.encode(info.ticket,Charsets.UTF_8)}")
     val http=HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(20)).apply { sslContext(pinnedSslContext(connection.fingerprint) ?: platformSslContext()); sslParameters(tlsFloorParameters()) }.build()
-    val session=TerminalSession(TerminalModel(), http, afterClose = afterClose)
+    val session=TerminalSession(TerminalModel(), http, upgrade = upgrade, afterClose = afterClose)
     try {
         val header=if(connection.passwordLogin) "Cookie" else "Authorization"
         val value=if(connection.passwordLogin) connection.tickets.get(connection).cookie else authorizationHeader(DIRECT_PVE_KIND,connection.tokenId,secret)

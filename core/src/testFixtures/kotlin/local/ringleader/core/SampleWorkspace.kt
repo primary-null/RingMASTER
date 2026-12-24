@@ -61,6 +61,11 @@ class SampleNodeTools : NodeToolsGateway {
 
     override suspend fun updates(connection: Connection, node: String): List<PackageUpdate> = samplePackageUpdates
     override suspend fun network(connection: Connection, node: String): NodeNetworkReport = NodeNetworkReport(sampleNodeNetwork, null)
+    override suspend fun versions(connection: Connection, node: String): NodeVersions = NodeVersions("9.2.21", "6.14.11-4-pve", "6.14.11-4-pve")
+    override suspend fun cluster(connection: Connection): ClusterHealth = ClusterHealth(true, true, 2, 2, "demo-node-a")
+    override suspend fun notBackedUp(connection: Connection): Set<Int> = setOf(121)
+    override suspend fun changelog(connection: Connection, node: String, update: PackageUpdate): String =
+        "${update.name} (${update.newVersion}) ${if (update.name == "openssl") "trixie-security" else "trixie"}; urgency=medium\n"
 }
 
 class SampleStorage(private val now: () -> Instant = Instant::now) : StorageGateway {

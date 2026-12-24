@@ -47,10 +47,10 @@ private const val SESSION_ROW = 28
 private const val SESSION_HEAD = 18
 
 /** Rail order. Ctrl+1 opens the first name; Main maps the number keys to these names. */
-internal val ringPages = listOf("Desk", "Fleet", "Storage", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules")
+internal val ringPages = listOf("Desk", "Fleet", "Storage", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules", "Updates")
 
 /** Pages this host is allowed to show. The browser drops Under the Hood so Ctrl+1-8 keep their meaning. */
-internal fun pagesFor(host: AppHost): List<String> = if (host.traceView) ringPages else ringPages - "Under the Hood" - "Schedules"
+internal fun pagesFor(host: AppHost): List<String> = if (host.traceView) ringPages else ringPages - "Under the Hood" - "Schedules" - "Updates"
 
 /** The rail's pages: [pagesFor], then the Watcher when the parent provides one. It has no Ctrl number, so 1-9 keep their pages. */
 internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pagesFor(host) + if (watcher) listOf(WATCHER_PAGE) else emptyList()
@@ -135,7 +135,7 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
             Spacer(Modifier.height(8.dp))
             Box {
                 Column { pages.forEachIndexed { i, item ->
-                    val label = if (item == "Tools") "Network tools" else item
+                    val label = when (item) { "Tools" -> "Network tools"; "Updates" -> "Node updates"; else -> item }
                     // The Watcher has no number: Ctrl 1-9 map onto pagesFor only.
                     val keys = if (i < 9 && item != WATCHER_PAGE) "Ctrl ${i + 1}" else null
                     RailRow(item, label, expanded, active = page == item, hint = keys, badge = if (item == "Activity") running else 0,
