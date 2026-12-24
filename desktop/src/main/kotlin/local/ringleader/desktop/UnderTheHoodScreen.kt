@@ -151,20 +151,22 @@ internal fun hoodZoneTag(zone: HoodZone) = "hood-zone-${zone.name.lowercase()}"
         if(follow && filtered.isNotEmpty()) { list.scrollToItem(filtered.lastIndex); seen=events.lastOrNull()?.id ?: seen }
     }
     // The page header already names the screen; this line only says what is being captured.
-    LayoutViewport(640.dp) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Two columns side by side need 900 units. A window well below that gets them under each other instead of cut off.
+    val stacked = maxWidth < 700.dp
+    LayoutViewport(if (stacked) 1100.dp else 640.dp) {
     Column(Modifier.fillMaxSize().background(Tech.Canvas).padding(top = 4.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
             StatusTag("LIVE CAPTURE",healthy=true)
             Text("Every instrumented operation · redacted before capture · ${Trace.CAPACITY} operation rolling buffer",color=Tech.Muted,fontSize=11.sp,fontFamily=Tech.Mono)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val surfaceWidth = maxOf(maxWidth,900.dp)
+            val surfaceWidth = if(stacked) maxWidth else maxOf(maxWidth,900.dp)
             val width=surfaceWidth.value
-            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-            Row(Modifier.width(surfaceWidth).fillMaxHeight()) {
-                Column(Modifier.weight(split).fillMaxHeight().hoodZone(HoodZone.Stream, light, inset = 0.dp).background(Tech.Panel).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            val stream: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier.hoodZone(HoodZone.Stream, light, inset = 0.dp).background(Tech.Panel).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     SectionLabel("STREAM",suffix="${filtered.size} OPERATIONS")
-                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    WrapLine(8.dp) {
                         MiniAction(if(paused) "Resume" else "Pause") { paused=!paused }
                         MiniAction("Clear") {
                             // Operations still running keep their row, so the stream matches the in-flight count.
@@ -203,28 +205,34 @@ internal fun hoodZoneTag(zone: HoodZone) = "hood-zone-${zone.name.lowercase()}"
                         MiniAction("All ${events.size}",primary=sources.isEmpty()) { sources=emptySet() }
                     }
                     Row(Modifier.fillMaxWidth()) {
-                        DataText("TIME",Modifier.width(94.dp)); DataText("SOURCE",Modifier.width(76.dp)); DataText("OPERATION",Modifier.weight(1f)); DataText("RESULT / MS / BYTES")
+                        DataText("TIME",Modifier.width(94.dp)); DataText("SOURCE",Modifier.width(76.dp)); DataText(if(stacked) "" else "OPERATION",Modifier.weight(1f)); DataText("RESULT / MS / BYTES")
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,verticalArrangement=Arrangement.spacedBy(2.dp)) {
                         items(filtered,key={it.id}) { e ->
                             val busy=e.kind=="begin" && e.spanId in activeIds
                             val ink=when(e.outcome) { TraceOutcome.Error->Tech.Red; TraceOutcome.Warn->Tech.Caution; TraceOutcome.Ok->Tech.Green; else->Tech.Muted }
-                            Row(Modifier.fillMaxWidth().background(if(currentSelection?.id==e.id) Tech.Raised else Tech.Panel).clickable { selected=e }.padding(vertical=7.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                            val summary: @Composable (Modifier) -> Unit = { modifier ->
+                                Text(e.summary,modifier.identity(),color=Tech.Ink,fontFamily=Tech.Mono,fontSize=11.sp,lineHeight=14.sp,
+                                    maxLines=if(stacked) 3 else 1,overflow=TextOverflow.Ellipsis)
+                            }
+                            Column(Modifier.fillMaxWidth().background(if(currentSelection?.id==e.id) Tech.Raised else Tech.Panel).clickable { selected=e }.padding(vertical=7.dp)) {
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                 DataText(hoodTime.format(e.at),Modifier.width(90.dp))
                                 TechTag(e.source.name,Tech.Muted,Modifier.width(72.dp))
-                                Text(e.summary,Modifier.weight(1f).identity(),color=Tech.Ink,fontFamily=Tech.Mono,fontSize=11.sp,lineHeight=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                if(stacked) Spacer(Modifier.weight(1f)) else summary(Modifier.weight(1f))
                                 if(busy) TechBusy()
                                 Text(if(busy) "${java.time.Duration.between(e.at,now).seconds.coerceAtLeast(0)}s" else listOfNotNull(e.status?.toString() ?: e.outcome.name, e.durationMs?.takeIf { e.spanId != null }?.let { "${it}ms" }, (e.bytesIn ?: 0L).plus(e.bytesOut ?: 0L).takeIf { it > 0 }?.let { traceSize(it) }).joinToString("  "),color=ink,fontFamily=Tech.Mono,fontSize=10.sp,lineHeight=14.sp)
+                            }
+                            if(stacked) summary(Modifier.padding(top=3.dp))
                             }
                         }
                     }
                     if(!follow) MiniAction("$pending new · Jump to live",primary=true) { follow=true; scope.launch { if(filtered.isNotEmpty()) list.scrollToItem(filtered.lastIndex) }; seen=events.lastOrNull()?.id ?: seen }
                     if(paused) DataText("VIEW PAUSED · capture continues")
                 }
-                Box(Modifier.width(10.dp).fillMaxHeight().pointerInput(width) {
-                    detectHorizontalDragGestures { change, amount -> change.consume(); split=(split+amount/width).coerceIn(.40f,.76f); hoodSplit=split }
-                }.padding(horizontal=4.dp).background(Tech.Edge))
-                Column(Modifier.weight(1f-split).fillMaxHeight().background(Tech.Panel).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            }
+            val engine: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier.background(Tech.Panel).padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     // Every part of this column is an area the live ticker can light, so each carries the same small inset.
                     Column(Modifier.weight(3.2f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         Column(Modifier.fillMaxWidth().hoodZone(HoodZone.Engine, light),verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -299,6 +307,18 @@ internal fun hoodZoneTag(zone: HoodZone) = "hood-zone-${zone.name.lowercase()}"
                         } ?: DataText("Select an event to inspect timing, metadata and related operations.")
                     }
                     }
+                }
+            }
+            if(stacked) Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                stream(Modifier.weight(.5f).fillMaxWidth())
+                engine(Modifier.weight(.5f).fillMaxWidth())
+            } else Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                Row(Modifier.width(surfaceWidth).fillMaxHeight()) {
+                    stream(Modifier.weight(split).fillMaxHeight())
+                    Box(Modifier.width(10.dp).fillMaxHeight().pointerInput(width) {
+                        detectHorizontalDragGestures { change, amount -> change.consume(); split=(split+amount/width).coerceIn(.40f,.76f); hoodSplit=split }
+                    }.padding(horizontal=4.dp).background(Tech.Edge))
+                    engine(Modifier.weight(1f-split).fillMaxHeight())
                 }
             }
         }

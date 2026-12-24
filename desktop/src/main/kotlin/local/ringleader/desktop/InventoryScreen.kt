@@ -346,10 +346,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     val TableCols = LocalCols.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (dense) 6.dp else Tech.Space12)) {
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { CompactSearchField(search, onSearch) }
-            SegmentedFilter(fleetSegments(overview.guests, search, filter), filter, onFilter)
-        }
+        FleetFilterBar(TableCols.narrow && !dense, search, onSearch, fleetSegments(overview.guests, search, filter), filter, onFilter)
         val onSort: (String) -> Unit = { key -> if (sort == key) descending = !descending else { sort = key; descending = key in listOf("CPU", "Memory", "Net", "Uptime") } }
         Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TableCols.gap)) {
             Spacer(Modifier.width(TableCols.tile))
@@ -478,6 +475,8 @@ private data class Cols(val tile: Dp = 22.dp, val id: Dp = 40.dp, val cpu: Dp = 
     val node: Dp = 120.dp,
     /** How many chips (marks, then tags) a row may show beside the name; the rest is "+n". Decided by the room the name column has. */
     val chips: Int = 3) {
+    /** Too little room for a memory column: the marks and tags go under the name with the memory, so the name keeps the line. */
+    val narrow get() = mem == 0.dp
     /** The width of every fixed column, the gaps between the columns and the row's padding: what the name column does not get. */
     val fixed: Dp get() {
         val widths = listOf(tile, id, cpu, mem, net, disk, up, status).filter { it > 0.dp }
@@ -509,7 +508,7 @@ private fun colsFor(width: Dp): Cols {
         width >= 1000.dp -> Cols(net = 100.dp)
         width >= 720.dp -> Cols()
         width >= 560.dp -> Cols(cpu = 100.dp, mem = 112.dp, up = 0.dp, node = 100.dp)
-        else -> Cols(cpu = 84.dp, mem = 0.dp, up = 0.dp, status = 76.dp, node = 90.dp)
+        else -> Cols(cpu = 84.dp, mem = 0.dp, up = 0.dp, status = 76.dp, gap = 8.dp, node = 90.dp)
     }
     val room = width - cols.fixed
     return cols.copy(chips = when { room >= 330.dp -> 3; room >= 250.dp -> 2; room >= 190.dp -> 1; else -> 0 })
@@ -662,15 +661,11 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                 // The name keeps what the chips leave; the full name is in the tip, and the chips beyond the room are "+n" with theirs.
                 Box(Modifier.weight(1f, fill = false)) {
                     HelpTip(guest.name.ifBlank { "Guest ${guest.id}" }, identity = true) {
-                        Text(guest.name.ifBlank { "Guest ${guest.id}" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.identity())
+                        Text(guest.name.ifBlank { "Guest ${guest.id}" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = if (TableCols.narrow) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.identity())
                     }
                 }
                 if (stale) Text("STALE", fontSize = 9.sp, fontFamily = Tech.Mono, color = Tech.Caution)
-                GuestRadioMark(guest)
-                val chips = (if (guest.template) minOf(2, TableCols.chips) else TableCols.chips).coerceAtLeast(if (guestPriorityMarks(guest).isNotEmpty()) 1 else 0)
-                GuestMarks(guest, chips) { hidden ->
-                    HelpTip(hidden.joinToString(", ")) { Text("+${hidden.size}", fontSize = 9.sp, color = Tech.Muted, fontFamily = Tech.Mono, maxLines = 1) }
-                }
+                if (!TableCols.narrow) GuestRowMarks(guest, TableCols.chips)
             }
             Row(Modifier.width(TableCols.cpu), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (metering && series != null && series.samples.isNotEmpty()) Sparkline(series, Modifier.weight(1f).height(18.dp), pulse = false, floor = 1.0, stale = stale) else Spacer(Modifier.weight(1f))
@@ -700,9 +695,11 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             if (TableCols.up > 0.dp) Text(if (running) shortUptime(metrics?.uptimeSeconds) else "—", fontSize = 11.sp, fontFamily = Tech.Mono, color = Tech.Muted, modifier = Modifier.width(TableCols.up), maxLines = 1)
             Box(Modifier.width(TableCols.status)) { ActivityStatusTag(guest.status.ifBlank { "unknown" }, running, guest.resource, anchor = if (isSelected) RowAnchor(guest.resource) else null) }
         }
-        if (TableCols.mem == 0.dp || TableCols.up == 0.dp) FlowRow(Modifier.fillMaxWidth().background(background).padding(start=10.dp,end=10.dp,bottom=6.dp).clickable { onSelect(guest) }, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        if (TableCols.narrow || TableCols.up == 0.dp) FlowRow(Modifier.fillMaxWidth().background(background).padding(start=10.dp,end=10.dp,bottom=6.dp).clickable { onSelect(guest) },
+            horizontalArrangement=Arrangement.spacedBy(12.dp), verticalArrangement=Arrangement.spacedBy(4.dp), itemVerticalAlignment=Alignment.CenterVertically) {
             if (TableCols.mem == 0.dp) Text("Memory ${gib(mem)} / ${gib(memMax)} GiB",fontSize=10.sp,fontFamily=Tech.Mono,color=Tech.Muted)
             if (TableCols.up == 0.dp) Text("Uptime ${if (running) shortUptime(metrics?.uptimeSeconds) else "?"}",fontSize=10.sp,fontFamily=Tech.Mono,color=Tech.Muted)
+            if (TableCols.narrow) GuestRowMarks(guest, 3)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Tech.Edge.copy(alpha = .45f)))
     }

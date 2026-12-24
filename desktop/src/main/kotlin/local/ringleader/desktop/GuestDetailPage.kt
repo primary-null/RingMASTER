@@ -173,7 +173,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
         when(tab) {
             "Summary" -> {
                 // Compact facts strip: status, uptime, addresses, node, kind.
-                Row(Modifier.fillMaxWidth().border(1.dp, Tech.Edge, Tech.Plate).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                val facts: @Composable () -> Unit = {
                     @Composable fun fact(label: String, value: String, tint: androidx.compose.ui.graphics.Color = Tech.Ink) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(label, fontSize = 9.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono); Text(value, fontSize = 12.sp, color = tint, fontFamily = Tech.Mono, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
@@ -181,11 +181,19 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                     fact("UPTIME", if (guest.status == "running") duration(state.details?.uptimeSeconds ?: guest.metrics?.uptimeSeconds) else "—")
                     fact("NODE", guest.node)
                     fact("TYPE", if (guest.kind == "VM") "QEMU VM" else "LXC container")
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                }
+                val addresses: @Composable (Modifier, Int) -> Unit = { modifier, lines ->
+                    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("ADDRESSES", fontSize = 9.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono)
                         Text(when (report?.addresses?.error) { null -> report?.addresses?.value?.joinToString("  ·  ")?.ifEmpty { "None reported" } ?: "Loading"; GUEST_OFF_ADDRESSES -> "—"; else -> "Unavailable" }, Modifier.identity(), fontSize = 12.sp, fontFamily = Tech.Mono,
-                            color = if (report?.addresses?.error != null) Tech.Muted else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            color = if (report?.addresses?.error != null) Tech.Muted else Tech.Ink, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
+                }
+                val strip = Modifier.fillMaxWidth().border(1.dp, Tech.Edge, Tech.Plate).padding(horizontal = 12.dp, vertical = 8.dp)
+                ByWidth(620.dp, narrow = {
+                    Column(strip, verticalArrangement = Arrangement.spacedBy(8.dp)) { WrapLine(24.dp) { facts() }; addresses(Modifier, Int.MAX_VALUE) }
+                }) {
+                    Row(strip, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { facts(); addresses(Modifier.weight(1f), 1) }
                 }
                 val live = state.history.guests[guest.resource] ?: Series()
                 val runningGuest = guest.status == "running" && !guest.template
@@ -193,11 +201,25 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                 val mem = if (runningGuest) latestMemory(live, state.details?.memoryBytes ?: guest.metrics?.memoryBytes) else null
                 val cap = live.samples.lastOrNull()?.memMax ?: state.details?.memoryLimitBytes ?: guest.metrics?.memoryLimitBytes
                 if (runningGuest && guest.kind == "VM") LaunchedEffect(guest.resource) { autoCaptureConsoleStill(state, workspace, guest) }
-                if (runningGuest) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (guest.kind == "VM" && state.kind != PDM_KIND) ConsoleStillCard(state, workspace, guest, 300.dp, onOpenConsole = { tab = "Console" })
+                val still = runningGuest && guest.kind == "VM" && state.kind != PDM_KIND
+                val meters: @Composable RowScope.() -> Unit = {
                     ArcGauge(cpuNow, "CPU", state.details?.cpus?.let { "$it vCPU" }, modifier = Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }, series = live, metric = { it.cpu })
                     ArcGauge(if (runningGuest) memoryFraction(mem, cap) else null, "Memory", "${iec(mem?.toDouble())} / ${iec(cap?.toDouble())}", modifier = Modifier.opensLens { guestLens(guest, LiveMetric.Memory) }, series = live, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
                     Sparkline(live, Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }.weight(1f).height(56.dp), scaleKind = AxisKind.Fraction, guides = listOf(MetricThresholds.Load.attention, MetricThresholds.Load.critical), peak = true, stale = state.stale)
+                }
+                val centered = androidx.compose.ui.Alignment.CenterVertically
+                if (runningGuest) ByWidth(620.dp, narrow = {
+                    Column(verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
+                        if (still) Box(Modifier.widthIn(max = 420.dp)) {
+                            ConsoleStillCard(state, workspace, guest, androidx.compose.ui.unit.Dp.Unspecified, onOpenConsole = { tab = "Console" })
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = centered, content = meters)
+                    }
+                }) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = centered) {
+                        if (still) ConsoleStillCard(state, workspace, guest, 300.dp, onOpenConsole = { tab = "Console" })
+                        meters()
+                    }
                 }
                 HistoryGroup(state, workspace)
             }
@@ -212,9 +234,9 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                                     fields.forEach { (key, value) ->
                                         val change = hardware.pending.firstOrNull { it.key == key }
-                                        Row(Modifier.weight(1f).height(30.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1f) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Row(Modifier.weight(1f).heightIn(min = 30.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1f) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                             Text(hardwareFieldLabel(key), Modifier.weight(.4f), color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 9.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                            Text(hardwareValueText(key, value) + (change?.let { "  ·  ${pendingCaption(it)}" } ?: ""), Modifier.weight(.6f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Caution else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            Text(hardwareValueText(key, value) + (change?.let { "  ·  ${pendingCaption(it)}" } ?: ""), Modifier.weight(.6f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Caution else Tech.Ink, maxLines = if (columns == 1) 4 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         }
                                     }
                                     if (fields.size < columns) Spacer(Modifier.weight(1f))
@@ -226,28 +248,36 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                     hardware.disks.forEach { d ->
                         val change = hardware.pending.firstOrNull { it.key == d.key }
                         val volume = listOfNotNull(d.volume, mountCaption(d), change?.let { pendingCaption(it) }).joinToString("  ·  ").ifBlank { "—" }
-                        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ByWidth(620.dp, narrow = { NarrowDisk(d.key, volume, d.storage, d.size, change != null) }) { Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(d.key, Modifier.width(88.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
                             Text(volume, Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (change != null) Tech.Caution else Tech.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(d.storage ?: "—", Modifier.widthIn(min = 120.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, softWrap = false)
                             Text(d.size ?: "—", Modifier.widthIn(min = 64.dp), maxLines = 1, softWrap = false, fontFamily = Tech.Mono, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                        }
+                        } }
                     }
                     if (hardware.nics.isNotEmpty()) SectionLabel("Network", suffix = "${hardware.nics.size}")
                     hardware.nics.forEach { n ->
                         val model = nicModel(n.properties)
                         val mac = nicAddress(n.properties)
-                        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val adapter = listOfNotNull(model ?: n.properties["name"], mac).joinToString("  ·  ").ifEmpty { "—" }
+                        val tags: @Composable () -> Unit = {
+                            if (n.properties["link_down"] == "1") {
+                                AttentionTag("Unplugged", help = "The virtual cable is unplugged (link_down=1): the guest sees no link on this NIC.")
+                            }
+                            if (n.properties["firewall"] == "1") HealthyTag("FW", help = "The Proxmox firewall is enabled on this NIC.")
+                            hardware.pending.firstOrNull { it.key == n.key }?.let {
+                                Text(pendingCaption(it), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution)
+                            }
+                        }
+                        ByWidth(760.dp, narrow = { NarrowNic(n.key, adapter, n.properties["bridge"], n.properties["tag"], nicExtras(n.properties), tags) }) { Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(n.key, Modifier.width(72.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
-                            Text(listOfNotNull(model ?: n.properties["name"], mac).joinToString("  ·  ").ifEmpty { "—" }, Modifier.weight(1f).identity(), fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1)
+                            Text(adapter, Modifier.weight(1f).identity(), fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1)
                             // Minimum widths keep the columns aligned; at large text they grow instead of cutting "VLAN 10" to "VLAN".
                             Text(n.properties["bridge"]?.let { "bridge $it" } ?: "—", Modifier.widthIn(min = 120.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, softWrap = false)
                             Text(n.properties["tag"]?.let { "VLAN $it" } ?: "", Modifier.widthIn(min = 64.dp), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, softWrap = false)
                             Text(nicExtras(n.properties), Modifier.width(150.dp).identity(), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            if (n.properties["link_down"] == "1") AttentionTag("Unplugged", help = "The virtual cable is unplugged (link_down=1): the guest sees no link on this NIC.")
-                            if (n.properties["firewall"] == "1") HealthyTag("FW", help = "The Proxmox firewall is enabled on this NIC.")
-                            hardware.pending.firstOrNull { it.key == n.key }?.let { Text(pendingCaption(it), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution, maxLines = 1) }
-                        }
+                            tags()
+                        } }
                     }
                     val shown = hardware.fields.keys + hardware.disks.map { it.key } + hardware.nics.map { it.key } + hardware.usb.map { it.key } + hardware.pci.map { it.key }
                     hardware.pending.filter { it.key !in shown }.forEach { change ->
@@ -279,7 +309,10 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                     val depth = snapshotDepth(snapshot, rows)
                     val incomplete = !snapshot.snapstate.isNullOrBlank()
                     HelpTip(listOfNotNull(snapshot.description, snapshot.time?.let { dateAndAge(it) }, if (snapshot.current) "The guest is on this snapshot now." else null, if (snapshot.ram) "This snapshot includes the guest's memory." else null, snapshot.snapstate?.let { "Incomplete: $it" }).joinToString(" / ")) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.padding(start = (depth * 12).dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val canRollback = ready && snapshotRollbackAllowed(snapshot)
+                        val rollback = { onAction(PowerAction.SnapshotRollback, SnapshotRequest(snapshot.name)) }
+                        val delete = { onAction(PowerAction.SnapshotDelete, SnapshotRequest(snapshot.name)) }
+                        ByWidth(680.dp, narrow = { NarrowSnapshot(snapshot, depth, canRollback, ready, rollback, delete) }) { Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).drawBehind { drawLine(Tech.Edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.padding(start = (depth * 12).dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(snapshot.name, Modifier.weight(1f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             if (snapshot.current) HealthyTag("Now")
                             if (snapshot.ram) AttentionTag("RAM")
@@ -287,10 +320,10 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                             // As wide as the time and age need (at least the old column): the name gives up room first, not the age.
                             else Text(snapshot.time?.let { dateAndAge(it) } ?: "Current state", Modifier.widthIn(min = 250.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, softWrap = false)
                             if (!snapshot.current) {
-                                MiniAction("Rollback", enabled = ready && snapshotRollbackAllowed(snapshot)) { onAction(PowerAction.SnapshotRollback, SnapshotRequest(snapshot.name)) }
-                                MiniAction("Delete", enabled = ready) { onAction(PowerAction.SnapshotDelete, SnapshotRequest(snapshot.name)) }
+                                MiniAction("Rollback", enabled = canRollback, onClick = rollback)
+                                MiniAction("Delete", enabled = ready, onClick = delete)
                             }
-                        }
+                        } }
                     }
                 }
             }

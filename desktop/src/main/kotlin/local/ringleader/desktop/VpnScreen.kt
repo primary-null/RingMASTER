@@ -206,7 +206,7 @@ private fun hostOf(address: String?): String? = address?.takeIf { it.isNotBlank(
                 backend == null -> "VPN controls are not available on this platform."
                 snap == null -> "Reading tunnels…"
                 else -> "UPDATED ${vpnClock.format(snap.at)} · ${backend.platform.uppercase()}"
-            }, Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            }, Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = when { session.busy != null -> Tech.Caution; session.message == null -> Tech.Muted; session.failed -> Tech.Red; else -> Tech.Green })
         }
         if (snap == null) return@Column
@@ -390,10 +390,11 @@ private val VpnKind.label get() = when (this) { VpnKind.Tailscale -> "Tailscale"
     val web = LocalAppHost.current.web
     val online = ts.peers.count { it.online }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val heading: @Composable () -> Unit = {
             SectionLabel("Tailnet", suffix = "$online / ${ts.peers.size} online")
             ts.tailnet?.let { Text(it, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1) }
-            Spacer(Modifier.weight(1f))
+        }
+        val controls: @Composable () -> Unit = {
             if (ts.running) Box {
                 HostAction("Exit node · ${ts.exitNode?.hostName ?: "none"}", enabled = session.busy == null && canAct, reason = if (canAct) null else VPN_HOST_ACTIONS_REASON) { exitMenu = true }
                 DropdownMenu(exitMenu, { exitMenu = false }, containerColor = Tech.Raised) {
@@ -405,6 +406,13 @@ private val VpnKind.label get() = when (this) { VpnKind.Tailscale -> "Tailscale"
             }
             if (ts.running) TechCheck(session.includeShared, { session.includeShared = it }, "Include machines shared by others", enabled = !session.finding)
             if (ts.running) MiniAction(if (session.finding) "Searching…" else "Find Proxmox", primary = true, enabled = !session.finding) { session.findProxmox(origins) }
+        }
+        ByWidth(860.dp, narrow = { WrapLine { heading(); controls() } }) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                heading()
+                Spacer(Modifier.weight(1f))
+                controls()
+            }
         }
         // Without the link (browser mode without host actions) the advice is the one for no link.
         val linkShown = !LocalAppHost.current.web || canAct
@@ -499,7 +507,13 @@ private const val PEER_SSH_WIDTH = 96
 @Composable private fun PeerTable(peers: List<TailscalePeer>, services: List<TailnetService>, onSsh: ((TailscalePeer) -> Unit)? = null) {
     val now = Instant.now()
     Surface(Modifier.fillMaxWidth(), color = Tech.Panel, shape = Tech.Plate, border = BorderStroke(1.dp, Tech.Edge)) {
-        Column {
+        // Below this the fixed columns would leave the peer's name fewer than 90 units.
+        val columns = 72 + 128 + 96 + 76 + PEER_TAGS_WIDTH + (if (onSsh != null) PEER_SSH_WIDTH + 8 else 0) + 5 * 8 + 20
+        ByWidth((columns + 90).dp, narrow = { Column { peers.forEachIndexed { i, p ->
+            if (i > 0) HorizontalDivider(color = Tech.Edge.copy(alpha = .55f))
+            val path = peerPath(p)
+            NarrowPeer(p, peerPathLabel(path), path is PeerPath.Direct, peerSeen(p, now), { PeerTags(p, services, now) }) { PeerSsh(p, onSsh) }
+        } } }) { Column {
             Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("PEER" to null, "OS" to 72, "ADDRESS" to 128, "PATH" to 96, "SEEN" to 76, "" to PEER_TAGS_WIDTH) + listOfNotNull(onSsh?.let { "" to PEER_SSH_WIDTH })).forEach { (label, w) ->
                     Text(label, if (w == null) Modifier.weight(1f) else Modifier.width(w.dp), fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted, maxLines = 1)
@@ -507,7 +521,6 @@ private const val PEER_SSH_WIDTH = 96
             }
             peers.forEachIndexed { i, p ->
                 HorizontalDivider(color = Tech.Edge.copy(alpha = .55f))
-                val proxmox = services.filter { it.peer.id == p.id }
                 Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(7.dp).background(if (p.online) Tech.Green else Tech.Edge, androidx.compose.foundation.shape.CircleShape))
@@ -519,22 +532,30 @@ private const val PEER_SSH_WIDTH = 96
                     val path = peerPath(p)
                     Text(peerPathLabel(path), Modifier.width(96.dp), fontFamily = Tech.Mono, fontSize = 10.sp,
                         color = if (path is PeerPath.Direct) Tech.Green else Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (p.online) "now" else p.lastSeen?.let { "${agoShort(Duration.between(it, now).seconds)} ago" } ?: "—", Modifier.width(76.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(peerSeen(p, now), Modifier.width(76.dp), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.width(PEER_TAGS_WIDTH.dp).clipToBounds(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        proxmox.map { it.hit.kind }.distinct().forEach { TechTag(it.name, Tech.Amber) }
-                        if (p.exitNode) TechTag("Exit", Tech.Green) else if (p.exitNodeOption) TechTag("Exit option", Tech.Muted)
-                        tailscalePeerTags(p, now).forEach { tag ->
-                            TechTag(tag.label, when (tag.tone) { PeerTagTone.Warning -> Tech.Red; PeerTagTone.Caution -> Tech.Caution; PeerTagTone.Info -> Tech.Muted }, help = tag.help)
-                        }
+                        PeerTags(p, services, now)
                     }
-                    // Only for a peer that publishes host keys: plain sshd would need trust on first use.
-                    if (onSsh != null) Box(Modifier.width(PEER_SSH_WIDTH.dp), contentAlignment = Alignment.CenterEnd) {
-                        if (p.online && p.sshHostKeyCount > 0 && p.location == null) HelpTip(SSH_ACTION_HELP) { MiniAction("Open SSH") { onSsh(p) } }
-                    }
+                    if (onSsh != null) Box(Modifier.width(PEER_SSH_WIDTH.dp), contentAlignment = Alignment.CenterEnd) { PeerSsh(p, onSsh) }
                 }
             }
-        }
+        } }
     }
+}
+
+private fun peerSeen(p: TailscalePeer, now: Instant) = if (p.online) "now" else p.lastSeen?.let { "${agoShort(Duration.between(it, now).seconds)} ago" } ?: "—"
+
+@Composable private fun PeerTags(p: TailscalePeer, services: List<TailnetService>, now: Instant) {
+    services.filter { it.peer.id == p.id }.map { it.hit.kind }.distinct().forEach { TechTag(it.name, Tech.Amber) }
+    if (p.exitNode) TechTag("Exit", Tech.Green) else if (p.exitNodeOption) TechTag("Exit option", Tech.Muted)
+    tailscalePeerTags(p, now).forEach { tag ->
+        TechTag(tag.label, when (tag.tone) { PeerTagTone.Warning -> Tech.Red; PeerTagTone.Caution -> Tech.Caution; PeerTagTone.Info -> Tech.Muted }, help = tag.help)
+    }
+}
+
+/** Only for a peer that publishes host keys: plain sshd would need trust on first use. */
+@Composable private fun PeerSsh(p: TailscalePeer, onSsh: ((TailscalePeer) -> Unit)?) {
+    if (onSsh != null && p.online && p.sshHostKeyCount > 0 && p.location == null) HelpTip(SSH_ACTION_HELP) { MiniAction("Open SSH") { onSsh(p) } }
 }
 
 /**
