@@ -1,27 +1,86 @@
 name: Release helper
 
-# Temporary. Runs only from the release-helper branch: retries the failed job of one release build, once.
+# Temporary. Runs only from the release-helper branch: reads the files of one release build and checks that each
+# package installs and starts. Read-only; it does not touch the release.
 on:
   push:
     branches: [release-helper]
 
 permissions:
-  actions: write
+  actions: read
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUN: '51467442622'
+  SOURCE: 09eec408541339b588d3fc48513edaba9de5bc60
 
 jobs:
-  retry:
-    name: Retry the failed job
+  files:
+    name: Sizes, hashes and build records
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Retry
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: '51467442622'
-        shell: bash
+      - shell: bash
         run: |
-          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion) \(.run_attempt) \(.head_sha)"')
-          echo "::notice title=before::$state"
-          [ "$state" = "completed failure 1 09eec408541339b588d3fc48513edaba9de5bc60" ] || { echo "::error::Unexpected state, not retrying"; exit 1; }
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" 2> err.log \
-            || { echo "::error title=retry::$(tr '\n' ' ' < err.log)"; exit 1; }
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --dir raw
+          mkdir dist; find raw -type f -exec cp {} dist/ \;
+          cd dist
+          out=
+          for f in *; do
+            sum=$(sha256sum "$f" | cut -d' ' -f1)
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-digest "$SOURCE" --source-ref refs/tags/v0.29.0 >/dev/null 2> ../err || { echo "::error title=record $f::$(tr '\n' ' ' < ../err)"; exit 1; }
+            out="$out$f $(stat -c %s "$f") $sum%0A"
+          done
+          echo "::notice title=files::$out"
+          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=50" --jq '.jobs[]|select(.name=="Draft release").id')
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > ../draft.log
+          echo "::notice title=draft-sums::$(grep -oE '[0-9a-f]{64}  (RingMASTER|ringmaster)[^ ]*' ../draft.log | sort -u | awk '{printf "%s%%0A",$0}')"
+
+  linux:
+    name: ${{ matrix.os }} install
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: debian, image: 'debian:13', artifact: debian-13-amd64-deb }
+          - { os: ubuntu, image: 'ubuntu:26.04', artifact: ubuntu-26.04-amd64-deb }
+          - { os: fedora, image: 'fedora:45', artifact: fedora-45-x86_64-rpm }
+          - { os: arch, image: 'archlinux:base', artifact: arch-x86_64-pkg }
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: |
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name ${{ matrix.artifact }} --dir dist
+          code=0
+          docker run --rm -v "$PWD/dist:/dist" -v "$PWD/.helper:/helper:ro" ${{ matrix.image }} \
+            bash /helper/linux.sh ${{ matrix.os }} > out.log 2>&1 || code=$?
+          tr '\r' '\n' < out.log | grep -vE 'Pull|Download|^$' | tail -n 60 > t.log
+          echo "::notice title=${{ matrix.os }}::exit $code%0A$(sed 's/%/%25/g' t.log | awk '{printf "%s%%0A",$0}')"
+          exit $code
+
+  windows:
+    name: windows install
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - shell: pwsh
+        run: |
+          gh run download $env:RUN --repo $env:GITHUB_REPOSITORY --name windows-x64-msi --dir dist
+          $msi = (Get-ChildItem dist/*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList '/i',"`"$msi`"",'/qn','/norestart' -Wait -PassThru
+          $exe = "$env:LOCALAPPDATA\ringmaster\ringmaster.exe"
+          if ($p.ExitCode -ne 0 -or -not (Test-Path $exe)) { "::error title=windows::install exit $($p.ExitCode), exe present: $(Test-Path $exe)"; exit 1 }
+          $env:SKIKO_RENDER_API = 'SOFTWARE_COMPAT'
+          Start-Process $exe
+          $title = ''
+          foreach ($i in 1..30) { Start-Sleep 2; $title = (Get-Process ringmaster -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle; if ($title) { break } }
+          Start-Sleep 10
+          $alive = @(Get-Process ringmaster -ErrorAction SilentlyContinue).Count
+          Get-Process ringmaster -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          $u = Start-Process msiexec -ArgumentList '/x',"`"$msi`"",'/qn','/norestart' -Wait -PassThru
+          "::notice title=windows::install exit 0, window '$title', processes after 10 s: $alive, uninstall exit $($u.ExitCode), exe left: $(Test-Path $exe)"
+          if (-not $title -or $alive -eq 0 -or $u.ExitCode -ne 0) { exit 1 }
