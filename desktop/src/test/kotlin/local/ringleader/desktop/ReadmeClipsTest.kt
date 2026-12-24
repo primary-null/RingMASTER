@@ -31,13 +31,18 @@ import kotlin.math.sin
  *  - scan-clip: one /24 sweep, as ReadmeShotsTest's clip, at 15 frames a second.
  *  - lens-clip: the pointer runs along the inspector's CPU chart (the hover readout follows it), a click opens the chart
  *    lens, which holds, and a click on the scrim closes it again. 60 frames a second; a fourth column gives the pointer.
+ *  - picker-clip: the colour picker over the fleet; the highlight is dragged from amber to violet, then applied. 15 a second.
  */
 class ReadmeClipsTest {
     @Test fun clips() {
         val dir = File(System.getenv("RINGMASTER_README_CLIPS") ?: return).apply { mkdirs() }
         val zone = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        try { runSceneTest { render(dir) } } finally { TimeZone.setDefault(zone) }
+        // Applying a colour saves it, so the clips get a home of their own: the settings of this computer stay as they are.
+        check(System.getenv("XDG_CONFIG_HOME").isNullOrBlank()) { "Unset XDG_CONFIG_HOME for the README clips." }
+        val home = System.getProperty("user.home")
+        System.setProperty("user.home", Files.createTempDirectory("ringmaster-readme-home").toString())
+        try { runSceneTest { render(dir) } } finally { System.setProperty("user.home", home); TimeZone.setDefault(zone) }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -272,9 +277,63 @@ class ReadmeClipsTest {
                 for (n in 1..24) { move(scrim + (rest - scrim) * ease(n / 24f)); shot() }
                 lensClip.finish()
             } finally { lensScene.close() }
+
+            // The picker, dragged by the pointer: everything behind it follows, and Apply keeps the colour.
+            fun ease(t: Float) = t * t * (3 - 2 * t)
+            val slow = 1000.0 / 15
+            Appearance.preview(ThemeMode.Dark)
+            val pickerClip = Clip(File(dir, "picker-clip"))
+            val picking = mutableStateOf(true)
+            val pickerScene = appWindow(1600, 1000, fleetState, "Fleet", "Fleet overview", crossfade = false) {
+                InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
+                if (picking.value) ColorPickerDialog(AccentArea.Highlight) { picking.value = false }
+            }
+            try {
+                var time = 0L
+                var pointer = Offset(1120f, 560f)
+                suspend fun shot(ms: Double = slow, keep: Boolean = false) {
+                    repeat(3) { time += frame; pickerScene.render(time).close(); yield() }
+                    time += frame; pickerClip.add(pickerScene, time, ms, keep, pointer); yield()
+                }
+                suspend fun glide(to: Offset, frames: Int) {
+                    val from = pointer
+                    for (n in 1..frames) {
+                        pointer = from + (to - from) * ease(n / frames.toFloat())
+                        pickerScene.sendPointerEvent(PointerEventType.Move, pointer)
+                        shot()
+                    }
+                }
+                suspend fun drag(to: Offset, frames: Int) {
+                    pickerScene.sendPointerEvent(PointerEventType.Press, pointer)
+                    glide(to, frames)
+                    pickerScene.sendPointerEvent(PointerEventType.Release, pointer)
+                }
+                pickerScene.sendPointerEvent(PointerEventType.Move, pointer)
+                repeat(90) { time += frame; pickerScene.render(time).close(); yield() }
+                shot(900.0, keep = true)
+                glide(PICKER_START, 8); drag(PICKER_SOFT, 12)
+                glide(PICKER_HUE_START, 7); drag(PICKER_HUE_END, 30)
+                shot(700.0, keep = true)
+                check(Appearance.accents[AccentArea.Highlight] != null) { "the drag did not pick a colour" }
+                glide(PICKER_APPLY, 9)
+                pickerScene.sendPointerEvent(PointerEventType.Press, pointer); pickerScene.sendPointerEvent(PointerEventType.Release, pointer)
+                repeat(6) { shot() }
+                check(!picking.value) { "Apply was not clicked" }
+                shot(1800.0, keep = true)
+                pickerClip.finish()
+            } finally { pickerScene.close() }
         } finally {
             Appearance.preview(false)
             workspace.close(); scope.cancel()
         }
+    }
+
+    /** Where the pointer goes, in window pixels. The checks above fail if the dialogs move away from these. */
+    private companion object {
+        val PICKER_START = Offset(1030f, 280f)
+        val PICKER_SOFT = Offset(755f, 280f)
+        val PICKER_HUE_START = Offset(618f, 467f)
+        val PICKER_HUE_END = Offset(912f, 467f)
+        val PICKER_APPLY = Offset(921f, 768f)
     }
 }

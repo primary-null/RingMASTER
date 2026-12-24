@@ -685,7 +685,7 @@ object Shortcuts {
     }
 }
 
-/** The app icon (design/icon/make_final.py): the detailed emblem for the window, the small-size cut for the title bar. */
+/** The app icon (design/icon/final): the emblem for the window, a bolder cut for small sizes, and the tipped hat for greetings. */
 object AppIcon {
     private fun load(name: String): androidx.compose.ui.graphics.painter.Painter {
         val bytes = AppIcon::class.java.getResourceAsStream("/$name")!!.use { it.readBytes() }
@@ -693,4 +693,5 @@ object AppIcon {
     }
     val large by lazy { load("ringmaster-icon.png") }
     val small by lazy { load("ringmaster-icon-small.png") }
+    val tipped by lazy { load("ringmaster-icon-tipped.png") }
 }

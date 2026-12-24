@@ -468,6 +468,15 @@ internal fun inMcpDirectory(test: (Path) -> Unit) {
     try {
         test(dir)
     } finally {
-        dir.deleteRecursively()
+        // Windows refuses to delete a file that a background writer, such as the activity log, still has open.
+        for (attempt in 1..50) {
+            try {
+                dir.deleteRecursively()
+                break
+            } catch (busy: java.nio.file.FileSystemException) {
+                if (attempt == 50) throw busy
+                Thread.sleep(100)
+            }
+        }
     }
 }

@@ -343,7 +343,7 @@ private val ConnectPanelWidth = 520.dp
 
 /** The app emblem, still. The empty state used to spin a radar forever although nothing was being scanned. */
 @Composable private fun EmptyRadar() {
-    androidx.compose.foundation.Image(AppIcon.large, contentDescription = null, modifier = Modifier.size(56.dp))
+    androidx.compose.foundation.Image(AppIcon.tipped, contentDescription = null, modifier = Modifier.size(56.dp))
 }
 
 @Composable private fun DeleteConfirmation(profile: ConnectionProfile, active: Boolean, desk: ProfileDesk) {

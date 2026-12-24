@@ -179,7 +179,12 @@ class OpenSshScenesTest {
         assertTrue("Type the user to sign in as." in t, "$t")
     }) { s -> VpnScreen(s, "https://100.64.0.10:8006", emptyList()) {} }
 
-    @Test fun browserModeOffersNoTerminalOnTheHost() = scenes("browser", host = AppHost(web = true, hostActions = true), session = peerSession, check = {
+    @Test fun browserModeOffersNoTerminalOnTheHost() = scenes("browser", host = AppHost(web = true, hostActions = true), session = peerSession, prepare = {
+        // Browser mode has no TailnetSsh status to wait for, so wait for the page to finish reading.
+        var waited = 0
+        while (texts().any { it.startsWith("Reading tunnels") } && waited++ < 400) { delay(25); frames() }
+        assertTrue(waited < 400, "the page was still reading tunnels after 10 seconds")
+    }, check = {
         val t = texts()
         assertFalse(t.any { it.equals("Open SSH", true) }, "$t")
         assertTrue(t.any { it.startsWith("Open SSH starts a terminal on the computer RingMASTER runs on") }, "$t")
