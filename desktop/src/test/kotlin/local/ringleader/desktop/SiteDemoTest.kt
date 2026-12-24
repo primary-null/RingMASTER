@@ -80,6 +80,10 @@ class SiteDemoTest {
         for (page in listOf("Storage", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules")) {
             add(Stop(page.lowercase().replace(' ', '-'), if (page == "Tools") "Network tools" else page, "rail:$page"))
         }
+        add(Stop("updates", "Node updates", "rail:Updates"))
+        add(Stop("updates-node-a", "demo-node-a: updates", "rail:Updates", "Review#0"))
+        add(Stop("updates-node-b", "demo-node-b: updates", "rail:Updates", "Review#1"))
+        add(Stop("updates-node-c", "demo-node-c: updates", "rail:Updates", "Details"))
         add(Stop("radios-wifi", "Radios: Wi-Fi", "rail:Radios", "Wi-Fi"))
         add(Stop("lens-cpu", "Cluster CPU", "rail:Fleet", "lens:0"))
         add(Stop("lens-network", "Cluster network", "rail:Fleet", "lens:1"))
@@ -91,6 +95,9 @@ class SiteDemoTest {
     private fun List<StageControl>.named(step: String): StageControl? = when {
         step.startsWith("rail:") -> firstOrNull { it.rail && it.label == step.removePrefix("rail:") }
         step.startsWith("lens:") -> filter { !it.rail && "Open large" in it.texts }.getOrNull(step.removePrefix("lens:").toInt())
+        // The same button on several rows, told apart by its row.
+        '#' in step -> filter { !it.rail && it.texts.any { t -> t.equals(step.substringBefore('#'), ignoreCase = true) } }
+            .getOrNull(step.substringAfter('#').toInt())
         step.startsWith("tab:") -> step.removePrefix("tab:").let { name -> lastOrNull { !it.rail && it.texts == listOf(name.uppercase()) } ?: named(name) }
         else -> filter { !it.rail && it.texts.any { t -> t.equals(step, ignoreCase = true) } }.maxByOrNull { it.bounds.width * it.bounds.height }
     }
@@ -172,8 +179,8 @@ class SiteDemoTest {
         }
         val stops = known.values.toList()
         val names = stage.workspace.state.value.overview!!.guests.map { it.name }.toSet()
-        val steps = stops.flatMap { it.path.toList() }.map { it.substringAfter(':') }.toSet() +
-            setOf("Appearance", "Map", "Done", "Summary", "Open console", "\u2039 Fleet", "\u2715")
+        val steps = stops.flatMap { it.path.toList() }.map { it.substringAfter(':').substringBefore('#') }.toSet() +
+            setOf("Appearance", "Map", "Done", "Summary", "Open console", "\u2039 Fleet", "\u2190 All nodes", "\u2715")
         // The same control on sister screens (the side bar, the guest list, the console list) is worked once.
         val worked = HashMap<String, Stop?>()
         suspend fun once(key: String, work: suspend () -> Stop?): Stop? = if (key in worked) worked[key] else work().also { worked[key] = it }

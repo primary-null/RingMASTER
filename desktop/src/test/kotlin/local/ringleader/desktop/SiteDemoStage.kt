@@ -120,6 +120,7 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         "VPN" -> VpnScreen(vpn, null, emptyList()) {}
         "Tools" -> ToolsScreen(tools)
         "Under the Hood" -> UnderTheHoodScreen(state)
+        "Updates" -> NodeUpdatesScreen(state, workspace, {})
         "Schedules" -> SchedulesContent(schedules.engine, null, TrayStatus.Installed, true, {}, now = { schedules.now })
         else -> {
             val deskSession by deskWorkspace.state.collectAsState()
@@ -150,7 +151,9 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         repeat(100) {
             val s = workspace.state.value
             val reading = s.loading || s.inspectionLoading || s.chartHistoryLoading || s.detailsLoading || s.nodeStatusLoading
-            if (!reading && s.consoleStillBusy.isEmpty()) return
+            val nodes = workspace.nodeMaintenance.updates.overview.value.nodes.values
+            val listing = nodes.any { it.updates.loading || it.versions.loading || it.security?.done == false }
+            if (!reading && !listing && s.consoleStillBusy.isEmpty()) return
             frame(); delay(10)
         }
     }

@@ -178,7 +178,7 @@ internal class SiteDemoFleet(val now: Instant) {
             vncGateway = object : VncConsoleGateway {
                 override suspend fun open(connection: Connection, guest: Guest) = pictureSession(1024, 640, consolePixels(guest))
             },
-            taskLogGateway = SampleTaskLog(), permissionsGateway = SamplePermissions(), nodeToolsGateway = SampleNodeTools(),
+            taskLogGateway = SampleTaskLog(), permissionsGateway = SamplePermissions(), nodeToolsGateway = SiteDemoNodeTools(),
             storageContentGateway = SampleStorageContent(shelf), storageGateway = SampleStorage(clock), createGateway = sampleCreateGateway(shelf),
             storageActionGateway = SampleStorageActions(shelf), trustSource = { null },
             fleetRadioSource = SampleFleetRadioSource(), guestRadioGateway = SampleGuestRadioGateway(clock))
@@ -206,4 +206,14 @@ internal class SiteDemoFleet(val now: Instant) {
         override suspend fun probe(guest: Guest) = demoGuestProbe(now)
         override suspend fun wifiScan(guest: Guest) = demoWifiPanel(demoWorkbench.key, now)
     }
+}
+
+/** Three nodes in three states: a new kernel and a security fix, two small updates, and nothing to do. */
+private class SiteDemoNodeTools(private val sample: NodeToolsGateway = SampleNodeTools()) : NodeToolsGateway by sample {
+    override suspend fun updates(connection: Connection, node: String) = when (node) {
+        "demo-node-a" -> samplePackageUpdates
+        "demo-node-b" -> samplePackageUpdates.filter { it.name == "curl" || it.name == "tzdata" }
+        else -> emptyList()
+    }
+    override suspend fun cluster(connection: Connection) = ClusterHealth(true, true, 3, 3, "demo-node-a")
 }
