@@ -19,9 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: debian, image: 'debian:13' }
-          - { os: ubuntu, image: 'ubuntu:26.04' }
-          - { os: fedora, image: 'fedora:45' }
           - { os: arch, image: 'archlinux:base-devel' }
     steps:
       - name: Install the tools
