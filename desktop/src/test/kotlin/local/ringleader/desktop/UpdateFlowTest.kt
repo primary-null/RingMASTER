@@ -96,6 +96,12 @@ class UpdateFlowTest {
         assertEquals(emptyList(), found())
     }
 
+    @Test fun startedLaunchersDoNotInheritTheLauncherMark() {
+        fun marked() = ProcessBuilder("app").apply { environment()[LAUNCHER_MARK] = "/opt/ringmaster/bin/ringmaster" }
+        assertEquals(marked().environment() - LAUNCHER_MARK, marked().withoutLauncherMark("Linux").environment().toMap())
+        assertEquals(marked().environment().toMap(), marked().withoutLauncherMark("Windows 11").environment().toMap())
+    }
+
     @Test fun installerExitsHavePlainRecoveryGuidance() {
         assertEquals(UpdateInstallerResult.Installed, resolveInstallerExit(true, 0) { "" })
         assertEquals(UpdateInstallerResult.RebootRequired, resolveInstallerExit(true, 3010) { "" })
