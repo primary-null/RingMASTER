@@ -82,7 +82,7 @@ val DarkPalette = TechPalette(false,
     ink = Color(0xFFF0F1EE), muted = Color(0xFF939B97), amber = Color(0xFFFF9800), green = Color(0xFF69F0AE), red = Color(0xFFFF7772),
     onAccent = Color(0xFF050505), amberWash = Color(0xFF2B2216))
 
-// Toned down one step (owner, 2026-11-11): panels were near white and glared on large screens. Accents and muted text
+// Toned down one step: panels were near white and glared on large screens. Accents and muted text
 // were deepened with the grounds so every text/ground pair keeps at least its earlier WCAG contrast.
 val LightPalette = TechPalette(true,
     canvas = Color(0xFFCDD1D5), black = Color(0xFFC6CACF), panel = Color(0xFFDFE2E5), raised = Color(0xFFD3D7DB), edge = Color(0xFF9EA4AB),
@@ -90,7 +90,7 @@ val LightPalette = TechPalette(true,
     onAccent = Color(0xFFFFFFFF), amberWash = Color(0xFFEBD6BF))
 
 /**
- * Pitch Black (owner, 2026-11-11): true black window, panels and wells for OLED screens, so unlit pixels stay off.
+ * Pitch Black: true black window, panels and wells for OLED screens, so unlit pixels stay off.
  * Panels are told apart by their edges, a touch brighter than Dark's; one barely lifted shade marks surfaces that sit on
  * top (selected rows, menus, dialogs). Text and accents keep the Dark values, which read even stronger on black.
  */

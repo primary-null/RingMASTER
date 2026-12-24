@@ -60,7 +60,7 @@ class ExprContext(
 class ExprError(message: String) : IllegalArgumentException(message)
 
 /**
- * The extraction language of service templates (design §4.2): RFC 6901 JSON Pointer plus a closed set of pure, total
+ * The extraction language of service templates: RFC 6901 JSON Pointer plus a closed set of pure, total
  * functions. No variables, loops, lambdas, regular expressions or access to anything but the declared responses.
  *
  * ```

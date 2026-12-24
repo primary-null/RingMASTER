@@ -63,6 +63,64 @@ class NodeUpdateCenterTest {
         }
     }
 
+    @Test fun aReviewOpenedBeforeTheListIsReadWaitsForIt() = runTest {
+        token().use { connection ->
+            val center = center(Tools(), connection)
+            center.review("node-a"); runCurrent()
+            assertNull(center.overview.value.nodes["node-a"]?.security)
+            center.load("node-a"); center.review("node-a")
+            assertNull(center.overview.value.nodes["node-a"]?.security)
+            runCurrent(); center.review("node-a"); runCurrent()
+            assertEquals(setOf("openssl"), center.overview.value.nodes["node-a"]?.security?.packages)
+        }
+    }
+
+    @Test fun aNodeThatStartedAgainIsReadAgain() = runTest {
+        token().use { connection ->
+            var now = Instant.EPOCH.plusSeconds(100_000)
+            var uptime = 50_000L
+            var kernel = "6.14.8-2-pve"
+            val tools = object : Tools() {
+                override suspend fun versions(connection: Connection, node: String) = NodeVersions("9.2", kernel, "6.14.11-4-pve")
+            }
+            val center = NodeUpdateCenter(this, {
+                state.copy(overview = Overview(1, emptyList(), members = listOf(member("node-a").copy(uptimeSeconds = uptime))))
+            }, { connection }, { _, _ -> null }, { error("Unexpected expiry") }, tools) { now }
+            fun row() = assertNotNull(center.overview.value.nodes["node-a"])
+            center.loadAll(); runCurrent()
+            center.restartSent("node-a")
+            now = now.plusSeconds(30); uptime += 30
+            center.noticeRestarts(); runCurrent()
+            assertTrue(row().restarting); assertEquals(1, tools.asked.size)
+            now = now.plusSeconds(200); uptime = 20; kernel = "6.14.11-4-pve"
+            center.noticeRestarts(); runCurrent()
+            assertTrue(row().restarting, "a node that only just started is given a moment")
+            now = now.plusSeconds(40); uptime = 60
+            center.noticeRestarts(); runCurrent()
+            assertFalse(row().restarting); assertEquals(false, row().versions.value?.restartNeeded)
+            now = now.plusSeconds(10); uptime = 70
+            center.noticeRestarts(); runCurrent()
+            assertEquals(2, tools.asked.size)
+        }
+    }
+
+    @Test fun votesDecideTheQuorumNotTheNumberOfNodes() {
+        fun status(vararg online: Int) = """{"data":[{"type":"cluster","quorate":1},""" +
+            online.withIndex().joinToString { (i, up) -> """{"type":"node","name":"n$i","online":$up}""" } + "]}"
+        fun config(vararg votes: Int) = """{"data":[""" + votes.withIndex().joinToString { (i, n) -> """{"node":"n$i","quorum_votes":"$n"}""" } + "]}"
+        val none = """{"data":{}}"""
+        fun kept(votes: ClusterVotes?) = ClusterHealth(true, true, 2, 2, null, votes).keepsQuorumWithout("n0")
+        assertEquals(false, kept(parseClusterVotes(status(1, 1), config(1, 1), none)))
+        assertEquals(true, kept(parseClusterVotes(status(1, 1), config(1, 1), """{"data":{"Algorithm":"Fifty-Fifty split","State":"Connected"}}""")))
+        assertEquals(false, kept(parseClusterVotes(status(1, 1), config(1, 1), """{"data":{"Algorithm":"Fifty-Fifty split","State":"Connecting"}}""")))
+        assertEquals(false, kept(parseClusterVotes(status(1, 1, 1), config(3, 1, 1), none)))
+        assertEquals(4, parseClusterVotes(status(1, 1, 1), config(1, 1, 1), """{"data":{"Algorithm":"LMS","State":"Connected"}}""")?.without("n0"))
+        assertNull(parseClusterVotes(status(1, 1), config(1), none))
+        assertNull(kept(null))
+        assertEquals(true, ClusterHealth(true, true, 3, 3, null).keepsQuorumWithout("n0"))
+        assertEquals(true, ClusterHealth(false, true, 1, 1, null).keepsQuorumWithout("n0"))
+    }
+
     @Test fun anExpiredSessionIsReportedOnceWithItsEpoch() = runTest {
         token().use { connection ->
             val expired = mutableListOf<Long>()

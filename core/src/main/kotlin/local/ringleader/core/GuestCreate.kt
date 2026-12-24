@@ -4,11 +4,7 @@ package local.ringleader.core
  * Creating a VM or a container: the draft the wizard edits, the frozen request, the encoders that turn a draft into the
  * exact parameters the Proxmox VE web interface would send, the validation rules, and the defaults and dependencies.
  *
- * Specification: reviews/2026-11-12-round3/C0-CREATE-GUEST-DESIGN.md sections 6.2 to 6.5, with the maintainer decisions
- * in C1-CREATE-GUEST-BUILD.md. Proxmox facts: C0-CREATE-GUEST-RESEARCH.md (R§n below).
- *
- * Phase A0 (this file's first version) fixes the types and the signatures. Every function marked `TODO("phase A")` is
- * pure: it reads only its arguments and never sends anything. Secrets are never part of a draft, a request or a parameter.
+ * Every function here is pure: it reads only its arguments and never sends anything. Secrets are never part of a draft, a request or a parameter.
  */
 
 /** The kind of guest being created. Elsewhere in RingMASTER the kind strings stay "VM" and "Container" ([guestKind]). */
@@ -139,10 +135,10 @@ object CreateFields {
 // 6.2 Data classes: the VM draft
 // Numbers are kept as the typed String so validation can name the exact problem. A blank String means "not set": the
 // encoders send nothing for it and the server default applies. Defaults are the Proxmox 9.x wizard defaults for a Linux
-// guest on x86_64 (R§4); defaultVmDraft / applyOsDefaults adjust them for the node, the OS type and the architecture.
+// guest on x86_64; defaultVmDraft / applyOsDefaults adjust them for the node, the OS type and the architecture.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** A disk bus. [prefix] is the parameter key prefix; [maxIndex] the highest device number Proxmox allows (R§4.4). */
+/** A disk bus. [prefix] is the parameter key prefix; [maxIndex] the highest device number Proxmox allows. */
 enum class DiskBus(val prefix: String, val maxIndex: Int) {
     Ide("ide", 3), Sata("sata", 5), Scsi("scsi", 30), Virtio("virtio", 15),
 }
@@ -157,7 +153,7 @@ sealed interface DiskSource {
     data class Import(val fromVolid: String, val targetStorage: String) : DiskSource
 }
 
-/** The eight bandwidth limits of one disk, as typed. Null or blank = unlimited, not sent (R§4.4 Bandwidth). */
+/** The eight bandwidth limits of one disk, as typed. Null or blank = unlimited, not sent. */
 data class DiskLimits(
     val mbpsRd: String? = null,
     val mbpsWr: String? = null,
@@ -291,7 +287,7 @@ data class VmDraft(
     val cpuType: String = "x86-64-v2-AES",
     val vcpus: String = "",
     val cpuLimit: String = "",
-    /** Only root@pam may set it (R§7.4); the field is disabled otherwise. */
+    /** Only root@pam may set it; the field is disabled otherwise. */
     val affinity: String = "",
     val cpuUnits: String = "",
     /** Sent as `numa=0` even when untouched, as the web interface does. */
@@ -382,7 +378,7 @@ data class CtNic(
 
 /**
  * What the user is typing in the container wizard. The root password, its confirmation and the SSH keys are not here:
- * they stay in the wizard's text field states and travel only as [CreateSecrets] (design section 7).
+ * they stay in the wizard's text field states and travel only as [CreateSecrets].
  */
 data class CtDraft(
     val node: String,
@@ -415,7 +411,7 @@ data class CtDraft(
 // 6.2 The frozen request
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** One parameter value: a JSON string, a JSON number or a JSON boolean in the request body (R§7.3). */
+/** One parameter value: a JSON string, a JSON number or a JSON boolean in the request body. */
 sealed interface CreateValue {
     data class Text(val value: String) : CreateValue
     data class Int(val value: Long) : CreateValue
@@ -560,7 +556,7 @@ fun encodeTpm(tpm: TpmState): String = (listOf(tpm.volume ?: "${tpm.storage}:1",
 
 /**
  * `net0` of a VM: `virtio,bridge=vmbr0,firewall=1`; with MAC and VLAN `virtio=02:00:00:00:00:01,bridge=vmbr0,tag=20,firewall=1`;
- * order `model[=mac], bridge, tag, firewall, rate, queues, link_down, mtu` (R§4.7).
+ * order `model[=mac], bridge, tag, firewall, rate, queues, link_down, mtu`.
  */
 fun encodeVmNic(nic: VmNic): String = listOfNotNull(nic.model + nic.mac.takeIf { it.isNotBlank() }?.let { "=$it" }.orEmpty(),
     nic.bridge.takeIf { it.isNotBlank() }?.let { "bridge=$it" }, opt("tag", nic.vlan), if (nic.firewall) "firewall=1" else null,
@@ -680,13 +676,13 @@ fun createParamLines(params: List<CreateParam>, secrets: SecretState, start: Boo
 fun createBody(request: CreateRequest, secrets: CreateSecrets): ByteArray = encodeCreateForm(request, secrets)
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 6.4 Validation (pure). Messages are the plain sentences of design section 3. An empty map means valid.
+// Validation (pure). Messages are plain sentences. An empty map means valid.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Every rule of design 6.4 for a VM draft. */
+/** Every rule for a VM draft. */
 fun validateVm(draft: VmDraft, ctx: CreateContext): Map<FieldId, String> = validateVmFields(draft, ctx)
 
-/** Every rule of design 6.4 for a container draft, except the secrets ([validateCtSecrets]). */
+/** Every rule for a container draft, except the secrets ([validateCtSecrets]). */
 fun validateCt(draft: CtDraft, ctx: CreateContext): Map<FieldId, String> = validateCtFields(draft, ctx)
 
 /**
@@ -704,7 +700,7 @@ fun freezeVm(draft: VmDraft, ctx: CreateContext): FreezeResult = validateVm(draf
 fun freezeCt(draft: CtDraft, ctx: CreateContext): FreezeResult = validateCt(draft, ctx).let { if (it.isNotEmpty()) FreezeResult.Invalid(it) else FreezeResult.Ready(CreateRequest(NewGuestKind.Container, draft.node, draft.vmid.toInt(), draft.hostname, ctCreateParams(draft, ctx))) }
 
 /**
- * The draft field a server error key belongs to (design 4.4): `vmid` → [CreateFields.VMID], `scsi0` → `disks.scsi0`,
+ * The draft field a server error key belongs to: `vmid` → [CreateFields.VMID], `scsi0` → `disks.scsi0`,
  * `ide2` → [CreateFields.INSTALL], `efidisk0` → [CreateFields.EFI], `net0` → [CreateFields.NIC], `password` →
  * [CreateFields.PASSWORD], and so on. Null for a key the form has no field for: it goes to the "Server said" panel.
  * `storage` is resolved by the caller against the disk rows.
@@ -725,19 +721,19 @@ fun createErrorTarget(serverKey: String): FieldId? = when (serverKey) {
 // 6.5 Defaults and dependencies (pure). A dependent change never overwrites a field in `touched`.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The Proxmox defaults for a new VM on [node] (R§4), adjusted for the host architecture and the first `images` storage. */
+/** The Proxmox defaults for a new VM on [node], adjusted for the host architecture and the first `images` storage. */
 fun defaultVmDraft(node: String, ctx: CreateContext): VmDraft = applyOsDefaults(VmDraft(node, isoStorage = ctx.storages.firstOrNull { "iso" in it.content }?.id.orEmpty(), disks = listOf(VmDisk(source = DiskSource.New(ctx.storages.firstOrNull { "images" in it.content }?.id.orEmpty())))), "l26", if (ctx.hostArch == "aarch64") "aarch64" else null).draft
 
-/** The Proxmox defaults for a new container on [node] (R§5), with the first `rootdir` and `vztmpl` storages. */
+/** The Proxmox defaults for a new container on [node], with the first `rootdir` and `vztmpl` storages. */
 fun defaultCtDraft(node: String, ctx: CreateContext): CtDraft = CtDraft(node, templateStorage = ctx.storages.firstOrNull { "vztmpl" in it.content }?.id.orEmpty(), mounts = listOf(CtMount(source = MountSource.New(ctx.storages.firstOrNull { "rootdir" in it.content }?.id.orEmpty()))))
 
 /**
- * Re-apply the OS defaults of R§4.10 (and R§4.9 for [arch]) to untouched fields: `l26` → scsi / virtio /
+ * Re-apply the OS defaults (and those for [arch]) to untouched fields: `l26` → scsi / virtio /
  * virtio-scsi-single; `win11` → q35, ovmf, TPM v2.0, 4096 MiB, ide disk, e1000; `w2k` → rtl8139, lsi.
  */
 fun applyOsDefaults(draft: VmDraft, osType: String, arch: String?): Applied<VmDraft> = applyCreateOsDefaults(draft, osType, arch)
 
-/** Switch the guest architecture (R§4.9): ARM → virt, OVMF only, scsi2 install disc, `host` CPU, no IDE, TPM v2.0 only. */
+/** Switch the guest architecture: ARM → virt, OVMF only, scsi2 install disc, `host` CPU, no IDE, TPM v2.0 only. */
 fun applyArch(draft: VmDraft, arch: String?): Applied<VmDraft> = applyCreateOsDefaults(draft, draft.osType, arch)
 
 /** Turn the Windows VirtIO driver disc on or off; on also sets the first disk to SCSI and the NIC to VirtIO (as Proxmox does). */
@@ -754,7 +750,7 @@ fun applyStorage(disk: VmDisk, storage: StorageChoice): VmDisk = disk.copy(sourc
  */
 fun applyBus(disk: VmDisk, bus: DiskBus, scsiHw: String?): VmDisk = disk.copy(bus = bus, ioThread = bus == DiskBus.Virtio || (bus == DiskBus.Scsi && scsiHw == "virtio-scsi-single"), ssd = disk.ssd && bus != DiskBus.Virtio, readOnly = disk.readOnly && bus in listOf(DiskBus.Scsi, DiskBus.Virtio))
 
-/** The disk "Add disk" creates: the first free slot on the most used bus, ties broken by the OS bus priority (R§4.4). Null when no slot is free. */
+/** The disk "Add disk" creates: the first free slot on the most used bus, ties broken by the OS bus priority. Null when no slot is free. */
 fun nextFreeDisk(draft: VmDraft): VmDisk? = run {
     val buses = (if (draft.arch == "aarch64") listOf(DiskBus.Scsi, DiskBus.Sata, DiskBus.Virtio) else if (draft.osType == "l26") listOf(DiskBus.Scsi, DiskBus.Virtio, DiskBus.Sata, DiskBus.Ide) else listOf(DiskBus.Ide, DiskBus.Sata, DiskBus.Scsi, DiskBus.Virtio)).filter { draft.arch != "aarch64" || it != DiskBus.Ide }.sortedByDescending { bus -> draft.disks.count { it.bus == bus } }
     val used = draft.disks.map { it.key } + listOfNotNull(draft.install.slot, draft.driverDisc?.slot)

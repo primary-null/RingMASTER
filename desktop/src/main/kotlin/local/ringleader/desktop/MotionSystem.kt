@@ -37,7 +37,7 @@ import org.jetbrains.skiko.GraphicsApi
 import kotlin.math.roundToInt
 
 /*
- * RingMASTER motion system (design brief: reports/Motion design and animation tech.md).
+ * RingMASTER motion system.
  *
  *  - tokens: durations, easing curves and springs (plain spring() values; no Material 3 MotionScheme, it is alpha)
  *  - tiers:  Full (GPU renderer), Lite (software renderer), Reduced (Reduce motion, explicit or from the operating system)

@@ -71,19 +71,24 @@ class NodeGuestMovesTest {
     }
 
     private inner class Moves(
-        val events: MutableList<String>, val arrives: (Int) -> Boolean = { true }, val left: Set<Int> = emptySet(),
+        val events: MutableList<String>, val arrives: (Int) -> Boolean = { true }, val left: List<Guest> = emptyList(),
+        val lastLook: () -> Unit = {},
     ) : GuestMoveGateway {
+        private var looks = 0
         override suspend fun facts(connection: Connection, guest: Guest) = GuestMoveFacts(setOf("ceph"))
         override suspend fun move(connection: Connection, move: GuestMove): String {
             events += "move ${move.guest.id} ${move.target}"
             return sampleUpid("qmigrate", move.guest.id.toString(), "node-a")
         }
         override suspend fun runsOn(connection: Connection, guest: Guest, node: String) = arrives(guest.id)
-        override suspend fun running(connection: Connection, node: String) = left
+        // The first look fills the dialog, the second comes right before the restart.
+        override suspend fun running(connection: Connection, node: String): List<Guest> =
+            if (looks++ == 0) listOf(guest(100), guest(101)) else { lastLook(); left }
     }
 
     private fun run(
-        moves: (MutableList<String>) -> GuestMoveGateway, task: PowerPhase = PowerPhase.Succeeded, stopAt: Int? = null,
+        moves: (MutableList<String>, () -> Unit) -> GuestMoveGateway, task: PowerPhase = PowerPhase.Succeeded, stopAt: Int? = null,
+        withPlan: Boolean = true, shown: Set<Int> = emptySet(),
         check: (events: List<String>, result: NodeMaintenanceStatus) -> Unit,
     ) = runTest {
         Connection(origin, "fixture@pve!test", "fixture-only", "").use { connection ->
@@ -95,38 +100,79 @@ class NodeGuestMovesTest {
                     if (parseServerUpid(upid)?.subjectId == stopAt?.toString()) workbench.stopMoves()
                     PowerTaskStatus(task, "fixture failure")
                 },
-                restart = { _, node -> events += "restart $node" }, guestMoves = moves(events))
+                restart = { _, node -> events += "restart $node" }, guestMoves = moves(events) { workbench.stopMoves() })
             workbench.moves.load("node-a"); runCurrent()
             val plan = assertNotNull(workbench.moves.plan.value.value)
             assertEquals(2, plan.moving.size)
-            workbench.restart(assertNotNull(workbench.capture("node-a", NodeMaintenanceAction.Restart)), plan)
+            workbench.restart(assertNotNull(workbench.capture("node-a", NodeMaintenanceAction.Restart)), shown, plan.takeIf { withPlan })
             advanceUntilIdle()
             check(events, assertNotNull(workbench.result.value))
         }
     }
 
-    @Test fun movesOneByOneThenRestarts() = run({ Moves(it) }) { events, result ->
+    @Test fun movesOneByOneThenRestarts() = run({ it, _ -> Moves(it) }) { events, result ->
         assertEquals(listOf("move 100 node-b", "move 101 node-b", "restart node-a"), events)
         assertFalse(result.error || result.running)
     }
 
-    @Test fun aFailedMoveCallsTheRestartOff() = run({ Moves(it) }, PowerPhase.Unsuccessful) { events, result ->
+    @Test fun aFailedMoveCallsTheRestartOff() = run({ it, _ -> Moves(it) }, PowerPhase.Unsuccessful) { events, result ->
         assertEquals(listOf("move 100 node-b"), events)
         assertTrue(result.error && "guest-100 did not move" in result.message && "not restarted" in result.message, result.message)
     }
 
-    @Test fun aGuestThatNeverArrivesCallsTheRestartOff() = run({ Moves(it, { id -> id == 100 }) }) { events, result ->
+    @Test fun aGuestThatNeverArrivesCallsTheRestartOff() = run({ it, _ -> Moves(it, { id -> id == 100 }) }) { events, result ->
         assertEquals(listOf("move 100 node-b", "move 101 node-b"), events)
         assertTrue(result.error && "Guests already moved: 1." in result.message, result.message)
     }
 
-    @Test fun aGuestThatAppearedMeanwhileCallsTheRestartOff() = run({ Moves(it, left = setOf(140)) }) { events, result ->
+    @Test fun aGuestThatAppearedMeanwhileCallsTheRestartOff() = run({ it, _ -> Moves(it, left = listOf(guest(140))) }) { events, result ->
         assertFalse(events.any { it.startsWith("restart") })
         assertTrue(result.error && "140" in result.message, result.message)
     }
 
-    @Test fun stoppingEndsAfterTheCurrentGuestWithoutARestart() = run({ Moves(it) }, stopAt = 100) { events, result ->
+    @Test fun stoppingEndsAfterTheCurrentGuestWithoutARestart() = run({ it, _ -> Moves(it) }, stopAt = 100) { events, result ->
         assertEquals(listOf("move 100 node-b"), events)
         assertTrue(result.error && result.message.startsWith("Stopped."), result.message)
+    }
+
+    @Test fun stoppingDuringTheLastCheckStillCounts() = run({ it, stop -> Moves(it, lastLook = stop) }) { events, result ->
+        assertEquals(listOf("move 100 node-b", "move 101 node-b"), events)
+        assertTrue(result.error && result.message.startsWith("Stopped. The guests were moved."), result.message)
+    }
+
+    @Test fun withoutMovesOnlyTheGuestsThatWereShownMayStop() {
+        val two = listOf(guest(100), guest(101))
+        run({ it, _ -> Moves(it, left = two) }, withPlan = false, shown = setOf(100, 101)) { events, result ->
+            assertEquals(listOf("restart node-a"), events); assertFalse(result.error)
+        }
+        run({ it, _ -> Moves(it, left = two + guest(102).copy(status = "unknown")) }, withPlan = false, shown = setOf(100, 101)) { events, result ->
+            assertTrue(events.isEmpty())
+            assertTrue(result.error && "guest-102 (102)" in result.message && "not restarted" in result.message, result.message)
+        }
+        run({ it, _ -> Moves(it, lastLook = { error("no answer") }) }, withPlan = false) { events, result ->
+            assertTrue(events.isEmpty() && result.error && "could not be checked" in result.message, result.message)
+        }
+    }
+
+    @Test fun thePlanCoversWhatTheNodeRunsNowNotTheOldInventory() = runTest {
+        Connection(origin, "fixture@pve!test", "fixture-only", "").use { connection ->
+            val state = state(listOf(guest(100, ha = "started"), guest(105)), member("node-a", 2), member("node-b", 1))
+            val moves = NodeGuestMoves(this, { state }, { connection }, { _, _ -> null }, { error("Unexpected expiry") }, Moves(mutableListOf()))
+            moves.load("node-a"); runCurrent()
+            val guests = assertNotNull(moves.plan.value.value).guests.map { it.guest }
+            assertEquals(listOf(100, 101), guests.map { it.id })
+            assertEquals("started", guests.first().haState)
+        }
+    }
+
+    @Test fun onlyAGuestKnownToBeStoppedIsLeftOut() {
+        Connection(origin, "fixture@pve!test", "fixture-only", "").use { connection ->
+            val guests = parseNodeGuests("""{"data":[{"vmid":100,"name":"a","status":"running","maxmem":2147483648},{"vmid":"101","status":"stopped"},
+                {"vmid":102,"status":"unknown"},{"vmid":103},{"vmid":104,"status":"running","template":1}]}""", connection, "node-a", "VM")
+            assertEquals(listOf(100 to "running", 102 to "unknown", 103 to "unknown"), guests.map { it.id to it.status })
+            assertEquals(2 * gib, guests.first().metrics?.memoryLimitBytes)
+        }
+        val state = state(listOf(guest(100).copy(status = "unknown")), member("node-a", 2), member("node-b", 1))
+        assertEquals("its state is not known", planGuestMoves(state, "node-a", mapOf(100 to shared)).staying.single().reason)
     }
 }

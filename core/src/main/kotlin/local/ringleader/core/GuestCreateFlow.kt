@@ -14,7 +14,7 @@ import java.util.UUID
  */
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Secrets (design section 7)
+// Secrets
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
@@ -152,7 +152,7 @@ class CreateConfirmation(
 }
 
 /**
- * Why this confirmation must not be sent now, or null. Every text ends "Nothing was sent.". Reasons (design 4.1 step 1):
+ * Why this confirmation must not be sent now, or null. Every text ends "Nothing was sent.". Reasons:
  * the connection epoch or origin changed, a PDM connection, the inventory is loading or stale, an
  * unresolved submission exists, another send is in flight, the node is no longer online in the overview, the ID now
  * belongs to a guest in the overview, or a container has neither a password nor a key.
@@ -175,13 +175,13 @@ fun createRefusal(confirmation: CreateConfirmation, state: WorkspaceState): Stri
 // 6.7 Availability and privilege hints
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Whether "New VM" / "New container" is enabled, and the plain reason when it is not (design 2.2). */
+/** Whether "New VM" / "New container" is enabled, and the plain reason when it is not. */
 data class CreateAvailability(val available: Boolean, val reason: String? = null) {
     init { require(available == (reason == null)) { "An unavailable control says why; an available one does not." } }
 }
 
 /**
- * The one rule the Fleet header, the node inspector and the keyboard shortcut share (design 2.2): not connected, PDM,
+ * The one rule the Fleet header, the node inspector and the keyboard shortcut share: not connected, PDM,
  * inventory loading or stale, an unresolved mutation, no `VM.Allocate` on `/vms` or any listed pool, no online node.
  * Unread permissions leave the controls enabled.
  */
@@ -200,11 +200,11 @@ fun createAvailability(state: WorkspaceState, kind: NewGuestKind): CreateAvailab
     CreateAvailability(reason == null, reason)
 }
 
-/** The node a new wizard starts on (design 2.1): the selected node, else the selected guest's node, else the first online node. Null when no node is online. */
+/** The node a new wizard starts on: the selected node, else the selected guest's node, else the first online node. Null when no node is online. */
 fun createStartNode(state: WorkspaceState): String? = state.overview?.members?.filter { it.status == "online" }?.let { nodes -> listOfNotNull(state.selectedNode, state.selected?.node).firstOrNull { n -> nodes.any { it.name == n } } ?: nodes.firstOrNull()?.name }
 
 /**
- * Plain warnings computed from the permission dump for this request (design 6.7, R§8), such as
+ * Plain warnings computed from the permission dump for this request, such as
  * "May lack VM.Config.Disk on /vms/105." or "This token may lack Datastore.AllocateSpace on local-lvm. The server will
  * refuse the disk.". They never block: the server decides.
  */
@@ -294,7 +294,7 @@ sealed interface CreateRead {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Outcomes (design 4, 5; maintainer decision D2)
+// Outcomes
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Whether the new guest is in the inventory yet, after the task ended (the resource list lags 2 to 10 s). */
@@ -403,7 +403,7 @@ sealed interface CreateResult {
     /**
      * The outcome is not known (lost reply, 3xx/5xx after sending, 200 without a matching UPID, a task that stopped
      * without an exit status): "… It was not sent again. Check the server before trying again." [check] is the
-     * "Check ID" read (design 4.5). [localId] is null when no submission was recorded.
+     * "Check ID" read. [localId] is null when no submission was recorded.
      */
     data class Unknown(
         override val kind: NewGuestKind, override val node: String, override val vmid: Int, val localId: String?,
@@ -412,7 +412,7 @@ sealed interface CreateResult {
 
 }
 
-/** After the task ends, quiet resource-list reads at these offsets until the new guest appears (design 5). */
+/** After the task ends, quiet resource-list reads at these offsets until the new guest appears. */
 val CREATE_APPEAR_READS_MS: List<Long> = listOf(3_000L, 6_000L, 10_000L, 15_000L)
 const val CREATE_APPEAR_DEADLINE_MS = 15_000L
 

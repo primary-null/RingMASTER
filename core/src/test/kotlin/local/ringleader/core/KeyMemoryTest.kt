@@ -11,7 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 /**
- * Owner decision B (2026-11-16): an approval remembers the server's public key (SPKI SHA-256) as well as the exact leaf.
+ * An approval remembers the server's public key (SPKI SHA-256) as well as the exact leaf.
  * TLS still requires the exact leaf; the key only lets the desk say "renewed with the same key".
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

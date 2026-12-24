@@ -22,7 +22,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * Owner decision A (2026-11-16): normal TLS trusts the bundled Java roots AND this computer's store. The "operating system
+ * Normal TLS trusts the bundled Java roots AND this computer's store. The "operating system
  * store" here is always a test store handed to [PlatformTrust]; no global JVM setting changes.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

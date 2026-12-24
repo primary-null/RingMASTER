@@ -99,7 +99,7 @@ data class PowerSubmission(
     val detail: String,
     val checkable: Boolean,
     val checking: Boolean = false,
-    /** A create whose outcome was unknown and whose ID a later read found free: it no longer blocks the session (design 4.5). */
+    /** A create whose outcome was unknown and whose ID a later read found free: it no longer blocks the session. */
     val resolvedByCheck: Boolean = false,
 ) {
     init {

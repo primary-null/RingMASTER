@@ -6,8 +6,7 @@ import java.time.ZoneOffset
 import kotlinx.serialization.json.*
 
 /*
- * The storage view's model (0.24, step 1). Pure: no I/O, no clock, no state. Built from the design in
- * reviews/2026-11-12-round3/ST0-STORAGE-DESIGN.md sections 1.1, 2.1, 5.2 and 5.3, on the research in ST0-STORAGE-RESEARCH.md.
+ * The storage view's model. Pure: no I/O, no clock, no state.
  *
  * Where each number comes from:
  *  - used and total: the recorded row from `/cluster/resources` (`disk`, `maxdisk`), the node's last pvestatd sample.
@@ -54,7 +53,7 @@ private val listedGuestPath = Regex("^/vms/([1-9][0-9]{0,8})$")
  * A guest privilege is checked on every guest in [guestIds], on every `/vms/{id}` path the dump lists, and on a generic
  * guest path; when the generic path lacks it, [HiddenPart.allGuests] is set.
  *
- * Not covered, as the design's table decides: a backup or disk volume whose name names no owner is shown only with
+ * Not covered, on purpose: a backup or disk volume whose name names no owner is shown only with
  * Datastore.Allocate. Such volumes are rare (vzdump and the disk allocators always name the owner) and are not reported.
  */
 fun storageVisibility(dump: PermissionDump?, storage: String, contentTypes: Set<String>, guestIds: List<Int>): StorageVisibility {
@@ -112,7 +111,7 @@ private fun guestList(ids: List<Int>): String = when {
 }
 
 /**
- * The plain sentence for one hidden part, as the design's section 1.2 words it. Guest IDs are in the text, so the page draws the
+ * The plain sentence for one hidden part. Guest IDs are in the text, so the page draws the
  * line through its showcase concealment. More than three guests become "on N guests".
  */
 fun hiddenPartText(part: HiddenPart): String {

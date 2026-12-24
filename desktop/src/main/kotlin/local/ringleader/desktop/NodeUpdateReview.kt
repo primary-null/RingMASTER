@@ -44,7 +44,7 @@ internal fun filterPackages(updates: List<PackageUpdate>, security: Set<String>,
     var starting by remember(member.name) { mutableStateOf<NodeMaintenanceConfirmation?>(null) }
     var checking by remember(member.name) { mutableStateOf<NodeMaintenanceConfirmation?>(null) }
     val free = status?.running != true && active == null
-    LaunchedEffect(member.name, row.updates.updatedAt) { maintenance.updates.review(member.name) }
+    LaunchedEffect(member.name, row.updates.updatedAt, row.updates.loading) { if (!row.updates.loading) maintenance.updates.review(member.name) }
     LaunchedEffect(member.name) { workspace.refreshTasks(force = true) }
     starting?.let { NodeUpdateConfirmationDialog(it, { starting = null }) { maintenance.startUpgrade(it); starting = null } }
     checking?.let { NodeUpdateConfirmationDialog(it, { checking = null }) { maintenance.check(it); checking = null } }
@@ -64,7 +64,8 @@ internal fun filterPackages(updates: List<PackageUpdate>, security: Set<String>,
     }
     MaintenanceStatusLine(status?.takeIf { it.node == member.name }, maintenance::stopMoves)
     ReadNotices(row.updates)
-    if (versions?.restartNeeded == true) TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution) {
+    if (row.restarting) Text("This node is restarting. It is read again when it is back.", color = Tech.Ink, fontSize = 14.sp)
+    if (versions?.restartNeeded == true && !row.restarting) TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution) {
         Text("Restart to use the new kernel", color = Tech.Ink, fontWeight = FontWeight.SemiBold)
         Text("Running ${versions.runningKernel}, installed ${versions.newestKernel}. If you pinned the older kernel, this is expected.",
             color = Tech.Muted, fontSize = 13.sp)
@@ -167,17 +168,18 @@ internal fun securityWords(scan: SecurityScan): String = when {
     var otp by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { wipeSecretInput(password) } }
     fun submit() {
+        if (password.text.isBlank()) return
         val secret = captureSecretInput(password) ?: return
         wipeSecretInput(password)
         confirm(secret, otp.ifBlank { null })
     }
     StorageDialog("Sign in as root@pam", close, actions = {
         TechAction("Cancel", onClick = close)
-        TechAction("Sign in and update", active = true, enabled = password.text.isNotEmpty(), onClick = ::submit)
+        TechAction("Sign in and update", active = true, enabled = password.text.isNotBlank(), onClick = ::submit)
     }) {
         Text("Used once to update $node. The password is not saved, and your connection stays as it is.", color = Tech.Ink)
         SecretInput(password, "Password for root@pam", onSubmit = ::submit)
-        TechField(otp, { otp = it.take(16) }, "One-time code, if you use one")
+        TechField(otp, { otp = it.filter { c -> !c.isWhitespace() }.take(64) }, "One-time code, if you use one")
         Text("Updating may affect this node's guests. You confirm the package changes in the next window.", color = Tech.Caution, fontSize = 13.sp)
     }
 }

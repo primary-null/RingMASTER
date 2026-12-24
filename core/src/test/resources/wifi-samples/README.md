@@ -14,5 +14,5 @@ address is locally administered (`02:00:00:...`), so nothing here identifies a p
 | `windows-location-off.jsonl` | A capture of `wifi/wifi-scan.ps1` on a Windows 11 computer with Location turned off, with the adapter name, address, GUID and PnP id replaced by invented ones. The timings and the Windows answers (`DeniedBySystem`, channel, signal) are as captured. |
 | `windows-scan-allowed.jsonl` | The lines the script prints when Windows allows scanning. Not a hardware capture: Location was off on the machine used, so this is written to the script's own output format and the WinRT property names (checked by reflection). |
 
-The tool outputs above are not hardware captures from a live radio: the lab has no Wi-Fi adapter. Where a parser reads a
+The tool outputs above are not hardware captures from a live radio. Where a parser reads a
 format, the fixture follows the tool's documented or published output.

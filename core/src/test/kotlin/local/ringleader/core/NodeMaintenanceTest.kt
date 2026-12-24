@@ -158,13 +158,71 @@ class NodeMaintenanceTest {
             val sent = mutableListOf<String>()
             val workbench = NodeMaintenance(
                 this, { WorkspaceState(connected = true, connectionEpoch = 1) }, { connection }, { MutationLeases() }, { _, _ -> null },
-                { error("Unexpected expiry") }, {}, restart = { _, node -> sent += node },
+                { error("Unexpected expiry") }, {}, restart = { _, node -> sent += node }, guestMoves = NoGuests(),
             )
-            workbench.restart(assertNotNull(workbench.capture(node, NodeMaintenanceAction.Check))); runCurrent()
+            workbench.restart(assertNotNull(workbench.capture(node, NodeMaintenanceAction.Check)), emptySet()); runCurrent()
             assertTrue(sent.isEmpty())
             val request = assertNotNull(workbench.capture(node, NodeMaintenanceAction.Restart))
-            workbench.restart(request); runCurrent(); workbench.restart(request); runCurrent()
+            workbench.restart(request, emptySet()); runCurrent(); workbench.restart(request, emptySet()); runCurrent()
             assertEquals(listOf(node), sent)
+            assertTrue(workbench.updates.overview.value.nodes[node]?.restarting == true)
+        }
+    }
+
+    private class NoGuests : GuestMoveGateway {
+        override suspend fun facts(connection: Connection, guest: Guest): GuestMoveFacts = error("unused")
+        override suspend fun move(connection: Connection, move: GuestMove): String = error("unused")
+        override suspend fun runsOn(connection: Connection, guest: Guest, node: String): Boolean = error("unused")
+        override suspend fun running(connection: Connection, node: String) = emptyList<Guest>()
+    }
+
+    @Test fun aClusterThatLostANodeMeanwhileIsNotLeftWithoutQuorum() = runTest {
+        token().use { connection ->
+            var online = 3
+            val sent = mutableListOf<String>()
+            val tools = object : NodeToolsGateway {
+                override suspend fun services(connection: Connection, node: String): List<NodeService> = error("unused")
+                override suspend fun syslog(connection: Connection, node: String, start: Int, limit: Int, service: String?): SyslogPage = error("unused")
+                override suspend fun network(connection: Connection, node: String): NodeNetworkReport = error("unused")
+                override suspend fun updates(connection: Connection, node: String): List<PackageUpdate> = error("unused")
+                override suspend fun cluster(connection: Connection) = ClusterHealth(true, true, online, 3, node)
+            }
+            val workbench = NodeMaintenance(
+                this, { WorkspaceState(connected = true, connectionEpoch = 1) }, { connection }, { MutationLeases() }, { _, _ -> null },
+                { error("Unexpected expiry") }, {}, restart = { _, node -> sent += node }, tools = tools, guestMoves = NoGuests(),
+            )
+            workbench.updates.review(node); runCurrent()
+            online = 2
+            workbench.restart(assertNotNull(workbench.capture(node, NodeMaintenanceAction.Restart)), emptySet()); runCurrent()
+            assertTrue(sent.isEmpty())
+            assertTrue(workbench.result.value?.message.orEmpty().contains("quorum"))
+            // What the dialog now shows is the smaller cluster, so confirming again is a decision, not an accident.
+            workbench.restart(assertNotNull(workbench.capture(node, NodeMaintenanceAction.Restart)), emptySet()); runCurrent()
+            assertEquals(listOf(node), sent)
+            // Confirmed before the dialog could say anything about the cluster: the check still happens.
+            workbench.updates.reset(); workbench.updates.review(node)
+            workbench.restart(assertNotNull(workbench.capture(node, NodeMaintenanceAction.Restart)), emptySet()); runCurrent()
+            assertEquals(listOf(node), sent)
+        }
+    }
+
+    @Test fun aRefusedUpgradeWipesTheRootSignIn() = runTest {
+        token().use { connection ->
+            var state = WorkspaceState(connected = true, connectionEpoch = 1)
+            val workbench = NodeMaintenance(this, { state }, { connection }, { MutationLeases() }, { _, _ -> null }, {}, {},
+                upgrade = { _, _, _ -> error("Unexpected termproxy") })
+            fun signIn() = SecretChars.copyOf("fixture-only").let { typed ->
+                try { assertNotNull(workbench.captureAsRoot(node, typed, null)) } finally { typed.close() }
+            }
+            val request = signIn()
+            state = state.copy(connectionEpoch = 2)
+            assertFailsWith<IllegalStateException> { workbench.openUpgrade(request) }
+            assertFailsWith<IllegalStateException> { assertNotNull(request.login).withSecret { it } }
+            val first = signIn(); val second = signIn()
+            workbench.startUpgrade(first); workbench.startUpgrade(second)
+            assertFailsWith<IllegalStateException> { assertNotNull(second.login).withSecret { it } }
+            assertEquals("fixture-only", assertNotNull(first.login).withSecret { it })
+            workbench.endUpgrade(first)
         }
     }
 

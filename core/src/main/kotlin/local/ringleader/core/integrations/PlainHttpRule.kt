@@ -85,7 +85,7 @@ sealed interface PlainHttpDecision {
 }
 
 /**
- * THE plain-HTTP rule (owner decision 2026-11-16, design §3.2). The one place it is decided; [ServiceWire] asks it on every
+ * THE plain-HTTP rule. The one place it is decided; [ServiceWire] asks it on every
  * connect with the address it is about to connect to, so a name that now resolves somewhere else is judged again.
  *
  * - No credential: allowed anywhere it can connect, marked "Unencrypted".

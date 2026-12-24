@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
 import java.io.File
 
 /**
- * The themes the certificate-trust screens are looked at under (owner, 2026-11-14: every screen in high contrast and under
+ * The themes the certificate-trust screens are looked at under (every screen in high contrast and under
  * the OS-theme previews): the two ordinary themes, the built-in high contrast, and a Windows contrast theme's own colours
  * (Desert, a light one). Each entry switches [Appearance] in memory only.
  */

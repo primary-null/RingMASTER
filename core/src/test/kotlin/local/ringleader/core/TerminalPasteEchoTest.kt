@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * N-05 against the real server's behaviour, modelled. On the lab host (2026-11-16) the console relay (termproxy running `pct
+ * N-05 against the real server's behaviour, modelled. On a real server the console relay (termproxy running `pct
  * console`) stopped for good once it was handed more input than it had echoed: 4,080 and 16,320 bytes sent at once came back whole, 32,720
  * bytes (two frames of 16 KiB) returned 3,752 bytes of echo and nothing after, and 96,000 bytes in frames of 512 left the shell silent too; with
  * the tty echo off 300 KiB went through whole. [Relay] is that behaviour in a few lines, so the pacing can be tested without a server: a paste

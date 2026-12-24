@@ -20,6 +20,8 @@ class UpgradeProgressTest {
     private val tail = "\r\nYour System is up-to-date\r\n\r\nSeems you installed a kernel update - Please consider rebooting\r\n" +
         "this node to activate the new kernel.\r\n\r\nstarting shell\r\nroot@node-a:~# "
 
+    private val notFully = "System not fully up to date (found 4 new packages)\r\n\r\nstarting shell\r\nroot@node-a:~# "
+
     private fun read(text: String) = UpgradeOutputReader().apply { feed(text) }.progress
 
     @Test fun aWholeUpgradeReadsTheSameInAnyChunks() {
@@ -71,7 +73,7 @@ class UpgradeProgressTest {
     }
 
     @Test fun abortAndErrorsEndAsFailed() {
-        assertEquals(UpgradePhase.Failed, read(head + ask + "n\r\nAbort.\r\nroot@node-a:~# ").phase)
+        assertEquals(UpgradePhase.Failed, read(head + ask + "n\r\nAbort.\r\n\r\n$notFully").phase)
         val broken = read(head + "dpkg: error processing package curl (--configure):\r\nErrors were encountered while processing:\r\n curl\r\n" +
             "E: Sub-process /usr/bin/dpkg returned an error code (1)\r\n")
         assertEquals(3, broken.errors.size)
@@ -82,6 +84,35 @@ class UpgradeProgressTest {
 
     @Test fun packagesHeldBackAreNotAFailure() =
         assertEquals(UpgradePhase.Done, read(head + packages + "System not fully up to date (found 2 new packages)\r\n").phase)
+
+    @Test fun anInterruptedUpdateIsNotAnUpdatedNode() {
+        assertEquals(UpgradePhase.Failed, read(head + ask + "^C\r\n$notFully").phase)
+        assertEquals(UpgradePhase.Failed, read(head + ask + "Y\r\nGet:1 http://x y z\r\n^C\r\n$notFully").phase)
+        val nothing = "Reading package lists... Done\r\n0 upgraded, 0 newly installed, 0 to remove and 4 not upgraded.\r\n"
+        assertEquals(UpgradePhase.Done, read(nothing + notFully).phase)
+        assertEquals(UpgradePhase.Done, read("Your System is up-to-date\r\n\r\nstarting shell\r\n").phase)
+    }
+
+    @Test fun oldPackageListsAreSaidPlainly() {
+        val old = read("\r\nYour package database is out of date. Please update that first.\r\n\r\nstarting shell\r\nroot@node-a:~# ")
+        assertEquals(UpgradePhase.Failed, old.phase)
+        assertTrue("three days" in old.errors.single())
+    }
+
+    @Test fun aShellOpenedFromAQuestionIsNotTheEnd() {
+        val question = "*** sshd_config (Y/I/N/O/D/Z) [default=N] ? "
+        val reader = UpgradeOutputReader()
+        val first = reader.feed(head + "Unpacking curl (8.14) over (8.13) ...\r\n" + question).question
+        reader.feed("Z\r\nType 'exit' when you're done.\r\nroot@node-a:/# ")
+        assertTrue(reader.progress.shellOpen); assertFalse(reader.progress.ended); assertNull(reader.quiet().question)
+        reader.feed("ls\r\nfile\r\nroot@node-a:/# exit\r\n")
+        assertFalse(reader.progress.ended)
+        val second = reader.feed(question).question
+        assertFalse(reader.progress.shellOpen)
+        assertEquals(first?.prompt, second?.prompt); assertTrue(first != second, "the same question asked again is a new one")
+        reader.feed("N\r\nSetting up curl (8.14) ...\r\n\r\nYour System is up-to-date\r\n")
+        assertEquals(UpgradePhase.Done, reader.progress.phase)
+    }
 
     @Test fun silenceIsNeverTheEnd() {
         val reader = UpgradeOutputReader()

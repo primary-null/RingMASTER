@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Assumptions
 
 /*
  * Network audit fixtures (2026-11-16). Local servers only: loopback, a throwaway self-signed key made with the JDK's keytool
- * (the same way the existing TLS tests do it), invented names, documentation addresses. Nothing here talks to a lab host.
+ * (the same way the existing TLS tests do it), invented names, documentation addresses. Nothing here talks to a real server.
  */
 
 /** A throwaway self-signed leaf: [pin] is its lower-case SHA-256, [server] serves it, [trusting] is a client context that trusts only it. */

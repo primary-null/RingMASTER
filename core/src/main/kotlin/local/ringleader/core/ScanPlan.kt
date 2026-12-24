@@ -4,7 +4,7 @@ package local.ringleader.core
 // take and why it is off or cannot be swept. The plan is built before anything is sent, shown to the person, and only a
 // press on Start sweeps what it ticks. Nothing here touches the network.
 //
-// Rules (owner, 2026-11-16):
+// Rules:
 // - On by default: the private networks of this computer's own cards (as before), private networks routed through its own
 //   tailnet, and the /24 around each saved connection, open connection and earlier Proxmox hit when it is private.
 // - Listed, off by default: a network on a card Windows calls Public, other VPN or static routes to private networks, the

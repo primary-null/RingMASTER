@@ -7,7 +7,9 @@ enum class UpgradePhase { Preparing, Downloading, Installing, Finishing, Done, F
 enum class UpgradeQuestionKind { Proceed, ConfigFile, Unknown }
 
 /** [prompt] is the question as the node printed it. [file] is set only for a configuration file question. */
-data class UpgradeQuestion(val kind: UpgradeQuestionKind, val prompt: String, val file: String? = null)
+data class UpgradeQuestion(val kind: UpgradeQuestionKind, val prompt: String, val file: String? = null,
+    /** Counts up with every question, so two that read the same are not taken for one. */
+    val number: Int = 0)
 
 data class UpgradeProgress(
     val phase: UpgradePhase = UpgradePhase.Preparing,
@@ -22,12 +24,15 @@ data class UpgradeProgress(
     val rebootAdvised: Boolean = false,
     /** A full-screen dialog or a pager is on screen: only the terminal can show and answer it. */
     val needsTerminal: Boolean = false,
+    /** A shell was opened from a question. The upgrade waits until it is closed with exit. */
+    val shellOpen: Boolean = false,
 ) {
     val ended: Boolean get() = phase == UpgradePhase.Done || phase == UpgradePhase.Failed
 }
 
 private const val LINE_LIMIT = 8192
 private const val ERROR_LIMIT = 20
+private const val STALE_LISTS = "The package lists on this node are more than three days old. Close this window, check for updates and start again."
 /** This many cursor jumps without a new line is a drawn dialog, not a log. */
 private const val DIALOG_JUMPS = 6
 
@@ -49,6 +54,10 @@ private val fullScreen = setOf("?1049", "?1047", "?47")
 /**
  * Turns the text of Proxmox's upgrade terminal into progress and questions. It only reads: it sends nothing and answers
  * nothing. The phase never becomes Done because the text stopped, only because the node said the upgrade ended.
+ *
+ * Proxmox runs apt and then always prints one of the two "up to date" lines and "starting shell", also after apt was
+ * interrupted or refused. With package lists older than three days it only says so and starts the shell. A shell prompt
+ * without those lines is one that was opened from a question, while dpkg still waits.
  */
 class UpgradeOutputReader {
     private enum class Mode { Text, Escape, Csi, Osc, OscEscape, Charset }
@@ -61,6 +70,8 @@ class UpgradeOutputReader {
     private var dialog = false
     private var started = false
     private var aborted = false
+    private var worked = false
+    private var questions = 0
     private var shell = false
     private var file: String? = null
     private val downloads = mutableSetOf<Int>()
@@ -79,7 +90,7 @@ class UpgradeOutputReader {
         val text = line.toString().trim()
         if (!progress.ended && !progress.needsTerminal && progress.question == null && text.isNotEmpty() &&
             !progressLine.containsMatchIn(text) && !shellPrompt.containsMatchIn(text) && waitingLine.containsMatchIn(text)
-        ) progress = progress.copy(question = UpgradeQuestion(UpgradeQuestionKind.Unknown, text))
+        ) progress = progress.copy(question = UpgradeQuestion(UpgradeQuestionKind.Unknown, text, number = questions))
         return progress
     }
 
@@ -119,13 +130,19 @@ class UpgradeOutputReader {
 
     private fun finishLine() {
         val text = line.toString().trimEnd()
+        if (progress.question != null) { progress = progress.copy(question = null); questions++ }
         line.clear(); returned = false; jumps = 0
         if (progressLine.containsMatchIn(text)) dialog = false
         if (!alternate && !dialog && !shell) read(text)
     }
 
     private fun read(text: String) {
-        if (shellPrompt.containsMatchIn(text) || text.equals("starting shell", ignoreCase = true)) return reachedShell()
+        if (text.equals("starting shell", ignoreCase = true)) return reachedShell()
+        if (shellPrompt.containsMatchIn(text)) { if (progress.ended) shell = true; return }
+        if (text.contains("package database is out of date", ignoreCase = true)) {
+            progress = progress.copy(errors = progress.errors + STALE_LISTS)
+            return end()
+        }
         if (text.contains("consider rebooting", ignoreCase = true)) progress = progress.copy(rebootAdvised = true)
         if (progress.ended) return
         (summary.find(text) ?: newSummary.find(text))?.let {
@@ -141,19 +158,25 @@ class UpgradeOutputReader {
         }
         configuredLine.find(text)?.let { packages += it.groupValues[1].substringBefore(':') }
         installing.find(text)?.let {
-            started = true
-            progress = progress.copy(phase = UpgradePhase.Installing, current = it.groupValues[1].substringBefore(':'), configured = packages.size)
+            started = true; worked = true
+            progress = progress.copy(shellOpen = false, phase = UpgradePhase.Installing,
+                current = it.groupValues[1].substringBefore(':'), configured = packages.size)
         }
         if (text.startsWith("Processing triggers for")) progress = progress.copy(phase = UpgradePhase.Finishing, current = null)
         configFile.find(text)?.let { file = it.groupValues[1] }
         if (text == "Abort.") aborted = true
         if (errorLine.containsMatchIn(text) && progress.errors.size < ERROR_LIMIT) progress = progress.copy(errors = progress.errors + text.take(400))
-        if (text.contains("Your System is up-to-date", ignoreCase = true) || text.contains("System not fully up to date", ignoreCase = true)) end()
+        if (text.contains("Your System is up-to-date", ignoreCase = true)) end(upToDate = true)
+        if (text.contains("System not fully up to date", ignoreCase = true)) end()
     }
 
-    private fun end() {
+    /** Done needs proof: the node says it is up to date, packages were installed, or apt said there was nothing to do. */
+    private fun end(upToDate: Boolean = false) {
         if (progress.ended) return
-        progress = progress.copy(phase = if (aborted || progress.errors.isNotEmpty()) UpgradePhase.Failed else UpgradePhase.Done, current = null)
+        val nothingToDo = progress.total == 0 && progress.removing == 0
+        val done = !aborted && progress.errors.isEmpty() && (upToDate || worked || nothingToDo)
+        progress = progress.copy(phase = if (done) UpgradePhase.Done else UpgradePhase.Failed, current = null, question = null,
+            shellOpen = false)
     }
 
     /** A shell before apt has said anything is not the end of an upgrade. */
@@ -167,16 +190,18 @@ class UpgradeOutputReader {
     private fun settle() {
         val screen = (alternate || dialog) && !progress.ended
         val text = if (screen) "" else line.toString()
-        if (shellPrompt.matches(text)) reachedShell()
+        val prompt = shellPrompt.matches(text)
+        if (prompt && progress.ended) shell = true
         val asked = progress.question
         val question = when {
             progress.ended || screen -> null
-            proceedQuestion.matches(text) -> UpgradeQuestion(UpgradeQuestionKind.Proceed, text.trim())
-            configQuestion.matches(text) -> UpgradeQuestion(UpgradeQuestionKind.ConfigFile, text.trim(), file)
+            proceedQuestion.matches(text) -> UpgradeQuestion(UpgradeQuestionKind.Proceed, text.trim(), number = questions)
+            configQuestion.matches(text) -> UpgradeQuestion(UpgradeQuestionKind.ConfigFile, text.trim(), file, questions)
             asked?.kind == UpgradeQuestionKind.Unknown && text.trim().startsWith(asked.prompt) -> asked
             else -> null
         }
-        progress = progress.copy(question = question, needsTerminal = screen)
+        val shellOpen = !progress.ended && question == null && (prompt && started || progress.shellOpen)
+        progress = progress.copy(question = question, needsTerminal = screen, shellOpen = shellOpen)
     }
 }
 

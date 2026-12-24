@@ -32,7 +32,7 @@ class RadiosTest {
         {"iface":"enx020000000006","type":"eth","method":"manual"},
         {"iface":"wlx020000000007","type":"eth","exists":1,"method":"manual"}]}"""
 
-    // hardware/usb rows as pve-common's scan_usb builds them (the lab token may not read this list).
+    // hardware/usb rows as pve-common's scan_usb builds them.
     private val usbBody = """{"data":[
         {"busnum":1,"devnum":1,"port":0,"level":0,"class":9,"vendid":"1d6b","prodid":"0002","speed":"480","product":"xHCI Host Controller","manufacturer":"Linux"},
         {"busnum":1,"devnum":2,"port":1,"level":1,"usbpath":"2","class":9,"vendid":"05e3","prodid":"0610","speed":"480","product":"USB2.0 Hub"},

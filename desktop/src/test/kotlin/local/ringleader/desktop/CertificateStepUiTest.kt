@@ -22,7 +22,7 @@ import java.time.Instant
 import kotlin.test.*
 
 /**
- * Network audit W3, W5 and F7 with owner decision B: a saved profile with its own pin gets a certificate step after a
+ * Network audit W3, W5 and F7: a saved profile with its own pin gets a certificate step after a
  * certificate refusal (known and observed fingerprints, subject, issuer, validity, same key yes/no), a renewal with the same
  * key is accepted in one explicit click, a changed key needs the replacement checkbox, an out-of-date certificate is never
  * offered, and the editor's check fills the draft pin with Save as the approval. Enter never approves.

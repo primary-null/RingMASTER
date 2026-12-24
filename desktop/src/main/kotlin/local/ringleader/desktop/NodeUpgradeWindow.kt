@@ -54,6 +54,7 @@ internal fun upgradeHeadline(progress: UpgradeProgress, endedReason: String?): S
     progress.phase == UpgradePhase.Done -> if (progress.rebootAdvised) "Updated. Restart the node to use the new kernel." else "This node is updated."
     progress.phase == UpgradePhase.Failed -> "The update did not finish. The node's messages are below."
     endedReason != null -> "The connection ended before the node said it was finished. Check the node before you try again."
+    progress.shellOpen -> "A shell is open on the node, and the update waits for it. Type exit in the terminal below to go on."
     progress.needsTerminal -> "The node opened a full-screen dialog. Answer it in the terminal below."
     progress.question != null -> "The node is waiting for your answer."
     progress.current != null -> "Installing ${progress.current}"
@@ -125,10 +126,9 @@ internal fun upgradeHeadline(progress: UpgradeProgress, endedReason: String?): S
 /** The three questions with a known meaning get buttons that type the same key the terminal expects. Any other goes to the terminal. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun UpgradeQuestionCard(question: UpgradeQuestion, progress: UpgradeProgress, answer: (String) -> Unit) {
-    // One answer per question: a second click must not answer the next one.
-    var answered by remember(question, progress.configured, progress.downloaded) { mutableStateOf(false) }
+    // One answer per question: a second click must not answer the next one, however slow the connection is.
+    var answered by remember(question) { mutableStateOf(false) }
     fun send(key: String) { if (!answered) { answered = true; answer("$key\r") } }
-    LaunchedEffect(answered) { if (answered) { delay(3_000); answered = false } }
     TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber) {
         SectionLabel("The node has a question")
         Spacer(Modifier.height(6.dp))
@@ -162,5 +162,6 @@ internal fun upgradeHeadline(progress: UpgradeProgress, endedReason: String?): S
                 UpgradeQuestionKind.Unknown -> Unit
             }
         }
+        if (answered) Text("Answer sent. If nothing happens, answer in the terminal below.", color = Tech.Muted, fontSize = 12.sp)
     }
 }

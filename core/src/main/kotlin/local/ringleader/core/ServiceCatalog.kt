@@ -2,8 +2,8 @@ package local.ringleader.core
 
 /**
  * Known self-hosted services and where they listen, for Pin a service. Plain data: add a line to [SERVICE_CATALOGUE]
- * to teach the app another service. Sources are in reviews/2026-11-12-round3/S1-SERVICE-PORTS.md (the Proxmox VE
- * Helper-Scripts pages and scripts, and each project's own documentation).
+ * to teach the app another service. The sources are the Proxmox VE
+ * Helper-Scripts pages and scripts, and each project's own documentation.
  */
 data class ServiceEndpoint(val port: Int, val secure: Boolean = false, val path: String = "/") {
     init {

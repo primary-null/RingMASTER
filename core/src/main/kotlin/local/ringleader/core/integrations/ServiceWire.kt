@@ -64,7 +64,7 @@ class WireRequest(
     override fun toString() = "$method ${path.substringBefore('?')}" // never the query, never a header
 }
 
-/** Bounds of one exchange. The defaults are the design's (§3.3); a template may lower [maxBytes], never raise it. */
+/** Bounds of one exchange. A template may lower [maxBytes], never raise it. */
 data class WireLimits(
     val lookupMs: Int = 3_000,
     val connectMs: Int = 5_000,
@@ -147,7 +147,7 @@ class BoundedResolver(
 }
 
 /**
- * THE one request helper for linked-service reads (design §3.3). One request on one fresh connection; never pooled,
+ * THE one request helper for linked-service reads. One request on one fresh connection; never pooled,
  * retried or redirected. Shares the one-shot wire's framing limits, TLS floor and pinned trust with `storageWire`
  * (StorageWire.kt) and the answer bounds with `readAnswer` / `requireJsonDepth`.
  *

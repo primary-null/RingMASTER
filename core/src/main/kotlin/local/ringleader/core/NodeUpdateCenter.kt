@@ -21,6 +21,8 @@ data class NodeUpdateRow(
     val updates: ReadSection<List<PackageUpdate>> = ReadSection(),
     val versions: ReadSection<NodeVersions> = ReadSection(),
     val security: SecurityScan? = null,
+    /** A restart was sent, and the node has not been read since. What the other fields say is from before it. */
+    val restarting: Boolean = false,
 )
 
 data class NodeUpdateOverview(
@@ -32,6 +34,8 @@ data class NodeUpdateOverview(
 
 private const val NODES_AT_ONCE = 3
 private const val CHANGELOGS_AT_ONCE = 2
+/** A node's own API needs a moment after it starts, so it is not read right away. */
+private const val SETTLED_SECONDS = 45L
 
 /** Reads the update state of every node for the updates page. It only reads: checks, upgrades and restarts are [NodeMaintenance]'s. */
 class NodeUpdateCenter internal constructor(
@@ -47,6 +51,7 @@ class NodeUpdateCenter internal constructor(
     val overview = mutable.asStateFlow()
     private val jobs = ConcurrentHashMap<String, Job>()
     private val nodeSlots = Semaphore(NODES_AT_ONCE)
+    private val readAt = ConcurrentHashMap<String, Instant>()
 
     /** Reads every online node that has not been read yet, or all of them with [again]. */
     fun loadAll(again: Boolean = false) {
@@ -54,12 +59,37 @@ class NodeUpdateCenter internal constructor(
         members.forEach { if (again || mutable.value.nodes[it.name]?.updates?.updatedAt == null) load(it.name) }
     }
 
+    /** Reads the nodes again that started after they were last read. Called when the inventory changes. */
+    fun noticeRestarts() {
+        for (member in state().overview?.members.orEmpty()) {
+            val uptime = member.uptimeSeconds?.takeIf { it >= SETTLED_SECONDS } ?: continue
+            if (member.remote != connection()?.remoteKey || member.status != "online") continue
+            val read = readAt[member.name] ?: continue
+            if (!clock().minusSeconds(uptime).isAfter(read)) continue
+            row(member.name) { NodeUpdateRow() }
+            load(member.name)
+        }
+    }
+
+    internal fun restartSent(node: String) = row(node) { it.copy(restarting = true) }
+
+    /** Throws [GuestMoveStopped] unless the rest of the cluster keeps its quorum while [node] is away. */
+    internal suspend fun requireQuorumWithout(current: Connection, node: String) {
+        val cluster = try { tools.cluster(current) } catch (e: CancellationException) { throw e
+        } catch (e: SessionExpiredException) { throw e
+        } catch (e: Exception) { throw GuestMoveStopped("The cluster could not be checked. The node was not restarted. ${readableError(e)}") }
+        mutable.update { it.copy(cluster = ReadSection.loaded(cluster, clock())) }
+        if (cluster.keepsQuorumWithout(node) != true)
+            throw GuestMoveStopped("The cluster could lose its quorum without this node. The node was not restarted. Choose Restart again to see its state.")
+    }
+
     fun load(node: String) {
         val current = connection() ?: return
         if (refusal(state(), node) != null) return
+        readAt[node] = clock()
         // The list may have changed, so what the changelogs said about the old one no longer counts.
         jobs.remove("security/$node")?.cancel()
-        row(node) { it.copy(updates = it.updates.started(), versions = it.versions.started(), security = null) }
+        row(node) { it.copy(updates = it.updates.started(), versions = it.versions.started(), security = null, restarting = false) }
         launch("node/$node") {
             nodeSlots.withPermit {
                 read(NODE_UPDATES_DENIED, { tools.updates(current, node) }, { section -> row(node) { it.copy(updates = section(it.updates)) } })
@@ -79,8 +109,9 @@ class NodeUpdateCenter internal constructor(
             read("Not permitted.", { tools.notBackedUp(current) }, { section -> mutable.update { it.copy(notBackedUp = section(it.notBackedUp)) } })
         }
         val known = mutable.value.nodes[node] ?: return
-        if (known.security != null) return
-        val candidates = known.updates.value.orEmpty().filter(::mayBeSecurityFix)
+        // A list that is still being read is reviewed once it is there.
+        if (known.security != null || known.updates.loading) return
+        val candidates = known.updates.value?.filter(::mayBeSecurityFix) ?: return
         row(node) { it.copy(security = SecurityScan(total = candidates.size)) }
         val slots = Semaphore(CHANGELOGS_AT_ONCE)
         launch("security/$node") {
@@ -127,6 +158,7 @@ class NodeUpdateCenter internal constructor(
     fun reset() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
+        readAt.clear()
         mutable.value = NodeUpdateOverview()
     }
 }

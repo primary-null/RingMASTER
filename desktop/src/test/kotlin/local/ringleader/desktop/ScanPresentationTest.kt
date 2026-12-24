@@ -10,17 +10,17 @@ class ScanPresentationTest {
     }
     @Test fun liveSubjectTitleAndInterfaceLabels() {
         // Exact subject form returned by X500Principal.getName() for a Proxmox VE node.
-        assertEquals("PVE1.local",scanHostname(hit(subject="CN=PVE1.local,O=Proxmox Virtual Environment,OU=PVE Cluster Node")))
-        assertEquals("PVE1",scanHostname(ScanHit("192.168.50.21",8006,true,ScanKind.PVE,title="PVE1 - Proxmox Virtual Environment")))
+        assertEquals("NODE-A.local",scanHostname(hit(subject="CN=NODE-A.local,O=Proxmox Virtual Environment,OU=PVE Cluster Node")))
+        assertEquals("NODE-A",scanHostname(ScanHit("192.0.2.21",8006,true,ScanKind.PVE,title="NODE-A - Proxmox Virtual Environment")))
         assertEquals(null,subjectCommonName("O=Lab,OU=Only"))
         assertEquals("ens18",scanInterfaceLabel("ens18 ens18"))
         assertEquals("eth0 Intel(R) Ethernet",scanInterfaceLabel("eth0 Intel(R) Ethernet"))
     }
     @Test fun serviceNamesAvoidAddressesAndRedirectTitles() {
-        assertEquals("Web page",serviceName(ScanHit("192.168.50.100",80,false,ScanKind.WEB)))
-        assertEquals("Web page",serviceName(ScanHit("192.168.50.147",80,false,ScanKind.WEB,title="Moved Temporarily")))
-        assertEquals("Home Assistant",serviceName(ScanHit("192.168.50.78",80,false,ScanKind.HOME_ASSISTANT,title="Home Assistant")))
-        assertEquals("router.local",serviceName(ScanHit("192.168.50.1",443,true,ScanKind.WEB,subject="CN=router.local")))
+        assertEquals("Web page",serviceName(ScanHit("192.0.2.100",80,false,ScanKind.WEB)))
+        assertEquals("Web page",serviceName(ScanHit("192.0.2.147",80,false,ScanKind.WEB,title="Moved Temporarily")))
+        assertEquals("Home Assistant",serviceName(ScanHit("192.0.2.78",80,false,ScanKind.HOME_ASSISTANT,title="Home Assistant")))
+        assertEquals("router.local",serviceName(ScanHit("192.0.2.1",443,true,ScanKind.WEB,subject="CN=router.local")))
     }
     @Test fun countsPartitionResults() { assertEquals(listOf(2,1,1),scanCounts(listOf(hit(),hit(kind=ScanKind.WEB)))) }
     @Test fun servicesSortNumerically() { assertEquals(listOf("192.168.1.2","192.168.1.10"),sortedServices(listOf(hit("192.168.1.10",kind=ScanKind.WEB),hit(kind=ScanKind.WEB),hit()),true).map { it.ip }) }

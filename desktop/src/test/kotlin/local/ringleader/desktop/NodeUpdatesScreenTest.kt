@@ -58,11 +58,31 @@ class NodeUpdatesScreenTest {
             fun running(id: Int, name: String, kind: String) = Guest(member.remote, id, name, member.name, kind, "running")
             val plan = NodeMovePlan(member.name, listOf(GuestMove(running(120, "debian-workbench", "VM"), "demo-node-b"),
                 GuestMove(running(121, "web-services", "Container"), "demo-node-b"), GuestMove(running(122, "media-library", "VM"), null, "uses a local disk")))
-            shot("restart", 900, 640) { NodeRestartDialog(state, center.overview.value, member, ReadSection.loaded(plan, java.time.Instant.EPOCH), {}) {} }
-            shot("restart-narrow", 420, 760) {
-                NodeRestartDialog(state, center.overview.value, member, ReadSection.loaded(plan, java.time.Instant.EPOCH), {}) {}
+            shot("restart", 900, 640) {
+                NodeRestartDialog(state, center.overview.value, member, ReadSection.loaded(plan, java.time.Instant.EPOCH), {}) { _, _ -> }
             }
-            shot("restart-checking", 900, 560) { NodeRestartDialog(state, center.overview.value, member, ReadSection(loading = true), {}) {} }
+            shot("restart-narrow", 420, 760) {
+                NodeRestartDialog(state, center.overview.value, member, ReadSection.loaded(plan, java.time.Instant.EPOCH), {}) { _, _ -> }
+            }
+            shot("restart-checking", 900, 560) { NodeRestartDialog(state, center.overview.value, member, ReadSection(loading = true), {}) { _, _ -> } }
+            val warned = center.overview.value.copy(cluster = ReadSection.loaded(
+                ClusterHealth(true, true, 2, 2, "demo-node-b", ClusterVotes(mapOf("demo-node-a" to 1, "demo-node-b" to 1),
+                    setOf("demo-node-a", "demo-node-b"))), java.time.Instant.EPOCH))
+            val unsure = NodeMovePlan(member.name, plan.guests + GuestMove(running(123, "backup-target", "VM").copy(status = "unknown"), null,
+                "its state is not known"))
+            shot("restart-warned", 900, 760) {
+                NodeRestartDialog(state, warned, member, ReadSection.loaded(unsure, java.time.Instant.EPOCH), {}) { _, _ -> }
+            }
+            shot("restarting", 1000, 330) {
+                val rows = center.overview.value.nodes.mapValues { (name, row) -> row.copy(restarting = name == "demo-node-a") }
+                MaintenanceStatusLine(NodeMaintenanceStatus("demo-node-a", false, "Restart sent. The node goes offline for a few minutes."))
+                assertNotNull(state.overview).members.sortedBy { it.name }.forEach { one ->
+                    NodeUpdateItem(state, one, rows[one.name], nodeUpdateNeed(one, rows[one.name]), false, {}) {}
+                }
+            }
+            shot("shell-open", 1000, 230) {
+                NodeUpgradeHeader("demo-node-a", asking.copy(question = null, shellOpen = true), null, {}) {}
+            }
         } finally { workspace.close() }
     }
 
@@ -70,6 +90,24 @@ class NodeUpdatesScreenTest {
         assertEquals("No updates are listed for any node.", nodeUpdatesSummary(listOf(NodeUpdateNeed.Current)))
         assertEquals("1 of 3 nodes has updates. 1 node needs a restart. 1 node could not be read.",
             nodeUpdatesSummary(listOf(NodeUpdateNeed.Updates, NodeUpdateNeed.Restart, NodeUpdateNeed.Offline)))
+    }
+
+    @Test fun aRestartSaysWhatHappensToTheQuorum() {
+        val member = RecordedMember("https://fixture.test:8006", "n0", "online", null, null, null, null, null, null, null, null)
+        fun warning(health: ClusterHealth) = quorumWarning(ReadSection.loaded(health, java.time.Instant.EPOCH), member)
+        val votes = ClusterVotes(mapOf("n0" to 1, "n1" to 1), setOf("n0", "n1"))
+        assertNull(warning(ClusterHealth(true, true, 2, 2, "n0", votes.copy(device = 1, deviceConnected = true))))
+        assertTrue("only 1 of 2 votes" in warning(ClusterHealth(true, true, 2, 2, "n0", votes)).orEmpty())
+        assertTrue("may lose" in warning(ClusterHealth(true, true, 2, 2, "n0")).orEmpty())
+        assertNull(quorumWarning(ReadSection(loading = true), member))
+        assertTrue("could not be read" in quorumWarning(ReadSection<ClusterHealth>().failed("no answer"), member).orEmpty())
+    }
+
+    @Test fun aRestartingNodeIsNeitherDueNorDone() {
+        val member = RecordedMember("https://fixture.test:8006", "n0", "online", null, null, null, null, null, null, null, null)
+        val row = NodeUpdateRow(ReadSection.loaded(emptyList(), java.time.Instant.EPOCH), restarting = true)
+        assertEquals(NodeUpdateNeed.Restarting, nodeUpdateNeed(member, row))
+        assertEquals("1 node is restarting.", nodeUpdatesSummary(listOf(NodeUpdateNeed.Restarting, NodeUpdateNeed.Current)))
     }
 
     @Test fun stepsAndHeadlinesFollowTheNode() {

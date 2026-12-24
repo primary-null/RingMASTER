@@ -1,6 +1,7 @@
 package local.ringleader.core
 
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +90,8 @@ class NodeMaintenance internal constructor(
 
     /** Where a node's guests can go before it restarts. */
     val moves = NodeGuestMoves(scope, state, connection, refusal, expire, guestMoves)
-    private val stopMoves = AtomicBoolean()
+    private enum class Stop { Possible, Asked, TooLate }
+    private val stop = AtomicReference(Stop.Possible)
 
     private val mutableStatus = MutableStateFlow<NodeMaintenanceStatus?>(null)
     val result = mutableStatus.asStateFlow()
@@ -101,7 +103,7 @@ class NodeMaintenance internal constructor(
 
     fun startUpgrade(confirmation: NodeMaintenanceConfirmation) {
         require(confirmation.action == NodeMaintenanceAction.Upgrade)
-        mutableUpgrade.compareAndSet(null, confirmation)
+        if (!mutableUpgrade.compareAndSet(null, confirmation)) confirmation.login?.close()
     }
 
     fun endUpgrade(confirmation: NodeMaintenanceConfirmation) {
@@ -201,13 +203,14 @@ class NodeMaintenance internal constructor(
     }
 
     /** Stops moving guests once the current one has arrived. The node is then not restarted. */
-    fun stopMoves() = stopMoves.set(true)
+    fun stopMoves() { stop.compareAndSet(Stop.Possible, Stop.Asked) }
 
     /**
      * Asks the node to restart. With a [plan] its guests are moved first, and a move that fails calls the restart off.
-     * Guests that stay are stopped by the node's own shutdown rules.
+     * Guests that stay are stopped by the node's own shutdown rules. [shown] are the guests the confirmation named: if any
+     * other one runs on the node by then, the node is not restarted.
      */
-    fun restart(confirmation: NodeMaintenanceConfirmation, plan: NodeMovePlan? = null) {
+    fun restart(confirmation: NodeMaintenanceConfirmation, shown: Set<Int>, plan: NodeMovePlan? = null) {
         require(plan == null || plan.node == confirmation.node)
         if (mutableStatus.value?.running == true) return
         val node = confirmation.node
@@ -217,19 +220,28 @@ class NodeMaintenance internal constructor(
             failure(node, e.message.orEmpty())
             return
         }
-        stopMoves.set(false)
-        mutableStatus.value = NodeMaintenanceStatus(node, true, if (plan == null) "Asking the node to restart…" else "Moving guests…")
+        stop.set(Stop.Possible)
+        // Without a warning about the quorum in the dialog, or before it could show one, the quorum has to hold at the end.
+        val quorumKept = updates.overview.value.cluster.let { seen -> seen.value?.let { it.keepsQuorumWithout(node) == true } ?: seen.loading }
+        mutableStatus.value = NodeMaintenanceStatus(node, true, if (plan == null) "Checking the node…" else "Moving guests…")
         job = scope.launch {
             try {
                 if (plan != null) {
-                    moves.carryOut(bound.connection, plan, stopMoves::get,
+                    moves.carryOut(bound.connection, plan, { stop.get() == Stop.Asked },
                         { if (isCurrent(confirmation)) mutableStatus.value = NodeMaintenanceStatus(node, true, it, canStop = true) }) { upid ->
                         follow(bound.connection, confirmation, upid, "The move started, but this connection cannot read its task status.")
                     }
                     if (!isCurrent(confirmation)) return@launch
-                    mutableStatus.value = NodeMaintenanceStatus(node, true, "Asking the node to restart…")
+                    mutableStatus.value = NodeMaintenanceStatus(node, true, "Checking the node…", canStop = true)
                 }
+                moves.requireOnly(bound.connection, node, plan?.staying?.mapTo(mutableSetOf()) { it.guest.id } ?: shown)
+                if (quorumKept) updates.requireQuorumWithout(bound.connection, node)
+                if (!isCurrent(confirmation)) return@launch
+                // From here on it is too late to stop, and until here a stop always counts.
+                if (!stop.compareAndSet(Stop.Possible, Stop.TooLate)) throw GuestMoveStopped("Stopped. The guests were moved. The node was not restarted.")
+                mutableStatus.value = NodeMaintenanceStatus(node, true, "Asking the node to restart…")
                 restart(bound.connection, node)
+                if (isCurrent(confirmation)) updates.restartSent(node)
                 if (isCurrent(confirmation)) mutableStatus.value = NodeMaintenanceStatus(node, false, "Restart sent. The node goes offline for a few minutes.")
             } catch (e: CancellationException) {
                 throw e
@@ -249,7 +261,10 @@ class NodeMaintenance internal constructor(
     }
 
     suspend fun openUpgrade(confirmation: NodeMaintenanceConfirmation): TerminalSession {
-        val bound = claim(confirmation, NodeMaintenanceAction.Upgrade)
+        val bound = try { claim(confirmation, NodeMaintenanceAction.Upgrade) } catch (e: IllegalStateException) {
+            confirmation.login?.close()
+            throw e
+        }
         var opened: TerminalSession? = null
         try {
             val terminal = runInterruptible(Dispatchers.IO) {

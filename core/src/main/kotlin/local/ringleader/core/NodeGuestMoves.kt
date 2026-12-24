@@ -19,7 +19,7 @@ import kotlinx.serialization.json.*
  *  GET  /nodes/{node}/{qemu|lxc}/{vmid}/config VM.Audit. Which storages the guest uses.
  *  POST /nodes/{node}/{qemu|lxc}/{vmid}/migrate VM.Migrate. A VM moves live, a container restarts on the other node.
  *  GET  /nodes/{target}/{qemu|lxc}/{vmid}/status/current  Whether the guest runs on the other node.
- *  GET  /nodes/{node}/{qemu|lxc}               Which guests still run on the node.
+ *  GET  /nodes/{node}/{qemu|lxc}               Which guests run on the node now, when the dialog opens and before the restart.
  */
 
 /** What ties a guest to its node. [ties] are reasons it cannot leave at all, [refused] the nodes the server ruled out. */
@@ -39,11 +39,16 @@ internal const val USES_LOCAL_DISK = "uses a local disk"
 internal const val USES_NODE_DEVICE = "uses a device of this node"
 private const val SPARE_MEMORY = 1L shl 30
 
+/** Whether a restart of its node could stop this guest. Only a guest known to be stopped is safe to leave out. */
+fun Guest.mayBeRunning(): Boolean = !template && status != "stopped"
+
 internal fun runningGuests(state: WorkspaceState, node: String): List<Guest> =
-    state.overview?.guests.orEmpty().filter { it.remote == state.address && it.node == node && !it.template && it.status == "running" }
+    state.overview?.guests.orEmpty().filter { it.remote == state.address && it.node == node && it.mayBeRunning() }
 
 /** Picks a node for every running guest: the one with the most free memory among those that reach all of its storages. */
-internal fun planGuestMoves(state: WorkspaceState, node: String, facts: Map<Int, Result<GuestMoveFacts>>): NodeMovePlan {
+internal fun planGuestMoves(
+    state: WorkspaceState, node: String, facts: Map<Int, Result<GuestMoveFacts>>, guests: List<Guest> = runningGuests(state, node),
+): NodeMovePlan {
     val storage = state.overview?.storage.orEmpty().filter { it.remote == state.address }.associateBy { it.node to it.id }
     val free = state.overview?.members.orEmpty()
         .filter { it.remote == state.address && it.name != node && it.status == "online" && it.haState != "maintenance" }
@@ -52,6 +57,7 @@ internal fun planGuestMoves(state: WorkspaceState, node: String, facts: Map<Int,
         fun stays(reason: String) = GuestMove(guest, null, reason)
         val known = facts[guest.id] ?: return stays("could not be checked")
         val fact = known.getOrElse { return stays(if (it is GuestPermissionException) "moving it needs VM.Migrate" else "could not be checked") }
+        if (guest.status != "running") return stays("its state is not known")
         guest.lock?.let { return stays("is locked ($it)") }
         fact.ties.firstOrNull()?.let { return stays(it) }
         if (fact.storages.any { storage[node to it]?.shared != true }) return stays(USES_LOCAL_DISK)
@@ -67,7 +73,7 @@ internal fun planGuestMoves(state: WorkspaceState, node: String, facts: Map<Int,
         return GuestMove(guest, target)
     }
     // The largest first, so a small guest does not take the only place a large one fits.
-    val decided = runningGuests(state, node).sortedByDescending { it.metrics?.memoryLimitBytes ?: 0 }.map(::decide)
+    val decided = guests.sortedByDescending { it.metrics?.memoryLimitBytes ?: 0 }.map(::decide)
     return NodeMovePlan(node, decided.sortedWith(compareBy({ it.target == null }, { it.guest.id })))
 }
 
@@ -134,11 +140,22 @@ internal fun moveBody(move: GuestMove): String = buildJsonObject {
     put(if (move.guest.kind == "VM") "online" else "restart", true)
 }.toString()
 
+/** The guests of one node that its own list does not call stopped. */
+internal fun parseNodeGuests(raw: String, connection: Connection, node: String, kind: String): List<Guest> {
+    val rows = data(raw) as? JsonArray ?: error("The server sent an answer RingMASTER could not read.")
+    return rows.mapNotNull { it as? JsonObject }.mapNotNull { row ->
+        val id = row.plain("vmid")?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+        Guest(connection.remoteKey, id, row.plain("name").orEmpty().filterNot(Char::isISOControl).take(128), node, kind,
+            row.plain("status") ?: "unknown", template = row.plain("template") == "1", lock = row.plain("lock")?.takeIf { it.isNotBlank() },
+            metrics = GuestListMetrics(memoryLimitBytes = row.plain("maxmem")?.toLongOrNull()))
+    }.filter(Guest::mayBeRunning)
+}
+
 interface GuestMoveGateway {
     suspend fun facts(connection: Connection, guest: Guest): GuestMoveFacts
     suspend fun move(connection: Connection, move: GuestMove): String
     suspend fun runsOn(connection: Connection, guest: Guest, node: String): Boolean
-    suspend fun running(connection: Connection, node: String): Set<Int>
+    suspend fun running(connection: Connection, node: String): List<Guest>
 }
 
 class LiveGuestMoveGateway internal constructor(private val http: ProxmoxTransport = ProxmoxTransport()) : GuestMoveGateway {
@@ -164,10 +181,8 @@ class LiveGuestMoveGateway internal constructor(private val http: ProxmoxTranspo
     override suspend fun runsOn(connection: Connection, guest: Guest, node: String): Boolean =
         (data(send(connection, moveGuestPath(node, guest, "status/current"))) as? JsonObject)?.plain("status") == "running"
 
-    override suspend fun running(connection: Connection, node: String): Set<Int> = listOf("qemu", "lxc").flatMapTo(mutableSetOf()) { api ->
-        val rows = data(send(connection, "/api2/json/nodes/${encodePathSegment(node)}/$api")) as? JsonArray
-            ?: error("The server sent an answer RingMASTER could not read.")
-        rows.mapNotNull { it as? JsonObject }.filter { it.plain("status") == "running" }.mapNotNull { it.plain("vmid")?.toIntOrNull() }
+    override suspend fun running(connection: Connection, node: String): List<Guest> = listOf("qemu" to "VM", "lxc" to "Container").flatMap { (api, kind) ->
+        parseNodeGuests(send(connection, "/api2/json/nodes/${encodePathSegment(node)}/$api"), connection, node, kind)
     }
 }
 
@@ -201,11 +216,17 @@ class NodeGuestMoves internal constructor(
         refusal(snapshot, node)?.let { mutable.value = mutable.value.failed(it); return }
         job = scope.launch {
             try {
-                val facts = runningGuests(snapshot, node).associate { guest ->
+                // The inventory may be a moment old, so the node says itself which guests it runs.
+                val known = snapshot.overview?.guests.orEmpty().filter { it.remote == snapshot.address }.associateBy { it.id }
+                val guests = try { gateway.running(current, node) } catch (e: CancellationException) { throw e
+                } catch (e: SessionExpiredException) { throw e
+                } catch (e: Exception) { mutable.value = mutable.value.failed(readableError(e)); return@launch }
+                    .map { live -> known[live.id]?.copy(node = node, status = live.status, lock = live.lock) ?: live }
+                val facts = guests.associate { guest ->
                     guest.id to try { Result.success(gateway.facts(current, guest)) } catch (e: CancellationException) { throw e
                     } catch (e: SessionExpiredException) { throw e } catch (e: Exception) { Result.failure(e) }
                 }
-                mutable.value = ReadSection.loaded(planGuestMoves(snapshot, node, facts), clock())
+                mutable.value = ReadSection.loaded(planGuestMoves(snapshot, node, facts, guests), clock())
             } catch (_: SessionExpiredException) { expire(snapshot.connectionEpoch) }
         }
     }
@@ -229,17 +250,19 @@ class NodeGuestMoves internal constructor(
             } catch (_: GuestPermissionException) { stop("Moving $name needs VM.Migrate.")
             } catch (_: AmbiguousPowerResultException) { stop("The server did not confirm the move of $name. See Proxmox Tasks.")
             } catch (_: PowerResponseUnclearException) { stop("The server did not confirm the move of $name. See Proxmox Tasks.")
-            } catch (e: Exception) { stop("$name did not move. ${readableError(e)}") }
+            } catch (e: Exception) { stop("The move of $name was not confirmed. ${readableError(e)}") }
             arrivalProblem(connection, move.guest, target)?.let { stop("$name was not seen running on $target: $it") }
         }
-        if (stopping()) throw GuestMoveStopped("Stopped. The guests were moved. The node was not restarted.")
-        val expected = plan.staying.mapTo(mutableSetOf()) { it.guest.id }
-        val others = try { gateway.running(connection, plan.node) - expected } catch (e: CancellationException) { throw e
+    }
+
+    /** The last look before a restart. Throws [GuestMoveStopped] when the node runs a guest that was not [shown], or cannot be read. */
+    internal suspend fun requireOnly(connection: Connection, node: String, shown: Set<Int>) {
+        val others = try { gateway.running(connection, node).filter { it.id !in shown } } catch (e: CancellationException) { throw e
         } catch (e: SessionExpiredException) { throw e
-        } catch (e: Exception) { throw GuestMoveStopped("The guests were moved, but the node could not be checked. It was not restarted. ${readableError(e)}") }
-        if (others.isNotEmpty()) {
-            throw GuestMoveStopped("Still running on ${plan.node}: ${others.sorted().joinToString()}. The node was not restarted.")
-        }
+        } catch (e: Exception) { throw GuestMoveStopped("The node's guests could not be checked. It was not restarted. ${readableError(e)}") }
+        if (others.isEmpty()) return
+        val names = others.sortedBy { it.id }.joinToString { if (it.name.isBlank()) "${it.id}" else "${it.name} (${it.id})" }
+        throw GuestMoveStopped("Also running on $node now: $names. The node was not restarted. Choose Restart again to see every guest.")
     }
 
     /** Null once [guest] runs on [target], otherwise what the last look there found. */

@@ -10,17 +10,17 @@ class PveWebUiTest {
     @Test fun guestNodeStorageAndDatacenterRoutes() {
         assertEquals("https://pve.example.test:8006/#v1:0:=qemu/112", PveWebUi.guest(origin, "VM", 112))
         assertEquals("https://pve.example.test:8006/#v1:0:=lxc/115", PveWebUi.guest(origin, "CT", 115))
-        assertEquals("https://pve.example.test:8006/#v1:0:=node/PVE1", PveWebUi.node(origin, "PVE1"))
-        assertEquals("https://pve.example.test:8006/#v1:0:=storage/PVE1/local%20lvm", PveWebUi.storage(origin, "PVE1", "local lvm"))
+        assertEquals("https://pve.example.test:8006/#v1:0:=node/NODE-A", PveWebUi.node(origin, "NODE-A"))
+        assertEquals("https://pve.example.test:8006/#v1:0:=storage/NODE-A/local%20lvm", PveWebUi.storage(origin, "NODE-A", "local lvm"))
         assertEquals("https://pve.example.test:8006/#v1:0:", PveWebUi.datacenter("$origin/api2/json"))
     }
 
     @Test fun tasksOpenTheirGuestOrNode() {
-        assertEquals(PveWebUi.guest(origin, "VM", 113), PveWebUi.task(origin, "PVE1", "qmstart", "113"))
-        assertEquals(PveWebUi.guest(origin, "CT", 115), PveWebUi.task(origin, "PVE1", "vzstop", "115"))
+        assertEquals(PveWebUi.guest(origin, "VM", 113), PveWebUi.task(origin, "NODE-A", "qmstart", "113"))
+        assertEquals(PveWebUi.guest(origin, "CT", 115), PveWebUi.task(origin, "NODE-A", "vzstop", "115"))
         // vzdump covers both kinds, so it opens the node.
-        assertEquals(PveWebUi.node(origin, "PVE1"), PveWebUi.task(origin, "PVE1", "vzdump", "115"))
-        assertEquals(PveWebUi.node(origin, "PVE1"), PveWebUi.task(origin, "PVE1", "aptupdate", ""))
+        assertEquals(PveWebUi.node(origin, "NODE-A"), PveWebUi.task(origin, "NODE-A", "vzdump", "115"))
+        assertEquals(PveWebUi.node(origin, "NODE-A"), PveWebUi.task(origin, "NODE-A", "aptupdate", ""))
     }
 
     @Test fun refusesAnythingButAPlainHttpsOrigin() {

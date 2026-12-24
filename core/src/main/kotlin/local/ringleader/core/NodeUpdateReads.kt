@@ -8,6 +8,8 @@ import kotlinx.serialization.json.*
  *
  *  GET /nodes/{node}/apt/versions              Sys.Audit. Installed Proxmox packages, every installed kernel, and the running kernel.
  *  GET /cluster/status                         Sys.Audit on /. Quorum, which nodes are online, and which one answers this connection.
+ *  GET /cluster/config/nodes                   Sys.Audit on /. How many votes each node has.
+ *  GET /cluster/config/qdevice                 Sys.Audit on /. An extra voting device, if the cluster has one. Empty without.
  *  GET /cluster/backup-info/not-backed-up      Guests that no backup job covers, limited to those this identity may see.
  *  GET /nodes/{node}/apt/changelog             Sys.Modify. The node fetches the changelog of one package version from its repository.
  */
@@ -22,11 +24,29 @@ data class NodeVersions(val manager: String?, val runningKernel: String?, val ne
 }
 
 /** [local] is the node that answers this connection: restarting it ends the connection. */
-data class ClusterHealth(val clustered: Boolean, val quorate: Boolean, val online: Int, val total: Int, val local: String?)
+data class ClusterHealth(val clustered: Boolean, val quorate: Boolean, val online: Int, val total: Int, val local: String?,
+    /** Null when the votes could not be read. */
+    val votes: ClusterVotes? = null) {
+    /** Whether the rest keeps its quorum while [node] is away. Null when only the missing votes could tell. */
+    fun keepsQuorumWithout(node: String): Boolean? = when {
+        !clustered -> true
+        votes != null -> votes.without(node) * 2 > votes.total
+        (online - 1) * 2 > total -> true
+        else -> null
+    }
+}
+
+/** The votes of a cluster. [device] is an extra voting device that is not a node; its votes count for the total even when it is away. */
+data class ClusterVotes(val nodes: Map<String, Int>, val online: Set<String>, val device: Int = 0, val deviceConnected: Boolean = false) {
+    val total: Int get() = nodes.values.sum() + device
+    fun without(node: String): Int = nodes.filterKeys { it in online && it != node }.values.sum() + if (deviceConnected) device else 0
+}
 
 internal fun nodeVersionsPath(node: String) = "${nodePath(node)}/apt/versions"
 internal fun nodeStatusPath(node: String) = "${nodePath(node)}/status"
 internal const val CLUSTER_STATUS_PATH = "/api2/json/cluster/status"
+internal const val CLUSTER_VOTES_PATH = "/api2/json/cluster/config/nodes"
+internal const val CLUSTER_DEVICE_PATH = "/api2/json/cluster/config/qdevice"
 internal const val NOT_BACKED_UP_PATH = "/api2/json/cluster/backup-info/not-backed-up"
 internal fun changelogPath(node: String, update: PackageUpdate): String =
     "${nodePath(node)}/apt/changelog?name=${query(update.name)}&version=${query(requireNotNull(update.newVersion))}"
@@ -77,6 +97,19 @@ fun parseClusterHealth(raw: String): ClusterHealth {
         nodes.singleOrNull { it.flag("local") }?.plain("name"))
 }
 
+/** [status] is the cluster status, [config] the nodes with their votes, [device] the voting device. Null when a node has no usable vote. */
+fun parseClusterVotes(status: String, config: String, device: String): ClusterVotes? {
+    val online = rows(status).filter { it.plain("type") == "node" && it.flag("online") }.mapNotNullTo(mutableSetOf()) { it.plain("name") }
+    val votes = rows(config).associate { row -> (row.plain("node") ?: row.plain("name") ?: return null) to (row["quorum_votes"]?.let {
+        row.plain("quorum_votes")?.toIntOrNull()?.takeIf { votes -> votes in 0..1000 } ?: return null } ?: 1) }
+    if (votes.isEmpty() || !votes.keys.containsAll(online)) return null
+    val extra = data(device) as? JsonObject ?: return null
+    if (extra.isEmpty()) return ClusterVotes(votes, online)
+    // A last-man-standing device has a vote for every node but one, the usual kind has one.
+    val weight = if (extra.plain("Algorithm")?.contains("lms", ignoreCase = true) == true) votes.size - 1 else 1
+    return ClusterVotes(votes, online, weight, extra.plain("State").equals("Connected", ignoreCase = true))
+}
+
 fun parseNotBackedUp(raw: String): Set<Int> = rows(raw).mapNotNullTo(mutableSetOf()) { it.plain("vmid")?.toIntOrNull() }
 
 internal fun parseChangelog(raw: String): String =
@@ -110,7 +143,17 @@ internal class NodeUpdateReads(private val http: ProxmoxTransport = ProxmoxTrans
     }
 
     fun versions(connection: Connection, node: String) = parseNodeVersions(get(connection, nodeVersionsPath(node)))
-    fun cluster(connection: Connection) = parseClusterHealth(get(connection, CLUSTER_STATUS_PATH))
+    fun cluster(connection: Connection): ClusterHealth {
+        val status = get(connection, CLUSTER_STATUS_PATH)
+        val health = parseClusterHealth(status)
+        if (!health.clustered) return health
+        val votes = try { parseClusterVotes(status, get(connection, CLUSTER_VOTES_PATH), get(connection, CLUSTER_DEVICE_PATH))
+        } catch (e: SessionExpiredException) { throw e
+        } catch (_: GuestPermissionException) { null
+        } catch (_: java.io.IOException) { null
+        } catch (_: IllegalStateException) { null }
+        return health.copy(votes = votes)
+    }
     fun notBackedUp(connection: Connection) = parseNotBackedUp(get(connection, NOT_BACKED_UP_PATH))
     fun changelog(connection: Connection, node: String, update: PackageUpdate) = parseChangelog(get(connection, changelogPath(node, update)))
 }

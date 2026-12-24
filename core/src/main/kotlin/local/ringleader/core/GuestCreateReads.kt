@@ -210,7 +210,7 @@ const val OS_WINDOWS = "Microsoft Windows"
 const val OS_SOLARIS = "Solaris Kernel"
 const val OS_OTHER = "Other"
 
-/** `ostype` values in the web interface's order (R§4.2). aarch64 offers only the Linux and Other families. */
+/** `ostype` values in the web interface's order. aarch64 offers only the Linux and Other families. */
 val OS_CHOICES: List<OsChoice> = listOf(
     OsChoice("l26", OS_LINUX, "7.x - 2.6 Kernel"),
     OsChoice("l24", OS_LINUX, "2.4 Kernel"),
@@ -225,7 +225,7 @@ val OS_CHOICES: List<OsChoice> = listOf(
     OsChoice("other", OS_OTHER, "-"),
 )
 
-/** `vga` (R§4.3). A `serialN` choice also sends `serialN=socket`. */
+/** `vga`. A `serialN` choice also sends `serialN=socket`. */
 val VGA_CHOICES: List<CreateChoice> = listOf(
     CreateChoice(null, "Default"),
     CreateChoice("std", "Standard VGA"),

@@ -11,7 +11,7 @@ import kotlinx.coroutines.runBlocking
  * timeout. Proxmox holds every unauthorized API answer for 3 s on purpose (pve-http-server AnyEvent.pm:
  * "always delay unauthorized calls by 3 seconds"), so a healthy server lands exactly on the timeout. A field bundle from
  * 0.25.9 shows both outcomes for two healthy servers: one probe got 401, the other "SocketTimeoutException: Read timed out".
- * On an authorized lab server the 401 arrived 3.002 to 3.005 s after the TLS handshake, five times out of five.
+ * On a real server the 401 arrived 3.002 to 3.005 s after the TLS handshake, five times out of five.
  */
 class NetAuditDiagnosticTest {
     private fun delayedUnauthorized(delayMs: Long): (SeenHttp) -> String = { seen ->

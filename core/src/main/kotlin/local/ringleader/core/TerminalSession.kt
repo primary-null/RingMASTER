@@ -155,8 +155,8 @@ const val TERMINAL_PASTE_LIMIT = 1024 * 1024
 internal fun terminalPasteTooLarge(bytes: Long) =
     "That paste is ${"%.1f".format(java.util.Locale.ROOT, bytes / 1048576.0)} MiB. A paste over 1 MiB is refused, so a stray clipboard cannot flood the shell. Send large text as a file instead."
 /**
- * How a paste is paced. Measured on the lab host (2026-11-16): a container's console behaves like a relay (Proxmox runs termproxy
- * with `pct console`; the lab token cannot see the host's processes, so that part is read from its source) that stops for good
+ * How a paste is paced. Measured on a real server: a container's console behaves like a relay (Proxmox runs termproxy
+ * with `pct console`, as its source shows) that stops for good
  * when it is handed more input than it has echoed back. With the tty echo on, a paste sent
  * as one burst came back whole at 4,080 and at 16,320 bytes, but a burst of 32,720 bytes (two frames of 16 KiB) returned 3,752
  * bytes of echo and then nothing, ever; 96,000 bytes in 188 frames of 512 bytes, all handed over within 0.2 s, left the shell

@@ -9,7 +9,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The storage view's pure model (design sections 1.1, 2.1 and 5.3). Bodies are handwritten in the shape of the API schema with
+ * The storage view's pure model. Bodies are handwritten in the shape of the API schema with
  * invented names and documentation addresses; none is a captured response.
  */
 class StorageModelTest {
