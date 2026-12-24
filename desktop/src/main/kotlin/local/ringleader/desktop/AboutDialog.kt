@@ -42,7 +42,7 @@ import java.nio.file.Path
         Text("RingMASTER ${AppVersion.value}", fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = Tech.Ink)
         Text("Desktop client for Proxmox VE and Proxmox Datacenter Manager", color = Tech.Muted, fontSize = 12.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.foundation.Image(AppIcon.large, contentDescription = null, modifier = Modifier.size(56.dp))
+            androidx.compose.foundation.Image(AppIcon.tipped, contentDescription = null, modifier = Modifier.size(56.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Fact("VERSION", AppVersion.value)
                 Fact("PLATFORM", remember { platformLabel() })

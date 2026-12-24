@@ -2,7 +2,7 @@
 
 A desktop app for **Proxmox VE** and **Proxmox Datacenter Manager**, for **Windows** and **Linux**.
 
-<p align="center"><img src="design/icon/final/ringmaster-icon.svg" width="160" height="160" alt="The RingMASTER emblem: a ringmaster raising a top hat inside a ring"></p>
+<p align="center"><img src="design/icon/final/ringmaster-icon.svg" width="160" height="160" alt="The RingMASTER emblem: a top hat inside a ring"></p>
 
 See every node and guest with live charts, open their consoles, and start, stop or snapshot them without opening the Proxmox web interface. RingMASTER asks before every change and reports success only when the task on the server has finished.
 
