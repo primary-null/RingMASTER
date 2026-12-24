@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RingMASTER demo</title>
+<meta name="description" content="Click around RingMASTER, the desktop app for Proxmox VE, in your browser. Sample data only.">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="demo.css">
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="" width="28" height="28">
+  <h1>RingMASTER</h1>
+  <p class="tag">Demo with sample data. Nothing here connects to a server.</p>
+  <nav aria-label="Demo">
+    <label>Look <select id="look"></select></label>
+    <button id="hints" type="button" aria-pressed="false">Show what is clickable</button>
+    <a href="https://github.com/primary-null/RingMASTER/releases/latest">Download</a>
+    <a href="https://github.com/primary-null/RingMASTER">Source</a>
+  </nav>
+</header>
+<main>
+  <div id="stage" aria-busy="true">
+    <img id="screen" alt="">
+    <canvas id="hover" aria-hidden="true"></canvas>
+    <div id="controls"></div>
+    <p id="note" role="status"></p>
+  </div>
+  <noscript><p>The demo needs JavaScript.</p></noscript>
+</main>
+<footer>
+  <p>RingMASTER is a free desktop app for Proxmox VE, for Windows and Linux. The servers, guests and addresses shown here are made up.
+  In this demo you can open pages, guests, consoles, charts and settings. Typing, scrolling inside the window and actions that change a guest work only in the app.</p>
+</footer>
+<script src="demo.js"></script>
+</body>
+</html>
