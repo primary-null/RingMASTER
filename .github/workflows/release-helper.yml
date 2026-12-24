@@ -1,27 +1,27 @@
 name: Release helper
 
-# Temporary. Runs only from the release-helper branch: reads the log of one failed build job. Read-only.
+# Temporary. Runs only from the release-helper branch: retries the failed job of one release build, once.
 on:
   push:
     branches: [release-helper]
 
 permissions:
-  actions: read
+  actions: write
 
 jobs:
-  log:
-    name: Read a build log
+  retry:
+    name: Retry the failed job
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RUN: '51514650434'
     steps:
-      - shell: bash
+      - name: Retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: '51514650434'
+        shell: bash
         run: |
-          job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=50" --jq '.jobs[]|select(.name=="Windows MSI").id')
-          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | tr -d '\r' | sed -E 's/^[0-9TZ:.-]+ //; s/\x1b\[[0-9;]*m//g' > log
-          say() { echo "::notice title=$1::$(head -c 3500 | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"; }
-          grep -nE 'FAILED|tests completed|What went wrong|##\[error\]|Execution failed' log | head -30 | say marks
-          grep -A14 -E '\) FAILED|\(\) FAILED' log | head -60 | say failed
-          grep -A12 'What went wrong' log | head -30 | say wrong
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion) \(.run_attempt) \(.head_sha)"')
+          echo "::notice title=before::$state"
+          [ "$state" = "completed failure 1 819eb8765f292b74cb283a5c3330753eb32a15de" ] || { echo "::error::Unexpected state, not retrying"; exit 1; }
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" 2> err.log \
+            || { echo "::error title=retry::$(tr '\n' ' ' < err.log)"; exit 1; }
