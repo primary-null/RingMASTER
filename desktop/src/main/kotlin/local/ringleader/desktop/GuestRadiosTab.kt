@@ -171,7 +171,7 @@ private fun usbDetail(u: UsbAttachment) = when (u.kind) {
     }
     if (view.throughEngine) Hint("Through the RingMASTER Engine paired for this guest.")
     view.probeRefusal?.let { RadioNoteLine(it, size = 11) }
-    call.error?.let { Text(it, fontSize = 11.sp, color = Tech.Amber) }
+    call.error?.let { Text(it, fontSize = 11.sp, color = Tech.Caution) }
     call.result?.let { GuestProbeResult(it, what) }
 }
 
@@ -182,7 +182,7 @@ private fun usbDetail(u: UsbAttachment) = when (u.kind) {
         MiniAction(label, primary = true, enabled = refusal == null && !call.busy, onClick = onAsk)
         Hint(refusal ?: "Uses the $what's own Bluetooth adapter. Nothing is paired or connected.")
     }
-    call.error?.let { Text(it, fontSize = 11.sp, color = Tech.Amber) }
+    call.error?.let { Text(it, fontSize = 11.sp, color = Tech.Caution) }
     val platform = if (engine) "RingMASTER Engine · BlueZ" else "Guest agent · BlueZ"
     if (call.result != null || call.busy) BtScanView(call.result, call.busy, Modifier.fillMaxWidth().height(520.dp), platform = platform)
 }
@@ -194,7 +194,7 @@ private fun usbDetail(u: UsbAttachment) = when (u.kind) {
         ShowNamesSwitch()
     }
     view.wifiRefusal?.let { RadioNoteLine(it, size = 11) }
-    call.error?.let { Text(it, fontSize = 11.sp, color = Tech.Amber) }
+    call.error?.let { Text(it, fontSize = 11.sp, color = Tech.Caution) }
     call.result?.let { WifiReadout(it, WifiNames.shown, Modifier.fillMaxWidth()) }
 }
 

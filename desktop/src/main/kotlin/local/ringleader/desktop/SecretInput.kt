@@ -150,7 +150,7 @@ fun SecretInput(
         when {
             limitError != null -> androidx.compose.material3.Text(limitError!!, color = Tech.Red, fontSize = 11.sp)
             error != null -> androidx.compose.material3.Text(error, color = Tech.Red, fontSize = 11.sp)
-            capsLock -> androidx.compose.material3.Text("Caps Lock is on", color = Tech.Amber, fontSize = 11.sp)
+            capsLock -> androidx.compose.material3.Text("Caps Lock is on", color = Tech.Caution, fontSize = 11.sp)
         }
     }
 }

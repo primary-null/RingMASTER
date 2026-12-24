@@ -104,7 +104,7 @@ enum class ResultAction { CheckId, OpenGuest, ViewLog, Edit, Close }
                                 enabled = editing, onClick = { if (editing && ownsKeys()) onStep(step.id) })
                         }
                         if (step.problems > 0 || step.loading) HelpTip(if(step.loading) "Reading" else "${step.problems} ${if(step.problems == 1) "problem" else "problems"}") {
-                            Text(if (step.loading) (if(narrow) "\u2026" else "Reading\u2026") else if(narrow) "${step.problems} !" else "${step.problems} ${if(step.problems == 1) "problem" else "problems"}", color = if (step.loading) Tech.Amber else Tech.Red, fontSize = 10.sp)
+                            Text(if (step.loading) (if(narrow) "\u2026" else "Reading\u2026") else if(narrow) "${step.problems} !" else "${step.problems} ${if(step.problems == 1) "problem" else "problems"}", color = if (step.loading) Tech.Caution else Tech.Red, fontSize = 10.sp)
                         }
                     }
                 }
@@ -180,7 +180,7 @@ enum class ResultAction { CheckId, OpenGuest, ViewLog, Edit, Close }
         Text("${confirmation.profileLabel} \u00b7 ${confirmation.origin}", Modifier.identity(), color = Tech.Muted)
         Text("Create ${confirmation.request.kind.guestKind} ${confirmation.request.vmid} \u00b7 ${confirmation.request.name} on ${confirmation.request.node}", Modifier.identity(), color = Tech.Ink)
         Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) { ParametersPanel(params) }
-        privilegeHints.forEach { Text(it, Modifier.identity(), color = Tech.Amber, fontSize = 11.sp) }
+        privilegeHints.forEach { Text(it, Modifier.identity(), color = Tech.Caution, fontSize = 11.sp) }
         if (confirmation.request.kind == NewGuestKind.Container) {
             Text("Root password: ${if (confirmation.secretsSet.password) "set" else "not set"}", color = Tech.Muted)
             Text("SSH keys: ${confirmation.secretsSet.keyCount}", color = Tech.Muted)
@@ -196,7 +196,7 @@ enum class ResultAction { CheckId, OpenGuest, ViewLog, Edit, Close }
     val color = when(result) {
         is CreateResult.Succeeded -> Tech.Green
         is CreateResult.Failed, is CreateResult.Rejected -> Tech.Red
-        else -> Tech.Amber
+        else -> Tech.Caution
     }
     val title = when(result) {
         is CreateResult.Sending -> "Sending create\u2026"
@@ -218,17 +218,17 @@ enum class ResultAction { CheckId, OpenGuest, ViewLog, Edit, Close }
     when(appearance) {
         GuestAppearance.Appeared -> { Text("${result.kind.guestKind} ${result.vmid} now exists on ${result.node}.", Modifier.identity(), color = Tech.Ink); MiniAction("Open guest") { onAction(ResultAction.OpenGuest) } }
         GuestAppearance.Waiting -> Text("Waiting for the guest to appear in the inventory\u2026", color = Tech.Muted)
-        GuestAppearance.NotYet -> Text("The guest is not in the inventory yet. Check the server.", color = Tech.Amber)
+        GuestAppearance.NotYet -> Text("The guest is not in the inventory yet. Check the server.", color = Tech.Caution)
         null -> Unit
     }
     when(result) {
         is CreateResult.Sending, is CreateResult.Following -> TechProgress()
         is CreateResult.Unknown -> {
             MiniAction(if (result.checking) "Checking ID..." else "Check ID", enabled = !result.checking) { onAction(ResultAction.CheckId) }
-            Text(createIdCheckText(result.check), Modifier.identity(), color = Tech.Amber)
+            Text(createIdCheckText(result.check), Modifier.identity(), color = Tech.Caution)
             if (result.check is IdCheck.Free) MiniAction("Return to form") { onAction(ResultAction.Edit) }
         }
-        is CreateResult.FinishedWithWarnings -> result.warnings.forEach { Text(it, Modifier.identity(), color = Tech.Amber) }
+        is CreateResult.FinishedWithWarnings -> result.warnings.forEach { Text(it, Modifier.identity(), color = Tech.Caution) }
         is CreateResult.Failed -> {
             result.logTail.forEach { Text(it, Modifier.identity(), color = Tech.Muted, fontFamily = Tech.Mono) }
             if (result.appearance == GuestAppearance.NotYet) MiniAction("Return to form") { onAction(ResultAction.Edit) }

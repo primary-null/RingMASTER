@@ -64,10 +64,10 @@ internal fun volumeDate(at: Instant?): String =
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (section.loading) TechProgress()
         section.error?.let { message ->
-            Text(message, color = if (section.denied) Tech.Amber else Tech.Red, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(message, color = if (section.denied) Tech.Caution else Tech.Red, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         if (section.stale && section.value != null) {
-            Text("Showing the last good data. The latest refresh did not finish.", color = Tech.Amber, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("Showing the last good data. The latest refresh did not finish.", color = Tech.Caution, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

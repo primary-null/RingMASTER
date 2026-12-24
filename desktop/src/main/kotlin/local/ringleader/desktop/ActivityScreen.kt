@@ -67,7 +67,7 @@ internal fun activityClock(time: Instant?): String = try {
 private fun taskSpan(task: ClusterTask) = "Start ${activityClock(task.startedAt)} · End ${activityClock(task.endedAt)}"
 private fun statusColor(outcome: TaskOutcome) = when (outcome) {
     TaskOutcome.Succeeded -> Tech.Green
-    TaskOutcome.Running -> Tech.Amber
+    TaskOutcome.Running -> Tech.Caution
     TaskOutcome.Unsuccessful -> Tech.Red
     TaskOutcome.Unknown -> Tech.Muted
 }
@@ -120,7 +120,7 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
                         state.kind == PDM_KIND -> "PDM TASK FEED IS NOT AVAILABLE"
                         state.tasksStale -> "STALE ACTIVITY · LAST SUCCESS ${activityClock(state.tasksUpdatedAt)}"
                         else -> "SYNCED ${activityClock(state.tasksUpdatedAt)}"
-                    }, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = if (state.tasksStale || state.kind == PDM_KIND) Tech.Amber else Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = if (state.tasksStale || state.kind == PDM_KIND) Tech.Caution else Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 MiniAction("Sync · F5", primary = true, enabled = state.kind != PDM_KIND && state.connected && !state.tasksLoading, onClick = workspace::refreshTasks)
                 MiniAction("Disconnect", enabled = state.connected, onClick = onDisconnect)
@@ -138,7 +138,7 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
                 Column(verticalArrangement = Arrangement.spacedBy(Tech.Space8)) {
                 SectionLabel("Submitted actions", suffix = state.submissions.size.toString())
                 Text(SUBMISSIONS_EXPLANATION, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Tech.Muted)
-                unresolvedSubmission(state)?.let { Text(unresolvedActionText(it), color = Tech.Amber, fontSize = Tech.Label) }
+                unresolvedSubmission(state)?.let { Text(unresolvedActionText(it), color = Tech.Caution, fontSize = Tech.Label) }
                 }
                 }
                 items(state.submissions, key = { "submission:${it.localId}" }) { submission ->
@@ -147,7 +147,7 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
             }
             val tasks = state.tasks?.sortedBy { if(it.outcome == TaskOutcome.Running) 0 else 1 }
             when {
-                state.kind == PDM_KIND -> item { TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber) {
+                state.kind == PDM_KIND -> item { TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution) {
                     Text("PDM task feed is not available", fontSize = Tech.Section, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text(PDM_ACTIVITY_EXPLANATION, color = Tech.Muted, fontSize = 13.sp)
@@ -180,7 +180,7 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(label, fontSize = 9.sp, letterSpacing = 1.sp, fontFamily = Tech.Mono, color = Tech.Muted)
                                 Text("$n", fontSize = 12.sp, fontFamily = Tech.Mono, fontWeight = FontWeight.SemiBold, color = if (n > 0) tint else Tech.Muted)
-                                if (outcome == TaskOutcome.Succeeded && warned > 0) Text("$warned WITH WARNINGS", fontSize = 9.sp, letterSpacing = 1.sp, fontFamily = Tech.Mono, color = Tech.Amber)
+                                if (outcome == TaskOutcome.Succeeded && warned > 0) Text("$warned WITH WARNINGS", fontSize = 9.sp, letterSpacing = 1.sp, fontFamily = Tech.Mono, color = Tech.Caution)
                             }
                         }
                     }
@@ -221,9 +221,9 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
     val warnings = local.ringleader.core.isCreateSubmission(submission) && local.ringleader.core.createFinishedWithWarnings(submission)
     val warningCount = Regex("WARNINGS: *([0-9]+)").find(submission.detail)?.groupValues?.get(1)
     val status = if (warnings) "Finished with ${warningCount ?: "some"} warnings." else fields[5]
-    val color = if (warnings) Tech.Amber else when (submission.phase) {
+    val color = if (warnings) Tech.Caution else when (submission.phase) {
         PowerPhase.Succeeded -> Tech.Green
-        PowerPhase.Accepted -> Tech.Amber
+        PowerPhase.Accepted -> Tech.Caution
         PowerPhase.Unsuccessful, PowerPhase.Rejected -> Tech.Red
         PowerPhase.Unknown -> Tech.Muted
     }
@@ -260,7 +260,7 @@ private val taskTypeNames = mapOf(
 internal fun taskTypeName(type: String): String = taskTypeNames[type] ?: type
 @Composable private fun TaskRow(task: ClusterTask, compact: Boolean, workspace: Workspace, opened: Boolean, progress: Float? = null, litToken: Long = 0L) {
     val (_, node, subject, user, status) = taskListFields(task)
-    val color = if (taskHasWarnings(task)) Tech.Amber else statusColor(task.outcome)
+    val color = if (taskHasWarnings(task)) Tech.Caution else statusColor(task.outcome)
     val interaction = remember(task.identity) { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val background by animateColorAsState(
@@ -300,7 +300,7 @@ internal fun taskTypeName(type: String): String = taskTypeNames[type] ?: type
             }
         }
         // The breathing pip is the one working indicator, so the line under a running task is a still hairline.
-        if(task.outcome==TaskOutcome.Running) Box(Modifier.fillMaxWidth().height(2.dp).background(Tech.Amber.copy(alpha = .35f)))
+        if(task.outcome==TaskOutcome.Running) Box(Modifier.fillMaxWidth().height(2.dp).background(Tech.Caution.copy(alpha = .35f)))
         androidx.compose.material3.HorizontalDivider(color=Tech.Edge,thickness=1.dp)
     }
 }
@@ -325,20 +325,20 @@ internal fun activityElapsed(startedAt: Instant?, endedAt: Instant?, now: Instan
 
 /** Counter tint. OK is green only when no task in it finished with warnings. */
 internal fun counterColor(outcome: TaskOutcome, warned: Int): Color =
-    if (outcome == TaskOutcome.Succeeded && warned > 0) Tech.Amber else statusColor(outcome)
+    if (outcome == TaskOutcome.Succeeded && warned > 0) Tech.Caution else statusColor(outcome)
 
 internal const val SUBMISSIONS_EXPLANATION =
     "Accepted is not finished. RingMASTER reads the status of each accepted task until it stops. Check status reads it again now. A task is complete only when its status is stopped and its exit status is OK."
 
 /** Actions from an earlier session to this server whose result was lost. Dismiss only hides the note; nothing is sent. */
 @Composable internal fun LostPowerResults(state: WorkspaceState, workspace: Workspace) {
-    TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber) {
+    TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution) {
         SectionLabel("Result not confirmed", suffix = state.lostPowerResults.size.toString())
         Spacer(Modifier.height(6.dp))
         state.lostPowerResults.forEach { item ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tech.Space12)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(lostPowerResultText(item), color = Tech.Amber, fontSize = Tech.Label)
+                    Text(lostPowerResultText(item), color = Tech.Caution, fontSize = Tech.Label)
                     Text("$LOST_POWER_RESULT_ADVICE Noted ${activityClock(item.at)}.", color = Tech.Muted, fontSize = 11.sp)
                 }
                 MiniAction("Dismiss") { workspace.dismissLostPowerResult(item.id) }

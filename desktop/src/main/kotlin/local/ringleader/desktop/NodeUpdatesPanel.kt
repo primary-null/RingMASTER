@@ -79,7 +79,7 @@ private const val UPDATE_ROWS_SHOWN = 100
         if (!canUpgrade) Text(NODE_UPGRADE_LOGIN, fontSize = 11.sp, lineHeight = 15.sp, color = Tech.Muted)
         status?.takeIf { it.node == node }?.let {
             if (it.running) TechProgress()
-            Text(it.message, fontSize = 11.sp, color = if (it.error) Tech.Amber else Tech.Ink)
+            Text(it.message, fontSize = 11.sp, color = if (it.error) Tech.Caution else Tech.Ink)
         }
         Text(NODE_UPDATES_NOTE, fontSize = 10.sp, lineHeight = 13.sp, color = Tech.Muted)
         ReadNotices(section)

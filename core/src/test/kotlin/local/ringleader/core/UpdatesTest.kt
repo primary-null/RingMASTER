@@ -91,6 +91,24 @@ class UpdatesTest {
         val d=UpdateChecker("0.21.6",p,listOf(k),t,disabled=true); d.check(); assertIs<UpdateState.Disabled>(d.state.value)
         assertEquals(0,requests)
     }
+
+    @Test fun explicitCheckUsesOneTimeConsentAndPreservesPreferences() = runTest {
+        val p = prefs()
+        p.put("consent", "no")
+        p.put("skippedVersion", "0.22.0")
+        p.setUpdateFromCommandLine(true)
+        val previous = Files.readAllBytes(p.file)
+        val key = pair()
+        val bytes = json.toByteArray()
+        val checker = UpdateChecker("0.21.6", p, listOf(publicKey(key)), UpdateTransport { url, _, _ ->
+            UpdateResponse(200, if (url.endsWith(".sig")) signature(bytes, key) else bytes)
+        }, platform = { "windows-x64-msi" })
+        checker.check(explicit = true)
+        val offered = assertIs<UpdateState.Available>(checker.state.value).update
+        assertEquals(offered.manifest, assertNotNull(offered.proof).verified(listOf(publicKey(key))))
+        assertContentEquals(previous, Files.readAllBytes(p.file))
+        assertTrue(UpdatePreferences(p.file).updateFromCommandLine)
+    }
     private suspend fun checked(payload: String = json, running: String="0.21.6", platform: String?="windows-x64-msi", skip: String?=null): UpdateState {
         val key=pair(); val bytes=payload.toByteArray(); val p=prefs(); p.put("consent","yes"); skip?.let { p.put("skippedVersion",it) }
         val c=UpdateChecker(running,p,listOf(publicKey(key)),UpdateTransport { u,_,agent ->

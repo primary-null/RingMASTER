@@ -117,7 +117,7 @@ internal object RadiosPageMemory { var view by mutableStateOf(RadiosView.Map) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             RadiosTally(board)
-            board.notes.forEach { note -> RadioPanel(Modifier.widthIn(max = 820.dp).fillMaxWidth(), rail = Tech.Amber, padding = 10.dp) { RadioNoteLine(note) } }
+            board.notes.forEach { note -> RadioPanel(Modifier.widthIn(max = 820.dp).fillMaxWidth(), rail = Tech.Caution, padding = 10.dp) { RadioNoteLine(note) } }
             when {
                 board.loading && board.empty -> Text(RADIOS_LOADING, fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Muted)
                 board.empty -> RadioPanel(Modifier.widthIn(max = 820.dp).fillMaxWidth(), padding = 14.dp) {
@@ -171,10 +171,10 @@ internal object RadiosPageMemory { var view by mutableStateOf(RadiosView.Map) }
 }
 
 @Composable private fun TallyTile(label: String, value: Int, kind: RadioKind?, warn: Boolean = false) {
-    Row(Modifier.widthIn(min = 120.dp).border(1.dp, if (warn) Tech.Amber else Tech.Edge, Tech.Control).background(Tech.Panel).padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(Modifier.widthIn(min = 120.dp).border(1.dp, if (warn) Tech.Caution else Tech.Edge, Tech.Control).background(Tech.Panel).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (kind != null) RadioGlyph(kind, size = 22.dp)
-        Text("$value", fontFamily = Tech.Mono, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (warn) Tech.Amber else Tech.Ink)
+        Text("$value", fontFamily = Tech.Mono, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (warn) Tech.Caution else Tech.Ink)
         Text(label.uppercase(), fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted, maxLines = 1)
     }
 }

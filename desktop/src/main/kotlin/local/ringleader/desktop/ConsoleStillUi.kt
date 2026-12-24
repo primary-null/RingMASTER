@@ -85,7 +85,7 @@ fun autoCaptureConsoleStill(state: WorkspaceState, workspace: Workspace, guest: 
                 HelpTip("Capture the screen now (read-only: nothing is typed or clicked in the VM)") { MiniAction(if (busy) "…" else "↻ Capture", enabled = !busy) { workspace.captureConsoleStill(guest) } }
             }
         }
-        if (!compact && error != null) Text(error, fontSize = 9.sp, lineHeight = 12.sp, fontFamily = Tech.Mono, color = Tech.Amber, maxLines = 2)
+        if (!compact && error != null) Text(error, fontSize = 9.sp, lineHeight = 12.sp, fontFamily = Tech.Mono, color = Tech.Caution, maxLines = 2)
     }
 }
 

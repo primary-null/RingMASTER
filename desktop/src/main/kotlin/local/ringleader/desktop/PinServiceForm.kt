@@ -163,7 +163,7 @@ internal fun pinnedHost(url: String?): String? = url?.let { runCatching { java.n
             }
             val result = tested?.takeIf { it.first == address.trim() }?.second
             if (result != null) {
-                val tint = when (result.level) { TestLevel.Good -> Tech.Green; TestLevel.Warn -> Tech.Amber; TestLevel.Bad -> Tech.Red }
+                val tint = when (result.level) { TestLevel.Good -> Tech.Green; TestLevel.Warn -> Tech.Caution; TestLevel.Bad -> Tech.Red }
                 Text(result.message, Modifier.weight(1f).testTag("service-test").then(if (result.fromPage) Modifier.identity() else Modifier), fontSize = 12.sp, color = tint)
                 result.fix?.let { fix -> MiniAction("Use it") { address = fix; tested = null; refused = null } }
             } else if (testing) Text("Checking the address…", Modifier.weight(1f), fontSize = 12.sp, color = Tech.Muted)

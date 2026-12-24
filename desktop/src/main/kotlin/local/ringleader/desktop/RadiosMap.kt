@@ -239,7 +239,7 @@ internal fun mapPath(board: RadiosBoard, key: String?): Set<String> {
             HostGlyph(host.kind)
             Column(Modifier.weight(1f)) {
                 Text(host.name, Modifier.identityIf(host.isNode), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(hostCaption(host), fontFamily = Tech.Mono, fontSize = 9.sp, letterSpacing = .6.sp, color = if (host.online) Tech.Muted else Tech.Amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(hostCaption(host), fontFamily = Tech.Mono, fontSize = 9.sp, letterSpacing = .6.sp, color = if (host.online) Tech.Muted else Tech.Caution, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (host.notes.isNotEmpty()) AttentionTag("${host.notes.size} note" + if (host.notes.size == 1) "" else "s", help = host.notes.joinToString(" ") { it.text })
             host.link?.let { SignalBars(it.signalDbm) }
@@ -277,7 +277,7 @@ internal fun hostCaption(host: RadioHost) = when {
     val edge = when { selected -> Tech.Amber; lit -> Tech.Amber.copy(alpha = .7f); else -> radioInk(card.kind, card.state).dimmed(.7f) }
     Row(modifier.focusGlow(glow ?: 0L, glow != null).clip(shape).background(if (selected || lit) Tech.Raised else Tech.Black.copy(alpha = .35f))
         .border(if (selected) 2.dp else 1.dp, edge, shape)
-        .then(if (card.sure == RadioSure.Guess) Modifier.drawBehind { drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(size.width, 1.5.dp.toPx()), topLeft = Offset(0f, size.height - 1.5.dp.toPx())) } else Modifier)
+        .then(if (card.sure == RadioSure.Guess) Modifier.drawBehind { drawRect(Tech.Caution, size = androidx.compose.ui.geometry.Size(size.width, 1.5.dp.toPx()), topLeft = Offset(0f, size.height - 1.5.dp.toPx())) } else Modifier)
         .mapItem(radioItemKey(card), selected, onHover, onSelect).padding(start = 9.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RadioBadge(card.kind, size = 26.dp, state = card.state, pulse = pulse)
@@ -286,7 +286,7 @@ internal fun hostCaption(host: RadioHost) = when {
             Text(listOfNotNull(card.kind.short.uppercase(), card.bus.label.uppercase().takeIf { card.bus != RadioBus.Unknown }, card.holder?.entry, "FREE".takeIf { card.free && !card.own }).joinToString(" · "),
                 fontFamily = Tech.Mono, fontSize = 9.sp, lineHeight = 11.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (card.sure == RadioSure.Guess) Text("?", fontFamily = Tech.Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Tech.Amber)
+        if (card.sure == RadioSure.Guess) Text("?", fontFamily = Tech.Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Tech.Caution)
         RadioStateTag(card.state)
     }
 }
@@ -367,7 +367,7 @@ internal fun hostCaption(host: RadioHost) = when {
 /** A sentence with its optional action beside or under it. Lays out the same with or without the action. */
 @Composable internal fun RadioNoteLine(note: RadioNote, modifier: Modifier = Modifier, size: Int = 12) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(note.text, Modifier.widthIn(max = 640.dp), fontSize = size.sp, lineHeight = (size + 5).sp, color = if (note.warning) Tech.Amber else Tech.Muted)
+        Text(note.text, Modifier.widthIn(max = 640.dp), fontSize = size.sp, lineHeight = (size + 5).sp, color = if (note.warning) Tech.Caution else Tech.Muted)
         note.action?.let { a -> MiniAction(a.label, onClick = a.run) }
     }
 }
@@ -382,7 +382,7 @@ internal fun viaSentence(h: RadioHolder) = "Given to ${h.guest.label} ${h.guest.
         RadioKindChip(card.kind)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(card.sureText, fontSize = 12.sp, color = if (card.sure == RadioSure.Guess) Tech.Amber else Tech.Ink)
+        Text(card.sureText, fontSize = 12.sp, color = if (card.sure == RadioSure.Guess) Tech.Caution else Tech.Ink)
         RadioSureTag(card)
     }
     // What it is doing now, as a sign, a word and the sentence that says why.
@@ -433,7 +433,7 @@ internal fun viaSentence(h: RadioHolder) = "Given to ${h.guest.label} ${h.guest.
     g.channels.forEach { ch ->
         Text("SPICE channel (${ch.entry}): a USB adapter on this computer can be redirected here from the console.", fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Ink)
     }
-    if (!g.ref.running && g.radios.isNotEmpty()) Text("The guest is stopped, so its adapters are unused.", fontSize = 11.sp, color = Tech.Amber)
+    if (!g.ref.running && g.radios.isNotEmpty()) Text("The guest is stopped, so its adapters are unused.", fontSize = 11.sp, color = Tech.Caution)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         MiniAction("Open guest", primary = true) { nav.openGuest(g.ref, "Radios") }
         board.host(g.ref.node)?.let { node -> MiniAction("Open node") { nav.openNode(node) } }

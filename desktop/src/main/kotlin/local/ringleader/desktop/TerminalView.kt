@@ -115,7 +115,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
         val pastePercent = if (pasteLeft > 0) 100 - (100L * pasteLeft / (session?.pasteTotal ?: 1).coerceAtLeast(1)).toInt() else 0
         Row(Modifier.fillMaxWidth().height(32.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             // An ended session reads as the VNC console shows a lost connection: the sentence in amber, Reconnect within reach.
-            Text(if (tick < 0) "" else session?.reason ?: pasteNotice ?: if(pasteLeft>0) "Pasting $pastePercent %" else if(session?.ready==true) "Connected $cols×$rows" else initialStatus,Modifier.weight(1f),color=if(ended || pasteNotice!=null) Tech.Amber else Tech.Muted,fontFamily=Tech.Mono,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(if (tick < 0) "" else session?.reason ?: pasteNotice ?: if(pasteLeft>0) "Pasting $pastePercent %" else if(session?.ready==true) "Connected $cols×$rows" else initialStatus,Modifier.weight(1f),color=if(ended || pasteNotice!=null) Tech.Caution else Tech.Muted,fontFamily=Tech.Mono,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             if (pasteLeft > 0) MiniAction("Stop paste",primary=true) { session?.stopPaste() }
             MiniAction("Copy") { copy() }; MiniAction("Paste",enabled=session?.ready==true && pasteLeft==0) { paste() }
             if (reconnect != null) MiniAction("Reconnect", primary = ended, onClick = reconnect)

@@ -148,7 +148,7 @@ import local.ringleader.core.writeOwnerOnlyText
             Text("${log.task.subjectId.ifBlank { "—" }} · ${log.task.node}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${taskUserLabel(log.task.user)} · $absolute · $relative", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(elapsed + (progress?.takeIf { running }?.let { " · ${(it * 100f).toInt()}%" } ?: ""), Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = if (running) Tech.Amber else Tech.Ink, maxLines = 1)
+                Text(elapsed + (progress?.takeIf { running }?.let { " · ${(it * 100f).toInt()}%" } ?: ""), Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = if (running) Tech.Caution else Tech.Ink, maxLines = 1)
                 TechLogTag(log.status?.let { taskLogChip(it) } ?: "…", taskLogTint(log.status), Modifier.nudged(nudge))
             }
             Text(if (log.lines.isEmpty()) "" else log.error.orEmpty(), Modifier.height(16.dp), color = Tech.Red, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -171,7 +171,7 @@ import local.ringleader.core.writeOwnerOnlyText
             } else {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     taskLogDroppedText(log.dropped)?.let { notice ->
-                        item(key = "dropped") { Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = Tech.Amber, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+                        item(key = "dropped") { Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = Tech.Caution, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
                     }
                     items(log.lines, key = { it.n }) { line -> LogLine(line) }
                     if (more) {
@@ -212,16 +212,16 @@ import local.ringleader.core.writeOwnerOnlyText
 
 private fun taskLogTint(status: TaskLogStatus?): Color = when {
     status == null -> Tech.Muted
-    status.running -> Tech.Amber
+    status.running -> Tech.Caution
     status.exitStatus == "OK" -> Tech.Green
-    status.exitStatus?.trim()?.startsWith("WARNINGS", ignoreCase = true) == true -> Tech.Amber
+    status.exitStatus?.trim()?.startsWith("WARNINGS", ignoreCase = true) == true -> Tech.Caution
     else -> Tech.Red
 }
 
 private fun taskLogLineColor(text: String): Color {
     val upper = text.uppercase()
     if (upper.contains("ERROR")) return Tech.Red
-    if (upper.contains("WARN")) return Tech.Amber
+    if (upper.contains("WARN")) return Tech.Caution
     return Tech.Ink
 }
 

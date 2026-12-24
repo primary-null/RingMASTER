@@ -117,7 +117,7 @@ internal fun deviceTintClass(d: BtDevice) = when {
     else -> 3
 }
 
-internal fun tintPalette() = arrayOf(Tech.Green, Tech.Amber, Tech.Muted, Tech.Ink)
+internal fun tintPalette() = arrayOf(Tech.Green, Tech.Caution, Tech.Muted, Tech.Ink)
 
 internal fun deviceTint(d: BtDevice) = tintPalette()[deviceTintClass(d)]
 
@@ -160,7 +160,7 @@ internal class TimelineModel(devices: List<BtDevice>) {
     val window = scan?.windowMs
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("HEARD ${model.firsts.size}", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Amber, maxLines = 1)
+            Text("HEARD ${model.firsts.size}", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Chart, maxLines = 1)
             Text(if (focused != null && focused.samples.isNotEmpty()) "${focused.samples.size} READINGS · THIS DEVICE" else "${model.readingCount} READINGS",
                 fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = if (focused != null) Tech.Green else Tech.Muted, maxLines = 1)
         }
@@ -169,7 +169,7 @@ internal class TimelineModel(devices: List<BtDevice>) {
             val w = size.width; val h = size.height
             val band = 8.dp.toPx()
             val plotH = h - band - 3.dp.toPx()
-            val edge = Tech.Edge; val amber = Tech.Amber; val green = Tech.Green
+            val edge = Tech.Edge; val amber = Tech.Chart; val green = Tech.Green
             val tints = tintPalette()
             if (window == null || window <= 0) return@drawWithCache onDrawBehind { drawLine(edge, Offset(0f, plotH), Offset(w, plotH), 1f) }
             fun x(ms: Long) = (ms.toFloat() / window).coerceIn(0f, 1f) * w
@@ -198,7 +198,7 @@ internal class TimelineModel(devices: List<BtDevice>) {
             if (window != null && window > 0) Spacer(Modifier.matchParentSize().graphicsLayer().drawWithCache {
                 val w = size.width; val h = size.height
                 val plotH = h - 8.dp.toPx() - 3.dp.toPx()
-                val amber = Tech.Amber
+                val amber = Tech.Chart; val cursor = Tech.Motion
                 val lastX = model.firsts.lastOrNull()?.let { (it.toFloat() / window).coerceIn(0f, 1f) * w } ?: 0f
                 val y = plotH - plotH * model.firsts.size / model.total
                 val width = 1.5.dp.toPx()
@@ -209,7 +209,7 @@ internal class TimelineModel(devices: List<BtDevice>) {
                         drawRect(amber.copy(alpha = .12f), Offset(lastX, y), Size(nx - lastX, plotH - y))
                         drawLine(amber, Offset(lastX, y), Offset(nx, y), width)
                     }
-                    if (now < window) drawLine(amber.copy(alpha = .6f), Offset(nx, 0f), Offset(nx, h), 1f)
+                    if (now < window) drawLine(cursor.copy(alpha = .6f), Offset(nx, 0f), Offset(nx, h), 1f)
                 }
             })
         }

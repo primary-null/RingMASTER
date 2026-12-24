@@ -22,7 +22,7 @@ internal fun storageResultLabel(s: StorageSubmission): String = when {
         state.storageActions.submissions.filter { key==null || it.key==key }.forEach { s ->
             Column(Modifier.fillMaxWidth()) {
                 Text("${storageActionTitle(s.action)} \u00b7 ${s.node} \u00b7 ${s.storage} \u00b7 ${s.subject}",Modifier.identity(),color=Tech.Ink)
-                Text(storageResultLabel(s),color=when { s.warningCount!=null -> Tech.Amber; s.phase==PowerPhase.Succeeded -> Tech.Green; s.phase in listOf(PowerPhase.Rejected,PowerPhase.Unsuccessful) -> Tech.Red;else -> Tech.Amber })
+                Text(storageResultLabel(s),color=when { s.warningCount!=null -> Tech.Caution; s.phase==PowerPhase.Succeeded -> Tech.Green; s.phase in listOf(PowerPhase.Rejected,PowerPhase.Unsuccessful) -> Tech.Red;else -> Tech.Caution })
                 Text(s.detail,Modifier.identity(),color=Tech.Muted)
                 s.totalBytes?.let { total ->
                     if(s.phase==PowerPhase.Accepted) TechProgress(fraction=if(total>0) s.bytesSent.toFloat()/total else null)
@@ -41,7 +41,7 @@ internal fun storageResultLabel(s: StorageSubmission): String = when {
     stop?.let { id -> StorageDialog("Stop upload?",{stop=null},actions={
         TechAction("Keep uploading",onClick={stop=null})
         TechAction("Stop upload",onClick={stop=null;workspace.cancelStorageUpload(id)})
-    }) { Text("Bytes may already have reached the node. The outcome may be Unknown; check storage before trying again.",color=Tech.Amber) } }
+    }) { Text("Bytes may already have reached the node. The outcome may be Unknown; check storage before trying again.",color=Tech.Caution) } }
 }
 
 @Composable internal fun StorageFileActions(state: WorkspaceState, workspace: Workspace, key: StorageKey, volume: StorageVolume? = null, profileLabel: String = "Active connection") {

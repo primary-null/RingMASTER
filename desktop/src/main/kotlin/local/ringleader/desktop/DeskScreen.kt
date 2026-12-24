@@ -180,8 +180,8 @@ private val ConnectPanelWidth = 520.dp
     if (formError == null && deskState.notice == null && workspaceState.error == null && sessionNotice == null) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         formError?.let { Text(it, color = Tech.Red, fontSize = 12.sp, fontFamily = Tech.Mono) }
-        deskState.notice?.let { Text(it, color = Tech.Amber, fontSize = 12.sp, fontFamily = Tech.Mono) }
-        sessionNotice?.let { Text(it, color = Tech.Amber, fontSize = 12.sp, fontFamily = Tech.Mono) }
+        deskState.notice?.let { Text(it, color = Tech.Caution, fontSize = 12.sp, fontFamily = Tech.Mono) }
+        sessionNotice?.let { Text(it, color = Tech.Caution, fontSize = 12.sp, fontFamily = Tech.Mono) }
         workspaceState.error?.let { error ->
             // With several connections open, a refusal has to say which server it came from.
             val server = workspaceState.failedAddress.ifEmpty { workspaceState.address }
@@ -350,7 +350,7 @@ private val ConnectPanelWidth = 520.dp
     TechPanel(Modifier.widthIn(max = 560.dp).fillMaxWidth(), rail = Tech.Red) {
         Text("Delete ${profile.displayName}?", fontSize = Tech.Section)
         Text("This removes the saved server and user or token ID from this computer, and forgets its remembered secret if it has one. Passwords and token secrets are never stored in a profile.", color = Tech.Muted, fontSize = 13.sp)
-        if (active) Text("This session will disconnect, and its inventory will close.", color = Tech.Amber, fontSize = 13.sp)
+        if (active) Text("This session will disconnect, and its inventory will close.", color = Tech.Caution, fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Tech.Space12), verticalArrangement = Arrangement.spacedBy(Tech.Space8)) {
             TechAction("Delete profile", active = true) { desk.confirmDelete() }
             TechAction("Keep profile", onClick = desk::cancelDelete)
@@ -384,7 +384,7 @@ private val ConnectPanelWidth = 520.dp
         if (draft.id != null && draft.id in deskState.remembered) {
             Text("Changing the server, kind, user or token ID, or pin forgets the remembered secret.", color = Tech.Muted, fontSize = 12.sp)
         }
-        if (active) Text("This profile is in use. A connection change will disconnect it instead of switching the open session.", color = Tech.Amber, fontSize = 13.sp)
+        if (active) Text("This profile is in use. A connection change will disconnect it instead of switching the open session.", color = Tech.Caution, fontSize = 13.sp)
         deskState.formError?.let { Text(it, color = Tech.Red, fontSize = 12.sp, fontFamily = Tech.Mono) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Tech.Space12), verticalArrangement = Arrangement.spacedBy(Tech.Space8)) {
             TechAction("Save profile", active = true) {
@@ -429,8 +429,8 @@ private val ConnectPanelWidth = 520.dp
         knownKeys = listOfNotNull(draft.key?.let { it.pin to it.spki }).toMap(), certificate = certificate,
         observedOutOfDate = !certificate.validAt(java.time.Instant.now()))
     known?.let { Text("Known SHA-256: ${if (Appearance.showcase) "Hidden" else it}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted) }
-    Text("${if (trust.changed) "Certificate changed" else "Server certificate"} \u00b7 $shownServer", color = Tech.Amber, fontSize = 12.sp)
-    Text("Observed SHA-256: ${if (Appearance.showcase) "Hidden" else certificate.fingerprint}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
+    Text("${if (trust.changed) "Certificate changed" else "Server certificate"} \u00b7 $shownServer", color = Tech.Caution, fontSize = 12.sp)
+    Text("Observed SHA-256: ${if (Appearance.showcase) "Hidden" else certificate.fingerprint}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution)
     CertificateDetails(trust)
     if (known == certificate.fingerprint) Text("The pin above is this server's certificate.", color = Tech.Muted, fontSize = 12.sp)
     else if (!trust.observedOutOfDate) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -530,8 +530,8 @@ private val ConnectPanelWidth = 520.dp
                 else -> "Approved certificate for this server address and port."
             }, color = Tech.Muted, fontSize = 11.sp)
             seen?.let { fingerprint ->
-                Text("${if (trust.changed) "Certificate changed" else "Server certificate"} \u00b7 $shownServer", color = Tech.Amber, fontSize = 12.sp)
-                Text("Observed SHA-256: ${if (Appearance.showcase) "Hidden" else fingerprint}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
+                Text("${if (trust.changed) "Certificate changed" else "Server certificate"} \u00b7 $shownServer", color = Tech.Caution, fontSize = 12.sp)
+                Text("Observed SHA-256: ${if (Appearance.showcase) "Hidden" else fingerprint}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution)
                 SameCertificateAs(trust)
                 CertificateDetails(trust)
                 if (trust.needsApproval && trust.canApprove) Text(
@@ -541,7 +541,7 @@ private val ConnectPanelWidth = 520.dp
             }
             if (trust.conflict) Text("Saved pins conflict. Review saved connections and remembered trust before connecting.", color = Tech.Red, fontSize = 12.sp)
             if (trust.changed && trust.canApprove && !trust.sameKey) TechCheck(replacementChecked, { replacementChecked = it }, "Replace the known certificate with this one")
-            if (refusedHere && trust.known.isEmpty()) Text("The last connection was refused on the server's certificate. A self-signed server needs its certificate approved once.", color = Tech.Amber, fontSize = 12.sp)
+            if (refusedHere && trust.known.isEmpty()) Text("The last connection was refused on the server's certificate. A self-signed server needs its certificate approved once.", color = Tech.Caution, fontSize = 12.sp)
             else if (pinless && seen == null && trust.known.isEmpty() && trust.error == null) Text("No certificate is approved for this server yet. A self-signed server, such as a new Proxmox VE install, needs its certificate checked and approved once.", color = Tech.Muted, fontSize = 12.sp)
             if (seen == null && !checking) MiniAction(if (trust.known.isEmpty() || !pinless) "Check server certificate" else "Re-check server certificate") { checkCertificate() }
         }
@@ -593,7 +593,7 @@ private val ConnectPanelWidth = 520.dp
         else -> "not known (no key was recorded with the approved certificate)"
     }, fontFamily = Tech.Mono, fontSize = 11.sp, color = if (trust.keyChanged) Tech.Red else Tech.Muted)
     if (trust.sameKey && trust.canApprove) Text("The server renewed its certificate with the same key. Proxmox does this when it renews its own certificate. " +
-        "Compare the new fingerprint with the server's, then accept it with one click.", color = Tech.Amber, fontSize = 12.sp)
+        "Compare the new fingerprint with the server's, then accept it with one click.", color = Tech.Caution, fontSize = 12.sp)
     if (trust.observedOutOfDate) {
         val now = java.time.Instant.now()
         val dates = NetworkFailure.CertificateDates(now.isAfter(certificate.notAfter), now, certificate.notBefore, certificate.notAfter)
@@ -764,7 +764,7 @@ private fun rememberHelp(vaultName: String): String = when {
                 MiniAction(if (trust.known.isEmpty()) "Check server certificate" else "Re-check server certificate", onClick = probeAction)
             }
             if (scanExpired) Text("Scan offer expired. Scan again before trusting a certificate.", color = Tech.Red, fontSize = 12.sp)
-            else if (manualOffer == null && scanValid && scanOffer.expired()) Text("The scanned certificate is more than five minutes old. Check the server certificate again before trusting it.", color = Tech.Amber, fontSize = 12.sp)
+            else if (manualOffer == null && scanValid && scanOffer.expired()) Text("The scanned certificate is more than five minutes old. Check the server certificate again before trusting it.", color = Tech.Caution, fontSize = 12.sp)
             if (address.isNotBlank()) {
                 if (bare) Text("Will be checked as ${if (Appearance.showcase) "an HTTPS address" else completeServerAddress(address, kind)}", color = Tech.Muted, fontSize = 11.sp, fontFamily = Tech.Mono)
                 else trust.error?.let { Text(it, color = Tech.Red, fontSize = 12.sp) }
@@ -775,7 +775,7 @@ private fun rememberHelp(vaultName: String): String = when {
                     Text(if (trust.savedPin) "Includes saved-profile trust. Edit that profile to change its pin." else "Approved certificate for this server address and port.", color = Tech.Muted, fontSize = 11.sp)
                     // One question first (network audit F4); nothing is forgotten by the first click.
                     if (!forgetAsked) MiniAction("Forget remembered certificate") { forgetAsked = true }
-                    else TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber, padding = 8.dp) {
+                    else TechPanel(Modifier.fillMaxWidth(), rail = Tech.Caution, padding = 8.dp) {
                         Text(forgetCertificateQuestion(if (Appearance.showcase) "this server" else runCatching { certificateOrigin(address) }.getOrDefault(address)),
                             Modifier.identity(), color = Tech.Ink, fontSize = 12.sp, lineHeight = 16.sp)
                         Spacer(Modifier.height(8.dp))
@@ -786,9 +786,9 @@ private fun rememberHelp(vaultName: String): String = when {
                     }
                 }
                 observed?.let { seen ->
-                    Text("${if (trust.changed) "Certificate changed" else if (manualOffer != null) "Server certificate" else "Scanned certificate"} \u00b7 ${if (Appearance.showcase) "Hidden server" else address}", color = Tech.Amber, fontSize = 12.sp)
+                    Text("${if (trust.changed) "Certificate changed" else if (manualOffer != null) "Server certificate" else "Scanned certificate"} \u00b7 ${if (Appearance.showcase) "Hidden server" else address}", color = Tech.Caution, fontSize = 12.sp)
                     Text("${if (manualOffer != null) "Checked" else "Scanned"} ${offerAgeText(currentOffer.ageNanos())}. This offer lapses in ${offerRemainingText(currentOffer.remainingNanos())}.", color = Tech.Muted, fontSize = 11.sp)
-                    Text("Observed SHA-256: ${if (Appearance.showcase) "Hidden" else seen}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
+                    Text("Observed SHA-256: ${if (Appearance.showcase) "Hidden" else seen}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution)
                     SameCertificateAs(trust)
                     CertificateDetails(trust)
                     if (trust.needsApproval) Text("Compare with the server's fingerprint before trusting. Approval is remembered for this address and port, even if sign-in fails. No password is saved.", color = Tech.Muted, fontSize = 12.sp)
@@ -908,7 +908,7 @@ internal fun submitOnEnter(event: KeyEvent, onSubmit: (() -> Unit)?): Boolean {
             }
             if (!showcase) SecretToggle(if (revealed) "Hide" else "Show") { revealed = !revealed }
         }
-        if (capsLock && focused && caps) Text("Caps Lock is on", fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
+        if (capsLock && focused && caps) Text("Caps Lock is on", fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution)
     }
 }
 

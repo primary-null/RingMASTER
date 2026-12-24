@@ -48,12 +48,12 @@ internal const val WATCHER_LIST_TAG = "watcher-list"
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Watched", suffix = "${counts.total}")
             Text(watcherActivityLabel(view.activity).uppercase(), fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = .8.sp,
-                color = if (view.activity is WatcherActivity.Watching) Tech.Green else Tech.Amber)
+                color = if (view.activity is WatcherActivity.Watching) Tech.Green else Tech.Caution)
             if (counts.incidents > 0) NoticeTag("${counts.incidents} incident${if (counts.incidents == 1) "" else "s"}", Tech.Red)
-            if (counts.unavailable > 0) NoticeTag("${counts.unavailable} unavailable", Tech.Amber)
+            if (counts.unavailable > 0) NoticeTag("${counts.unavailable} unavailable", Tech.Caution)
             if (onNotifications != null) MiniAction(if (unreadNotices > 0) "Notifications $unreadNotices" else "Notifications", primary = unreadNotices > 0, onClick = onNotifications)
         }
-        view.problem?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Amber) }
+        view.problem?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Caution) }
         if (ordered.isEmpty()) {
             TechPanel(Modifier.fillMaxWidth(), rail = Tech.Amber) {
                 Text("Nothing is watched yet", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -118,7 +118,7 @@ internal const val WATCHER_LIST_TAG = "watcher-list"
                         val where = listOfNotNull(target.node?.takeIf { it.isNotBlank() })
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (where.isNotEmpty()) Text(where.joinToString(), Modifier.identity(), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1)
-                            Text(watchStatusLine(target, view.now), fontFamily = Tech.Mono, fontSize = 10.sp, color = if (unavailable) Tech.Amber else Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(watchStatusLine(target, view.now), fontFamily = Tech.Mono, fontSize = 10.sp, color = if (unavailable) Tech.Caution else Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         }
                     }
                     if (target.unread > 0) HelpTip("${target.unread} unread notification${if (target.unread == 1) "" else "s"}") {

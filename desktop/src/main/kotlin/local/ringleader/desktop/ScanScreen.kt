@@ -100,7 +100,8 @@ internal fun serviceName(hit: ScanHit): String = scanHostname(hit).takeUnless { 
 internal fun scanInterfaceLabel(name: String) = name.split(' ').filter { it.isNotBlank() }.distinct().joinToString(" ")
 internal val ScanKind.short get() = when (this) { ScanKind.PVE -> "PVE"; ScanKind.PBS -> "PBS"; ScanKind.PDM -> "PDM"; ScanKind.PIHOLE, ScanKind.ADGUARD -> "DNS"; ScanKind.HOME_ASSISTANT -> "HA"; ScanKind.WEB -> "WEB" }
 internal val ScanKind.tint get() = when (this) {
-    ScanKind.PVE -> Tech.Amber; ScanKind.PDM -> Tech.Green; ScanKind.PBS -> if (Tech.Light) androidx.compose.ui.graphics.Color(0xFF185CA6) else androidx.compose.ui.graphics.Color(0xFF6BB8FF)
+    ScanKind.PVE -> Tech.Chart; ScanKind.PDM -> Tech.Green; ScanKind.PBS ->
+        (if (Tech.Light) androidx.compose.ui.graphics.Color(0xFF185CA6) else androidx.compose.ui.graphics.Color(0xFF6BB8FF)).let { if (looksLike(it, Tech.Chart)) Tech.Caution else it }
     ScanKind.PIHOLE, ScanKind.ADGUARD -> if (Tech.Light) androidx.compose.ui.graphics.Color(0xFF7540A0) else androidx.compose.ui.graphics.Color(0xFFB39DDB)
     ScanKind.HOME_ASSISTANT -> if (Tech.Light) androidx.compose.ui.graphics.Color(0xFF007379) else androidx.compose.ui.graphics.Color(0xFF4FC3F7); ScanKind.WEB -> Tech.Muted
 }
@@ -211,7 +212,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
                 MiniAction("Why isn't it here?", primary = why) { why = !why }
             }
         }
-        if (session.extraNote.isNotEmpty()) Text(session.extraNote, Modifier.identity(), color = Tech.Amber, fontSize = 12.sp)
+        if (session.extraNote.isNotEmpty()) Text(session.extraNote, Modifier.identity(), color = Tech.Caution, fontSize = 12.sp)
         if (why) ScanWhyPanel(session)
         // The plan panel shown before a scan already says there is nothing to sweep; the notice would say it twice.
         if (session.notice != ScanNotice.None && !(session.notice == ScanNotice.NothingTicked && session.progress == null)) ScanNoticePanel(session)
@@ -238,7 +239,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
             if (!several) grid()
             Column(Modifier.focusGlow(scanLit, scanLit != 0L), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
                 Text(scanStatusLine(p, session.running, session.durationSeconds, devices.size), style=MaterialTheme.typography.bodySmall)
-                p.notes.forEach { Text(it, color = Tech.Amber, fontSize = 12.sp) }
+                p.notes.forEach { Text(it, color = Tech.Caution, fontSize = 12.sp) }
                 TechProgress(
                     fraction = if (p.total == 0) 0f else p.scanned.toFloat() / p.total,
                     waiting = session.running && p.phase != ScanPhase.Sweeping,
@@ -303,7 +304,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
 /** The result of a scan that ended other than by finishing, or did not start: what happened, then what to do. Never claims results that are not there. */
 @Composable private fun ScanNoticePanel(session: ScanSession) {
     val lines = scanNoticeLines(session.notice, session.message, session.progress, session.durationSeconds)
-    TechPanel(Modifier.fillMaxWidth(), rail = if (session.notice == ScanNotice.Failed) Tech.Red else Tech.Amber) {
+    TechPanel(Modifier.fillMaxWidth(), rail = if (session.notice == ScanNotice.Failed) Tech.Red else Tech.Caution) {
         lines.forEachIndexed { i, line -> Text(line, color = if (i == 0) Tech.Ink else Tech.Muted, fontSize = if (i == 0) 13.sp else 12.sp) }
     }
 }
@@ -377,7 +378,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
     Canvas(Modifier.fillMaxWidth().height(2.dp)) {
         drawRect(Tech.Edge)
         val fill = size.width * smooth.value
-        if (fill > 0f) drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(fill, size.height))
+        if (fill > 0f) drawRect(Tech.Motion, size = androidx.compose.ui.geometry.Size(fill, size.height))
     }
 }
 
@@ -459,7 +460,7 @@ private val SCAN_ADDRESS_MIN = 148.dp
                         Modifier.clickable(enabled=fp != null) { expanded = !expanded }.identity(),
                         fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Ink.dimmed(.85f))
                 }
-                Text(certificateNote(hit), Modifier.identity(), fontSize=11.sp, color=if ((hit.notAfter ?: Long.MAX_VALUE) < System.currentTimeMillis()) Tech.Amber else Tech.Muted,
+                Text(certificateNote(hit), Modifier.identity(), fontSize=11.sp, color=if ((hit.notAfter ?: Long.MAX_VALUE) < System.currentTimeMillis()) Tech.Caution else Tech.Muted,
                     maxLines=2, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             // Only Proxmox VE and Datacenter Manager can be connected from the desk; the rest are for reference.
@@ -702,7 +703,7 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
             val sweptCount = layout.sweptCells(done)
             val dotWidth = 2.dp.toPx()
             if (sweptCount > 0) {
-                drawPoints(points.subList(0, sweptCount), PointMode.Points, Tech.Amber.copy(alpha = .6f), strokeWidth = dotWidth, cap = StrokeCap.Round)
+                drawPoints(points.subList(0, sweptCount), PointMode.Points, Tech.Motion.copy(alpha = .6f), strokeWidth = dotWidth, cap = StrokeCap.Round)
             }
             if (sweptCount < points.size) {
                 drawPoints(points.subList(sweptCount, points.size), PointMode.Points, Tech.Edge, strokeWidth = dotWidth, cap = StrokeCap.Round)
@@ -747,7 +748,7 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
                 val strip = total.toInt().coerceIn(0, layout.strips - 1)
                 val x = (total - strip).coerceIn(0f, 1f) * size.width
                 val top = strip * size.height / layout.strips
-                drawLine(Tech.Amber, Offset(x, top), Offset(x, top + size.height / layout.strips), 1.dp.toPx())
+                drawLine(Tech.Motion, Offset(x, top), Offset(x, top + size.height / layout.strips), 1.dp.toPx())
             }
         }
     }

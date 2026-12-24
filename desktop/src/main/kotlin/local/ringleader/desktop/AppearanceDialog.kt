@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 @Composable internal fun AppearanceSettingsSection() {
     ThemeSection()
     HorizontalDivider(color = Tech.Edge)
+    AccentSettingsSection()
+    HorizontalDivider(color = Tech.Edge)
     ShowcaseSection()
     HorizontalDivider(color = Tech.Edge)
     BackgroundSection()
@@ -54,7 +56,7 @@ import kotlinx.coroutines.withContext
                         drawRect(p.canvas, Offset(x, 0f), Size(part, size.height))
                         drawRect(p.panel, Offset(x + 6f, 6f), Size(part - 12f, size.height - 12f))
                         drawRect(p.edge, Offset(x + 6f, 6f), Size(part - 12f, size.height - 12f), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
-                        drawRect(p.amber, Offset(x + 12f, 14f), Size(18f, 4f))
+                        drawRect(accentPalette(p, Appearance.accents).amber, Offset(x + 12f, 14f), Size(18f, 4f))
                         drawRect(p.ink.copy(alpha = .8f), Offset(x + 12f, 24f), Size(part * .5f, 3f))
                         drawRect(p.muted, Offset(x + 12f, 32f), Size(part * .35f, 3f))
                         drawCircle(p.green, 3.5f, Offset(x + part - 18f, 18f))
@@ -132,7 +134,7 @@ import kotlinx.coroutines.withContext
                 MiniAction("Remove", enabled = name != null && !busy) { Appearance.chooseBackground(null); scope.launch(Dispatchers.IO) { Backgrounds.prune(null) } }
             }
             Caption("PNG, JPEG, WebP, GIF or BMP up to 64 MB. A copy is kept in RingMASTER's settings folder.")
-            error?.let { Text(it, Modifier.identity(), fontSize = 11.sp, color = Tech.Amber) }
+            error?.let { Text(it, Modifier.identity(), fontSize = 11.sp, color = Tech.Caution) }
         }
     }
     var blur by remember { mutableStateOf(Appearance.blur) }

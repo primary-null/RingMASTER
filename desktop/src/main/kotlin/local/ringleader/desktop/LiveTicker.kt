@@ -15,7 +15,7 @@ import local.ringleader.core.*
 /** The ink of a tone: plain, amber, the hotter amber, red. Every part of the app that draws a tone (the tray, the Network area) uses this one. */
 internal fun toneInk(tone: TickerTone): androidx.compose.ui.graphics.Color = when (tone) {
     TickerTone.Calm -> Tech.Ink
-    TickerTone.Busy -> Tech.Amber
+    TickerTone.Busy -> Tech.Caution
     TickerTone.Warning -> hotAmber()
     TickerTone.Error -> Tech.Red
 }

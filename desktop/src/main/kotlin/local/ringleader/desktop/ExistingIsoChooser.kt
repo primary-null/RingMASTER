@@ -67,13 +67,13 @@ internal fun currentIsoChoices(session: CreateSession, storages: List<StorageCho
         onRefreshInventory()
         selectedStorages.forEach { onRefreshStorage(it.id) }
     }
-    if (storages.isEmpty()) Text("No available ISO storage is recorded for this node. Storage this account cannot audit is not listed.", color = Tech.Amber)
+    if (storages.isEmpty()) Text("No available ISO storage is recorded for this node. Storage this account cannot audit is not listed.", color = Tech.Caution)
     selectedStorages.forEach { storage ->
         val section = session.volumes[storage.id to "iso"]
         when {
             section == null || section.loading -> Text("Reading ${storage.id}…", color = Tech.Muted)
             section.error != null || section.stale -> {
-                Text("Could not read ${storage.id}. Retry to load its ISO images.", color = Tech.Amber)
+                Text("Could not read ${storage.id}. Retry to load its ISO images.", color = Tech.Caution)
                 MiniAction("Retry ${storage.id}", enabled = valid) {
                     onRefreshStorage(storage.id)
                 }

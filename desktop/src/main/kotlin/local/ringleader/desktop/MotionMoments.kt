@@ -239,7 +239,7 @@ internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages
             val density = this.density
             val rail = railActivityCentreDp().let { Offset(it.first * density, it.second * density) }
             for (f in launcher.flights) {
-                val color = if (f.hot) hotAmber() else Tech.Amber
+                val color = if (f.hot) hotAmber() else Tech.Motion
                 val sprite = GlowSprites.sprite(color)
                 val here = Offset(origin[0], origin[1])
                 val destination = f.targets.firstNotNullOfOrNull { anchors.bounds(it)?.center }?.let { it - here } ?: f.lastDestination ?: rail
@@ -349,7 +349,7 @@ internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages
             val popLight = if (kind == KIND_POP) (1f - ms / POP_MS).coerceIn(0f, 1f) else 0f
             if (inFlight) {
                 val b = if (breathing && phase.active.value && motion.ambient) breath(phase.pulse.floatValue) else .55f
-                val amber = Tech.Amber
+                val amber = Tech.Caution
                 glow(GlowSprites.sprite(amber), centre, 9.dp.toPx() * pop, (0.2f + 0.3f * b + .35f * popLight) * gain)
                 val s = side * pop
                 drawRect(amber.copy(alpha = if (reduce) 1f else .55f + .45f * b), Offset(centre.x - s / 2f, centre.y - s / 2f), Size(s, s))
@@ -358,7 +358,7 @@ internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages
                 val alpha = if (!pulsing) 1f else 0.4f + 0.6f * ((phase.pulse.floatValue - 0.15f) / 0.45f).coerceIn(0f, 1f)
                 val s = side * pop
                 drawRect(if (healthy) Tech.Green.copy(alpha = alpha) else Tech.Muted, Offset(centre.x - s / 2f, centre.y - s / 2f), Size(s, s))
-                if (popLight > 0f) glow(GlowSprites.sprite(Tech.Amber), centre, 9.dp.toPx(), .55f * popLight * gain)
+                if (popLight > 0f) glow(GlowSprites.sprite(Tech.Motion), centre, 9.dp.toPx(), .55f * popLight * gain)
             }
             if (kind == KIND_COLLAPSE) {
                 val green = Tech.Green
@@ -382,7 +382,7 @@ internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages
                 }
             }
         }
-        Text(shown.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (inFlight) Tech.Amber else if (healthy) Tech.Green else Tech.Muted)
+        Text(shown.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (inFlight) Tech.Caution else if (healthy) Tech.Green else Tech.Muted)
     }
 }
 
@@ -416,7 +416,7 @@ internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages
         when (outcome) {
             TaskOutcome.Running -> {
                 val b = if (phase.active.value && motion.ambient) breath(phase.pulse.floatValue) else .55f
-                val amber = Tech.Amber
+                val amber = Tech.Caution
                 drawCircle(amber.copy(alpha = .2f), style = stroke)
                 glow(GlowSprites.sprite(amber), centre, 9.dp.toPx(), (0.2f + 0.3f * b) * gain)
                 drawCircle(amber.copy(alpha = if (reduce) 1f else .55f + .45f * b), 3.5.dp.toPx(), centre)
@@ -474,7 +474,7 @@ fun Modifier.nudged(pulse: Pulse): Modifier = this.offset { IntOffset(if (pulse.
             val plan = pulse.plan
             val gain = motion.lightGain * lightScale()
             val a = (plan.intensity * env * gain).coerceIn(0f, 1f)
-            val amber = Tech.Amber
+            val amber = Tech.Motion
             drawRect(Brush.horizontalGradient(listOf(amber.copy(alpha = min(1f, a * 1.6f)), amber.copy(alpha = a * .5f))), blendMode = lightBlend())
             if (plan.sweep && !motion.reduced) {
                 val x = size.width * MotionEase.Enter.transform((ms / AFTERGLOW_TOTAL_MS).coerceIn(0f, 1f))
@@ -556,8 +556,8 @@ fun Modifier.nudged(pulse: Pulse): Modifier = this.offset { IntOffset(if (pulse.
         val ms = pulse.ms()
         if (ms >= 0f) {
             val f = bracketFrame(ms, motion.reduced)
-            drawBrackets(Rect(Offset.Zero, size), f.outsideDp.dp.toPx(), 16.dp.toPx(), 1.5.dp.toPx(), Tech.Amber.copy(alpha = f.alpha), 10.dp.toPx())
-            if (f.tick > 0f) drawRect(lerp(Color.White, Tech.Amber, .5f), alpha = (f.tick * motion.lightGain * lightScale()).coerceIn(0f, 1f), blendMode = lightBlend())
+            drawBrackets(Rect(Offset.Zero, size), f.outsideDp.dp.toPx(), 16.dp.toPx(), 1.5.dp.toPx(), Tech.Motion.copy(alpha = f.alpha), 10.dp.toPx())
+            if (f.tick > 0f) drawRect(lerp(Color.White, Tech.Motion, .5f), alpha = (f.tick * motion.lightGain * lightScale()).coerceIn(0f, 1f), blendMode = lightBlend())
         }
     }
 }
@@ -596,7 +596,7 @@ fun Modifier.nudged(pulse: Pulse): Modifier = this.offset { IntOffset(if (pulse.
         val h = size.height * crtRevealFraction(v)
         val top = (size.height - h) / 2f
         clipRect(top = top, bottom = top + h) { this@drawWithContent.drawContent() }
-        val line = Tech.Amber.copy(alpha = (0.6f + 0.4f * (1f - v)) * motion.lightGain)
+        val line = Tech.Motion.copy(alpha = (0.6f + 0.4f * (1f - v)) * motion.lightGain)
         drawRect(line, Offset(0f, top - 1.dp.toPx()), Size(size.width, 2.dp.toPx()), blendMode = lightBlend())
         drawRect(line, Offset(0f, top + h - 1.dp.toPx()), Size(size.width, 2.dp.toPx()), blendMode = lightBlend())
     }
@@ -627,7 +627,7 @@ fun Modifier.nudged(pulse: Pulse): Modifier = this.offset { IntOffset(if (pulse.
         val scratch = Path()
         onDrawWithContent {
             drawContent()
-            val amber = Tech.Amber
+            val amber = Tech.Motion
             translate(inset, inset) {
                 drawTrace(outline, measure, scratch, shown, amber, 1.5.dp.toPx(), if (motion.reduced) null else GlowSprites.sprite(amber), 6.dp.toPx(), motion.lightGain)
             }

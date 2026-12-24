@@ -99,7 +99,7 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
     SectionLabel("Paired")
     val version = hub?.version?.collectAsState()?.value
     val links = remember(hub, version) { hub?.pairings?.list().orEmpty() }
-    hub?.pairings?.blockedReason?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+    hub?.pairings?.blockedReason?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
     if (links.isEmpty()) Text(ENGINE_SETTINGS_EMPTY, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Muted)
     if (hub != null) links.forEach { link -> PairingRow(hub, workspace, state, link) }
 }
@@ -154,8 +154,8 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Tech.Ink)
         Text("${link.host}:${link.port} · Engine ${link.version} · ${engineSeenText(link.lastSeen)}",
             fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted)
-        guestHelperAgeSentence(guestHelperAgeOf(link.version), link.version)?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
-        engineTokenNote(hub.pairings, link)?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+        guestHelperAgeSentence(guestHelperAgeOf(link.version), link.version)?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
+        engineTokenNote(hub.pairings, link)?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MiniAction("Check now", enabled = !busy) { act { checkNow(hub, link) } }
             if (guest != null && hub.packagedBundles.isNotEmpty()) {

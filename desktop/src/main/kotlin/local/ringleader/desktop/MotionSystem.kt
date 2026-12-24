@@ -114,7 +114,7 @@ object MotionSpring {
 }
 
 /** Light is the signature vocabulary; this is the amber that blooms and the hotter red-amber for a hard stop. */
-internal fun hotAmber() = androidx.compose.ui.graphics.lerp(Tech.Amber, Tech.Red, .55f)
+internal fun hotAmber() = androidx.compose.ui.graphics.lerp(Tech.Caution, Tech.Red, .55f)
 
 /**
  * The tokens resolved for one [MotionTier]. Call sites never branch on the tier themselves:

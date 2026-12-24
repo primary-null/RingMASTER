@@ -33,7 +33,7 @@ fun IdMapEditor(
         }
         when (val map = mount.idMap) {
             IdMap.None -> Text("Use the server's default unprivileged mapping.", color = Tech.Muted, fontSize = 11.sp)
-            IdMap.Passthrough -> Text("Pass container IDs through unchanged. The server checks this privileged mapping.", color = Tech.Amber, fontSize = 11.sp)
+            IdMap.Passthrough -> Text("Pass container IDs through unchanged. The server checks this privileged mapping.", color=Tech.Caution, fontSize = 11.sp)
             is IdMap.Ranges -> {
                 map.rows.forEachIndexed { index, row ->
                     TechPanel(rail = if (row.type == 'u') Tech.Amber else Tech.Green, padding = 9.dp) {

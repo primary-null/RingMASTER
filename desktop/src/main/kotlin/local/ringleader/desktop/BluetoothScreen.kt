@@ -180,7 +180,7 @@ private fun btCols(width: Dp) = when {
                 MiniAction("${n}s", primary = scanner != null && seconds == n, enabled = scanner != null && !scanning) { seconds = n }
             }
             Spacer(Modifier.width(8.dp))
-            Text(error ?: scanStatus(scan, scanning), Modifier.weight(1f), color = if (error != null || scanning) Tech.Amber else Tech.Muted,
+            Text(error ?: scanStatus(scan, scanning), Modifier.weight(1f), color = if (error != null || scanning) Tech.Caution else Tech.Muted,
                 fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (scanner == null) Text(if (web) BLUETOOTH_DESKTOP_ONLY else UnavailableCopy, color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp)
@@ -269,7 +269,7 @@ private fun scanStatus(scan: BtScan?, scanning: Boolean): String {
             Text(adapter.name.ifBlank { adapter.id }, Modifier.fillMaxWidth().identity(), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Ink, softWrap = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             adapter.address?.let { Text(it, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted, maxLines = 1, softWrap = false) }
-            when (adapter.powered) { true -> TechTag("Powered", Tech.Green); false -> TechTag("Off", Tech.Amber); null -> Unit }
+            when (adapter.powered) { true -> TechTag("Powered", Tech.Green); false -> TechTag("Off", Tech.Caution); null -> Unit }
             if (adapter.discovering == true) AttentionTag("Scanning", help = "This adapter is looking for devices.")
             }
         }
@@ -295,9 +295,9 @@ private fun scanStatus(scan: BtScan?, scanning: Boolean): String {
     // The settings page would open on the computer RingMASTER runs on, so a browser session never offers it.
     val windowsSettings = !LocalAppHost.current.web && note == BT_ADAPTER_OFF && platform?.startsWith("Windows") == true && bluetoothSettingsCommand() != null
     val linuxRadio = note == BT_ADAPTER_OFF && platform?.startsWith("Linux") == true
-    TechPanel(modifier, rail = Tech.Amber) {
+    TechPanel(modifier, rail = Tech.Caution) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(note, color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(note, color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 12.sp, lineHeight = 16.sp)
             if (windowsSettings) MiniAction("Open Bluetooth settings") { openBluetoothSettings() }
             if (linuxRadio) Text("This app will not turn the radio on. Use the system settings, rfkill, or bluetoothctl.",
                 color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 11.sp, lineHeight = 15.sp)
@@ -430,7 +430,7 @@ internal fun sortBtDevices(devices: List<BtDevice>, sort: String, descending: Bo
         if (cols.trace > 0.dp) SignalTrace(device, window, Modifier.width(cols.trace).height(14.dp))
         HeardAgo(device, clock, Modifier.width(cols.heard))
         Row(Modifier.width(cols.state), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (device.paired == true) TechTag("Paired", Tech.Amber)
+            if (device.paired == true) TechTag("Paired", Tech.Caution)
             if (device.connected == true) TechTag("Connected", Tech.Green)
             if (device.paired != true && device.connected != true) Text("—", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 10.sp)
         }
@@ -454,7 +454,7 @@ private fun signalBars(rssi: Int) = ((rssi.coerceIn(-100, -40) + 100) * 4) / 60
 
 private fun signalTint(bars: Int) = when {
     bars >= 3 -> Tech.Green
-    bars == 2 -> Tech.Amber
+    bars == 2 -> Tech.Caution
     else -> Tech.Muted
 }
 

@@ -48,9 +48,9 @@ internal fun settingsSheetSize(maxWidth: androidx.compose.ui.unit.Dp, maxHeight:
 @Composable internal fun SettingsSheet(state: WorkspaceState, workspace: Workspace, section: SettingsSection,
     onSection: (SettingsSection) -> Unit, onClose: () -> Unit, onWiped: () -> Unit, modifier: Modifier = Modifier, initialScroll: Int = 0, updatesChecker: UpdateChecker? = null, updatePreview: UpdateState? = null,
     modal: Boolean = false, initialFocus: androidx.compose.ui.focus.FocusRequester? = null,
-    aiAppsInitialForm: AiAppsInitialForm? = null) {
+    aiAppsInitialForm: AiAppsInitialForm? = null, installPreview: Pair<OfferedUpdate, UpdateInstallState>? = null) {
     val web = LocalAppHost.current.web
-    val webHidden = setOf(SettingsSection.Browser, SettingsSection.Background, SettingsSection.AiApps)
+    val webHidden = setOf(SettingsSection.Browser, SettingsSection.Background, SettingsSection.AiApps, SettingsSection.Updates)
     val selected = if (web && section in webHidden) SettingsSection.Appearance else section
     // As a modal it carries TechDialog's 12dp shadow and amber rail, so it reads as above the page on Dark and Pitch Black.
     Surface(modifier, color = ringColors.surface, contentColor = Tech.Ink, shape = Tech.Plate, border = BorderStroke(1.dp, Tech.Edge), shadowElevation = if (modal) 12.dp else 0.dp) {
@@ -94,7 +94,7 @@ internal fun settingsSheetSize(maxWidth: androidx.compose.ui.unit.Dp, maxHeight:
                             SettingsSection.Background -> BackgroundSettingsSection(LocalResident.current)
                             SettingsSection.Browser -> BrowserSettingsSection()
                             SettingsSection.AiApps -> AiAppsSettingsSection(aiAppsInitialForm)
-                            SettingsSection.Updates -> UpdatesSettings(updatesChecker ?: DesktopUpdates.checker, updatePreview)
+                            SettingsSection.Updates -> UpdatesSettings(updatesChecker ?: DesktopUpdates.checker, updatePreview, installPreview)
                             SettingsSection.Engine -> EngineSettingsSection(state, workspace)
                             SettingsSection.About -> AboutSettingsSection(onWiped)
                         }

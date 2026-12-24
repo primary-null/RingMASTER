@@ -31,7 +31,7 @@ import kotlin.math.sin
 /**
  * Opt-in: renders the README pictures from the app's own screens with invented sample data.
  * Set RINGMASTER_README_SHOTS to an output folder. Never connects to a server; every name and address is made up.
- * Writes fleet, guest-summary, activity, radios, chart-lens, settings, network-tools, sign-in, console and under-the-hood PNGs,
+ * Writes fleet, guest-summary, activity, radios, chart-lens, settings, colour-picker, update, ai-apps, network-tools, sign-in, console and under-the-hood PNGs,
  * plus scan-clip/NNN.png frames (15 per second) for the animated scan.
  */
 class ReadmeShotsTest {
@@ -267,6 +267,82 @@ class ReadmeShotsTest {
             still("settings", 1600, 1000, "Fleet", fleetState) {
                 InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
                 SettingsDialog(fleetState, workspace, SettingsSection.Appearance, {}, {}, {})
+            }
+
+            // The colour picker over a recoloured page: a violet look with its charts being changed to teal.
+            run {
+                Appearance.previewAccents(AccentColors(mapOf(AccentArea.Highlight to androidx.compose.ui.graphics.Color(0xFFB79CFF),
+                    AccentArea.Charts to androidx.compose.ui.graphics.Color(0xFF3FD0C9))))
+                still("recoloured", 1600, 1000, "Fleet", fleetState) { InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo") }
+                Appearance.preview(false, false)
+                Appearance.chooseAccents(AccentColors(mapOf(AccentArea.Highlight to androidx.compose.ui.graphics.Color(0xFFB79CFF),
+                    AccentArea.Charts to androidx.compose.ui.graphics.Color(0xFF3FD0C9))))
+                still("colour-picker", 1600, 1000, "Fleet", fleetState) {
+                    InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
+                    ColorPickerDialog(AccentArea.Charts) {}
+                }
+                Appearance.preview(false, false)
+            }
+
+            // Not for the README: the Sky look, whose blue must not swallow the network-in line.
+            for (light in listOf(false, true)) {
+                Appearance.preview(light, false)
+                Appearance.previewAccents(AccentColors(mapOf(AccentArea.Highlight to androidx.compose.ui.graphics.Color(0xFF66B5FF))))
+                still(if (light) "sky-light" else "sky-dark", 1600, 1000, "Fleet", fleetState) {
+                    InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
+                }
+            }
+            Appearance.preview(false, false)
+
+            // Settings as the app opens it, on a section that needs a stand-in: an update part-way down, and AI apps with a shared connection.
+            // Checked a minute ago, so the page does not offer an update it says it never looked for.
+            val updates = UpdateChecker(AppVersion.value, UpdatePreferences(temp.resolve("updates.properties"))).apply {
+                preferences.put("consent", "yes"); preferences.put("lastChecked", now.minusSeconds(60).toString())
+            }
+            @Composable fun settingsOver(section: SettingsSection, scroll: Int = 0, install: Pair<OfferedUpdate, UpdateInstallState>? = null) {
+                InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo")
+                TechModal({}, Dismiss.Light, ModalKind.Settings, remember { androidx.compose.ui.focus.FocusRequester() }) {
+                    SettingsSheet(fleetState, workspace, section, {}, {}, {}, Modifier.size(900.dp, 640.dp), initialScroll = scroll, modal = true,
+                        updatesChecker = updates, updatePreview = install?.let { UpdateState.Available(it.first) }, installPreview = install)
+                }
+            }
+            run {
+                // Always one step newer than this build, so the picture never offers the version it runs.
+                val next = AppVersion.value.split('.').let { "${it[0]}.${it[1].toInt() + 1}.0" }
+                val asset = UpdateAsset("windows-x64-msi", "https://github.com/primary-null/RingMASTER/releases/download/v$next/RingMASTER-$next.msi",
+                    "5e".repeat(32), 214_958_080L)
+                val offer = OfferedUpdate(UpdateManifest(next, now, "", null, null, listOf(asset)), asset)
+                val part = UpdateInstallState.Downloading(139_722_752L, asset.size, 12_897_485L, 6)
+                still("update", 1600, 1000, "Fleet", fleetState) { settingsOver(SettingsSection.Updates, install = offer to part) }
+            }
+            run {
+                val shared = ConnectionProfile("00000000-0000-4000-8000-000000000021", "Home lab", DIRECT_PVE_KIND,
+                    "https://pve.example.test:8006", "demo@pve!desk", null)
+                val other = ConnectionProfile("00000000-0000-4000-8000-000000000040", "Datacenter Manager", PDM_KIND,
+                    "https://pdm.example.test:8443", "demo@pam!desk", null)
+                val readOnly = object : ReadOnlyTokenGateway {
+                    override suspend fun check(connection: Connection): ReadOnlyTokenCheck = ReadOnlyPermissionsVerdict.ReadOnly
+                }
+                val kept = HashMap<String, CharArray>()
+                val vault = object : SecretVault by ReadmeVault("Windows Credential Manager") {
+                    override fun store(profileId: String, login: String, label: String, secret: CharArray) { kept[profileId] = secret.copyOf() }
+                    override fun read(profileId: String): CharArray? = kept[profileId]?.copyOf()
+                }
+                val sharing = AiSharingService(AiSharingStore(file = null), vault, readOnly,
+                    { listOf(shared, other) }, io = Dispatchers.Unconfined)
+                check(sharing.share(shared, "ai-reader@pve!mcp", "sample".toCharArray()) is AiShareOutcome.Shared)
+                sharing.setEnabled(true).getOrThrow()
+                sharing.refresh()
+                val log = AiActivityLog(AiActivityStore(file = null), scope, io = Dispatchers.Unconfined, coalesceMs = 0L)
+                listOf("connections", "nodes", "guests", "guest_status").forEachIndexed { n, tool ->
+                    log.record(if (n < 3) "ChatGPT" else "Antigravity", tool,
+                        shared.id.takeIf { n > 0 }, shared.displayName.takeIf { n > 0 }, AiActivityOutcome.Allowed, now.minusSeconds(200L - n * 40))
+                }
+                val controller = AiSharingController(sharing, { true }, "C:\\Program Files\\RingMASTER\\RingMASTER.exe", {},
+                    activity = log, timeZone = ZoneOffset.UTC)
+                still("ai-apps", 1600, 1000, "Fleet", fleetState) {
+                    CompositionLocalProvider(LocalAiSharing provides controller) { settingsOver(SettingsSection.AiApps) }
+                }
             }
 
             // Network tools after a ping of an invented host, as this computer's ping (Windows) prints it.

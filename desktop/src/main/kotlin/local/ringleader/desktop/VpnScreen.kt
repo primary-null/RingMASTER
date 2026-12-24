@@ -207,7 +207,7 @@ private fun hostOf(address: String?): String? = address?.takeIf { it.isNotBlank(
                 snap == null -> "Reading tunnels…"
                 else -> "UPDATED ${vpnClock.format(snap.at)} · ${backend.platform.uppercase()}"
             }, Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = when { session.busy != null -> Tech.Amber; session.message == null -> Tech.Muted; session.failed -> Tech.Red; else -> Tech.Green })
+                color = when { session.busy != null -> Tech.Caution; session.message == null -> Tech.Muted; session.failed -> Tech.Red; else -> Tech.Green })
         }
         if (snap == null) return@Column
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -298,8 +298,8 @@ private fun hostOf(address: String?): String? = address?.takeIf { it.isNotBlank(
             Text(c.body, fontSize = 13.sp, lineHeight = 19.sp)
             if (c is VpnConfirm.Exit && c.peer != null) TechCheck(allowLan, { allowLan = it }, "Keep this computer's local network reachable")
             if (c is VpnConfirm.AcceptRoutes) AcceptRoutesDetails(c.routes, c.platform)
-            if (throughIt) Text("RingMASTER reaches $host through this tunnel, so the connection will drop.", fontSize = 13.sp, lineHeight = 19.sp, color = Tech.Amber)
-            if (lanRisk) Text("The current server is on the local network. With this off, that connection can drop.", fontSize = 13.sp, lineHeight = 19.sp, color = Tech.Amber)
+            if (throughIt) Text("RingMASTER reaches $host through this tunnel, so the connection will drop.", fontSize = 13.sp, lineHeight = 19.sp, color = Tech.Caution)
+            if (lanRisk) Text("The current server is on the local network. With this off, that connection can drop.", fontSize = 13.sp, lineHeight = 19.sp, color = Tech.Caution)
             if (c.admin) Text("The system will ask for administrator approval.", fontSize = 12.sp, color = Tech.Muted)
         }
     }
@@ -345,14 +345,14 @@ private sealed class VpnConfirm(val title: String, val body: String, val action:
                 tunnel != null -> "Through ${if (Appearance.showcase) tunnel.kind.label else tunnel.name}" + (shownInterface?.takeIf { !it.equals(tunnel.name, true) }?.let { " · $it" } ?: "")
                 userspace -> "Not known: Tailscale runs in userspace mode"
                 else -> "Ordinary network" + (shownInterface?.let { " · $it" } ?: "") + " · no tunnel"
-            }, fontFamily = Tech.Mono, fontSize = 13.sp, color = if (tunnel != null) Tech.Green else if (userspace) Tech.Amber else Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }, fontFamily = Tech.Mono, fontSize = 13.sp, color = if (tunnel != null) Tech.Green else if (userspace) Tech.Caution else Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         route?.address?.takeIf { it != host }?.let { Text(it, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted) }
     }
 }
 
 @Composable private fun TunnelCard(t: VpnTunnel, busy: Boolean, carriesServer: Boolean, canAct: Boolean, litToken: Long = 0L, onToggle: () -> Unit, onRemove: () -> Unit) {
-    val tint = when (t.state) { VpnState.Up -> Tech.Green; VpnState.Connecting, VpnState.NeedsLogin -> Tech.Amber; else -> Tech.Muted }
+    val tint = when (t.state) { VpnState.Up -> Tech.Green; VpnState.Connecting, VpnState.NeedsLogin -> Tech.Caution; else -> Tech.Muted }
     TechPanel(Modifier.width(340.dp).focusGlow(litToken, litToken != 0L), rail = tint, padding = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Canvas(Modifier.size(16.dp)) { tunnelGlyph(t.kind, Tech.Ink) }
@@ -408,15 +408,15 @@ private val VpnKind.label get() = when (this) { VpnKind.Tailscale -> "Tailscale"
         }
         // Without the link (browser mode without host actions) the advice is the one for no link.
         val linkShown = !LocalAppHost.current.web || canAct
-        tailscaleStateAdvice(if (linkShown) ts else ts.copy(authUrl = null), session.backend?.platform.orEmpty())?.let { Text(it, fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber) }
+        tailscaleStateAdvice(if (linkShown) ts else ts.copy(authUrl = null), session.backend?.platform.orEmpty())?.let { Text(it, fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution) }
         if (!ts.running) signInLink(ts)?.let { SignInLink(it, canAct) }
         ts.self?.let { self ->
             Text("This computer: ${self.hostName} · ${self.addresses.joinToString(" · ")}", Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // Said before any search: in userspace mode the search would only time out.
-        if (ts.userspace) Text(TAILSCALE_USERSPACE_NOTE, fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
+        if (ts.userspace) Text(TAILSCALE_USERSPACE_NOTE, fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution)
         if (ts.running) SubnetRoutes(ts, session, canAct, onAcceptRoutes)
-        ts.health.take(3).forEach { Text(it, fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Amber, maxLines = 2) }
+        ts.health.take(3).forEach { Text(it, fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Caution, maxLines = 2) }
         if (ts.unreadablePeers > 0) Text("${ts.unreadablePeers} peer ${if (ts.unreadablePeers == 1) "entry was" else "entries were"} not readable and ${if (ts.unreadablePeers == 1) "is" else "are"} not listed.",
             fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
         if (session.searched) FoundServers(session, onUse)
@@ -524,7 +524,7 @@ private const val PEER_SSH_WIDTH = 96
                         proxmox.map { it.hit.kind }.distinct().forEach { TechTag(it.name, Tech.Amber) }
                         if (p.exitNode) TechTag("Exit", Tech.Green) else if (p.exitNodeOption) TechTag("Exit option", Tech.Muted)
                         tailscalePeerTags(p, now).forEach { tag ->
-                            TechTag(tag.label, when (tag.tone) { PeerTagTone.Warning -> Tech.Red; PeerTagTone.Caution -> Tech.Amber; PeerTagTone.Info -> Tech.Muted }, help = tag.help)
+                            TechTag(tag.label, when (tag.tone) { PeerTagTone.Warning -> Tech.Red; PeerTagTone.Caution -> Tech.Caution; PeerTagTone.Info -> Tech.Muted }, help = tag.help)
                         }
                     }
                     // Only for a peer that publishes host keys: plain sshd would need trust on first use.
@@ -573,7 +573,7 @@ private const val PEER_SSH_WIDTH = 96
             !current.first.isConfig -> Text("That file is not a WireGuard configuration (no [Interface] section).", fontSize = 12.sp, color = Tech.Red)
             current.first.hasFindings -> {
                 val lines = wireGuardReviewLines(current.first, current.second)
-                TechPanel(Modifier.fillMaxWidth(), rail = if (consent) Tech.Red else Tech.Amber, padding = 10.dp) {
+                TechPanel(Modifier.fillMaxWidth(), rail = if (consent) Tech.Red else Tech.Caution, padding = 10.dp) {
                     Text("THIS FILE ALSO", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted)
                     Spacer(Modifier.height(4.dp))
                     lines.forEach { Text("\u00b7 $it", fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Ink) }

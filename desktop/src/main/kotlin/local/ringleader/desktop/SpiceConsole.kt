@@ -183,7 +183,7 @@ fun SpiceLaunch.open(scope: kotlinx.coroutines.CoroutineScope, workspace: Worksp
 
 @Composable fun SpiceConsoleMessage(guest: Guest) {
     val launch = rememberSpiceLaunch(guest)
-    launch.message?.let { Text(it, fontFamily = Tech.Mono, fontSize = 10.sp, lineHeight = 13.sp, color = if (launch.failed) Tech.Amber else Tech.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    launch.message?.let { Text(it, fontFamily = Tech.Mono, fontSize = 10.sp, lineHeight = 13.sp, color = if (launch.failed) Tech.Caution else Tech.Muted, maxLines = 3, overflow = TextOverflow.Ellipsis) }
 }
 
 /** Small monitor glyph for the console action. */

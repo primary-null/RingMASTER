@@ -98,7 +98,7 @@ private fun statusSummary(counts: Map<FeatureStatus, Int>): String = listOf(
 
 internal fun permissionTone(status: FeatureStatus): Color = when (status) {
     FeatureStatus.Allowed -> Tech.Green
-    FeatureStatus.Partial -> Tech.Amber
+    FeatureStatus.Partial -> Tech.Caution
     FeatureStatus.Missing -> Tech.Red
     FeatureStatus.Unknown -> Tech.Muted
 }

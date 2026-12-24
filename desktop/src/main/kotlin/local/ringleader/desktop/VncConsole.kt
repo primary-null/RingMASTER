@@ -510,12 +510,12 @@ private class ConsoleFrameSnap {
     }) {
         Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).height(32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = Tech.Mono, fontSize = 11.sp, color = if (failed) Tech.Amber else if (session != null) Tech.Green else Tech.Muted)
+                Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = Tech.Mono, fontSize = 11.sp, color = if (failed) Tech.Caution else if (session != null) Tech.Green else Tech.Muted)
                 // The chip sits in the toolbar, outside the guest picture, and is the lasting sign of capture.
                 // Immersive has no page around the screen, so the release is a click on this bar, not a click outside.
                 if (session != null && captured) HelpTip(captureChipHelp(immersive)) {
-                    Text("⌨ KEYS TO VM", Modifier.border(1.dp, Tech.Amber, Tech.Control).padding(horizontal = 6.dp, vertical = 2.dp),
-                        color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 10.sp, maxLines = 1)
+                    Text("⌨ KEYS TO VM", Modifier.border(1.dp, Tech.Caution, Tech.Control).padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 10.sp, maxLines = 1)
                 } else if (session != null) Text("Click the screen to type", color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 10.sp, maxLines = 1)
                 // The SPICE note shares the toolbar row, so it never crowds the screen below.
                 Text(if (spice) "·  SPICE gives a richer console: clipboard, USB and audio." else "", Modifier.padding(start = 6.dp), maxLines = 1,
@@ -708,7 +708,7 @@ internal fun captureHintText(immersive: Boolean): String =
     Text(captureHintText(immersive),
         Modifier.align(Alignment.BottomCenter).padding(8.dp).graphicsLayer { this.alpha = alpha.value }
             .background(Color.Black.copy(alpha = .65f), Tech.Control).padding(horizontal = 8.dp, vertical = 3.dp),
-        color = Tech.Amber, fontFamily = Tech.Mono, fontSize = 10.sp, maxLines = 1)
+        color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 10.sp, maxLines = 1)
 }
 
 /**

@@ -70,7 +70,7 @@ enum class MetricTone { Good, Attention, Critical, Neutral }
 /** The colour of a tone in the active theme. */
 val MetricTone.color: Color get() = when (this) {
     MetricTone.Good -> Tech.Green
-    MetricTone.Attention -> Tech.Amber
+    MetricTone.Attention -> Tech.Caution
     MetricTone.Critical -> Tech.Red
     MetricTone.Neutral -> Tech.Muted
 }
@@ -97,26 +97,25 @@ data class MetricThresholds(val attention: Double, val critical: Double, val cri
 /** Series colours: they name a quantity and never judge it. */
 object MetricColors {
     /** The first series of a chart: CPU, used memory, outbound, write. */
-    val primary: Color get() = Tech.Amber
+    val primary: Color get() = Tech.Chart
     /** The second series: inbound, read, IO wait. Blue, so it is not taken for the green "good" tone. */
-    val secondary: Color get() = Appearance.palette.let { p ->
-        when {
-            p.highContrast && p.light -> Color(0xFF00489C)
-            p.highContrast -> Color(0xFF7FD4FF)
-            p.light -> Color(0xFF185CA6)
-            else -> Color(0xFF66B5FF)
-        }
-    }
+    val secondary: Color get() = categorical[1]
     /**
      * The parts of a breakdown (a stacked bar and its legend): amber, blue, teal, violet, rose. None is the green or red
      * of a tone, so a part is never read as a verdict; every part is also labelled, so the hue is not the only cue.
      */
-    val categorical: List<Color> get() = Appearance.palette.let { p ->
+    val categorical: List<Color> get() {
+        // A custom chart colour frees the theme's amber: the first part that looks like the pick takes it.
+        val taken = named.indexOfFirst { looksLike(it, Tech.Chart) }
+        return listOf(Tech.Chart) + named.mapIndexed { i, c -> if (i == taken) Tech.Caution else c }
+    }
+    /** Blue, teal, violet and rose as the theme has them, for marks that name a kind and must not move with a custom colour. */
+    val named: List<Color> get() = Appearance.palette.let { p ->
         when {
-            p.highContrast && p.light -> listOf(Tech.Amber, Color(0xFF00489C), Color(0xFF005F63), Color(0xFF5B2A86), Color(0xFF8A1F55))
-            p.highContrast -> listOf(Tech.Amber, Color(0xFF7FD4FF), Color(0xFF6FE3E6), Color(0xFFD9B3FF), Color(0xFFFFB0D0))
-            p.light -> listOf(Tech.Amber, Color(0xFF185CA6), Color(0xFF007379), Color(0xFF7540A0), Color(0xFFA6336B))
-            else -> listOf(Tech.Amber, Color(0xFF66B5FF), Color(0xFF58C9CD), Color(0xFFCA99FF), Color(0xFFF29BC1))
+            p.highContrast && p.light -> listOf(Color(0xFF00489C), Color(0xFF005F63), Color(0xFF5B2A86), Color(0xFF8A1F55))
+            p.highContrast -> listOf(Color(0xFF7FD4FF), Color(0xFF6FE3E6), Color(0xFFD9B3FF), Color(0xFFFFB0D0))
+            p.light -> listOf(Color(0xFF185CA6), Color(0xFF007379), Color(0xFF7540A0), Color(0xFFA6336B))
+            else -> listOf(Color(0xFF66B5FF), Color(0xFF58C9CD), Color(0xFFCA99FF), Color(0xFFF29BC1))
         }
     }
     /** The [index]th categorical colour; past the fifth they repeat. */

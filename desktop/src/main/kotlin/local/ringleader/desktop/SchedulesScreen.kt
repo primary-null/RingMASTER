@@ -68,14 +68,14 @@ internal fun trayLine(status: TrayStatus, closeToTray: Boolean): String = when (
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val off = engine == null || state.problem != null
-            SchedulePanel(Modifier.fillMaxWidth(), rail = if (off) Tech.Amber else Tech.Green) {
+            SchedulePanel(Modifier.fillMaxWidth(), rail = if (off) Tech.Caution else Tech.Green) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        Chip(if (off) "SCHEDULER OFF" else if (state.loaded) "SCHEDULER RUNNING" else "SCHEDULER STARTING", if (off) Tech.Amber else Tech.Green)
+                        Chip(if(off) "SCHEDULER OFF" else if(state.loaded) "SCHEDULER RUNNING" else "SCHEDULER STARTING", if (off) Tech.Caution else Tech.Green)
                         Chip(when (tray) { TrayStatus.Installed -> if (closeToTray) "TRAY: KEEP RUNNING" else "TRAY: CLOSE QUITS"; TrayStatus.Starting -> "TRAY: STARTING"; else -> "NO TRAY" },
                             if (tray == TrayStatus.Installed && closeToTray) Tech.Green else Tech.Muted)
                     }
-                    (engineProblem ?: state.problem)?.let { Text(it, fontSize = 13.sp, color = Tech.Amber) }
+                    (engineProblem ?: state.problem)?.let { Text(it, fontSize = 13.sp, color = Tech.Caution) }
                     Text(trayLine(tray, closeToTray), fontSize = 13.sp, color = Tech.Ink)
                     Text(SCHEDULE_AVAILABILITY, fontSize = 12.sp, color = Tech.Muted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -87,12 +87,12 @@ internal fun trayLine(status: TrayStatus, closeToTray: Boolean): String = when (
                     }
                 }
             }
-            notice?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+            notice?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
 
             SectionLabel("Background access")
             Text("A background run signs in on its own, never through an open window. It may only use a secret you already chose to remember on this computer, and only after you allow it here for that connection. API tokens only.",
                 fontSize = 12.sp, color = Tech.Muted)
-            state.profileProblem?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+            state.profileProblem?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
             if (state.access.isEmpty() && state.profileProblem == null) Text("No saved connections yet. Save one on the Desk first.", fontSize = 12.sp, color = Tech.Muted)
             state.access.forEach { access ->
                 SchedulePanel(Modifier.fillMaxWidth(), rail = if (access.ready) Tech.Green else Tech.Edge, padding = 10.dp) {
@@ -161,16 +161,16 @@ internal fun trayLine(status: TrayStatus, closeToTray: Boolean): String = when (
 internal fun phaseColor(phase: RunPhase): Color = when (phase) {
     RunPhase.Succeeded -> Tech.Green
     RunPhase.NoChange -> Tech.Green
-    RunPhase.Warnings, RunPhase.Submitted, RunPhase.Unknown, RunPhase.Missed -> Tech.Amber
+    RunPhase.Warnings, RunPhase.Submitted, RunPhase.Unknown, RunPhase.Missed -> Tech.Caution
     RunPhase.Failed, RunPhase.Rejected -> Tech.Red
-    RunPhase.Claimed, RunPhase.Dispatching, RunPhase.Accepted -> Tech.Amber
+    RunPhase.Claimed, RunPhase.Dispatching, RunPhase.Accepted -> Tech.Caution
     else -> Tech.Muted
 }
 
 private fun readyColor(level: ReadyLevel): Color = when (level) {
     ReadyLevel.Ready -> Tech.Green
     ReadyLevel.Done, ReadyLevel.Paused -> Tech.Muted
-    ReadyLevel.Blocked, ReadyLevel.Review -> Tech.Amber
+    ReadyLevel.Blocked, ReadyLevel.Review -> Tech.Caution
 }
 
 @Composable private fun PlanRow(plan: SchedulePlan, ready: PlanReadiness, overlaps: List<SchedulePlan>, runs: List<ScheduleRun>, open: Boolean,
@@ -184,10 +184,10 @@ private fun readyColor(level: ReadyLevel): Color = when (level) {
             }
             Text("${plan.target.label} · ${repeatLabel(plan.repeat)} at ${"%02d:%02d".format(plan.time.hour, plan.time.minute)} ${plan.zone.id}",
                 Modifier.identity(), fontSize = 12.sp, color = Tech.Ink)
-            Text(ready.message, fontSize = 12.sp, color = if (ready.level == ReadyLevel.Ready) Tech.Muted else Tech.Amber)
+            Text(ready.message, fontSize = 12.sp, color = if (ready.level == ReadyLevel.Ready) Tech.Muted else Tech.Caution)
             Text("Identity: ${plan.target.identity.method.label}. Authorized ${scheduleStamp(plan.authorizedAt, plan.zone)}.", fontSize = 11.sp, color = Tech.Muted)
             if (overlaps.isNotEmpty()) Text("Overlaps with ${overlaps.joinToString { it.name }} on the same guest within 10 minutes. Runs on one guest never overlap; a later one waits up to 15 minutes, then is skipped.",
-                Modifier.identity(), fontSize = 12.sp, color = Tech.Amber)
+                Modifier.identity(), fontSize = 12.sp, color = Tech.Caution)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MiniAction("Edit", onClick = onEdit)
                 MiniAction(if (plan.enabled) "Pause" else "Resume", onClick = onPause)
@@ -224,7 +224,7 @@ private fun readyColor(level: ReadyLevel): Color = when (level) {
     TechDialog("Task log", onClose, width = 720.dp, subtitle = run.upid, dismiss = Dismiss.Light, actions = { MiniAction("Close", primary = true, onClick = onClose) }) {
         when (val r = result) {
             null -> Text("Reading the log with the background connection.", fontSize = 12.sp, color = Tech.Muted)
-            is EngineResult.Error -> Text(r.message, fontSize = 12.sp, color = Tech.Amber)
+            is EngineResult.Error -> Text(r.message, fontSize = 12.sp, color = Tech.Caution)
             is EngineResult.Ok -> SelectionContainer {
                 Column(Modifier.fillMaxWidth().background(Tech.Black, Tech.Control).padding(10.dp).horizontalScroll(rememberScrollState())) {
                     if (r.value.lines.isEmpty()) Text("The log is empty.", fontSize = 12.sp, color = Tech.Muted)
@@ -298,11 +298,11 @@ internal fun defaultScheduleZone(): String = ZoneId.systemDefault().id.takeIf { 
         }) {
         TechField(name, { name = it }, "Name", placeholder = "Weekday lab start", error = errors["name"])
         if (changeGuest) {
-            if (readyProfiles.isEmpty()) Text("No connection has background access yet. Allow it on the Schedules page first (it needs a remembered API token).", fontSize = 12.sp, color = Tech.Amber)
+            if (readyProfiles.isEmpty()) Text("No connection has background access yet. Allow it on the Schedules page first (it needs a remembered API token).", fontSize = 12.sp, color = Tech.Caution)
             TechSelect("Connection", readyProfiles, readyProfiles.find { it.profileId == profileId }, { profileId = it.profileId }, render = { it.name },
                 emptyText = "No connection with background access.")
             val list = (guests as? EngineResult.Ok)?.value.orEmpty()
-            (guests as? EngineResult.Error)?.let { Text(it.message, fontSize = 12.sp, color = Tech.Amber) }
+            (guests as? EngineResult.Error)?.let { Text(it.message, fontSize = 12.sp, color = Tech.Caution) }
             TechSelect("Guest", list, check?.guest, { g ->
                 checking = true; checkError = null; check = null; weak = false
                 scope.launch {
@@ -316,11 +316,11 @@ internal fun defaultScheduleZone(): String = ZoneId.systemDefault().id.takeIf { 
                 enabled = profileId != null && guests is EngineResult.Ok, loading = profileId != null && guests == null, error = errors["guest"],
                 emptyText = "No guests were read.")
             if (checking) Text("Reading the guest's identity and this token's permissions.", fontSize = 12.sp, color = Tech.Muted)
-            checkError?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+            checkError?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
             check?.let { c ->
                 Column(Modifier.fillMaxWidth().border(1.dp, Tech.Edge, Tech.Control).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (c.strong != null) "Identity: ${c.strong!!.method.label}. A run stops if it changes." else "This guest has no SMBIOS UUID or creation time.",
-                        fontSize = 12.sp, color = if (c.strong != null) Tech.Ink else Tech.Amber)
+                        fontSize = 12.sp, color = if (c.strong != null) Tech.Ink else Tech.Caution)
                     if (c.strong == null) TechCheck(weak, { weak = it }, "Use the weak identity (name, OS type, root disk). A recreated guest with the same settings would also match.")
                     Text(if (c.powerMgmt) "VM.PowerMgmt: held on this guest." else "VM.PowerMgmt: missing. Runs would be refused, so this guest cannot be scheduled.",
                         fontSize = 12.sp, color = if (c.powerMgmt) Tech.Green else Tech.Red)
@@ -361,7 +361,7 @@ internal fun defaultScheduleZone(): String = ZoneId.systemDefault().id.takeIf { 
             t == null || z == null || runCatching { authorizationChanged(plan, action, draft.toRepeat(), t, z, plan.target) }.getOrDefault(true)
         }
         if (needsAuth) {
-            Column(Modifier.fillMaxWidth().border(1.dp, if (errors.containsKey("authorize") && !authorized) Tech.Red else Tech.Amber.copy(alpha = .6f), Tech.Control).padding(10.dp),
+            Column(Modifier.fillMaxWidth().border(1.dp, if (errors.containsKey("authorize") && !authorized) Tech.Red else Tech.Caution.copy(alpha = .6f), Tech.Control).padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 TechCheck(authorized, { authorized = it }, "I authorize RingMASTER to ${action.title.lowercase()} $targetLabel on $connectionLabel at these times, without asking each time.")
                 Text("RingMASTER checks the connection, certificate, guest identity, permission and state before every run, sends nothing when the guest is already in that state, and stops this schedule if the connection or guest changes. Changing the guest, action or times asks again.",
@@ -387,7 +387,7 @@ internal fun defaultScheduleZone(): String = ZoneId.systemDefault().id.takeIf { 
         TechSwitch(closeToTray && tray == TrayStatus.Installed, onCloseToTray, enabled = tray == TrayStatus.Installed)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Keep running in the notification area when the window is closed", fontSize = 14.sp)
-            Text(trayLine(tray, closeToTray), fontSize = 11.sp, color = if (tray == TrayStatus.Installed) Tech.Muted else Tech.Amber)
+            Text(trayLine(tray, closeToTray), fontSize = 11.sp, color = if (tray == TrayStatus.Installed) Tech.Muted else Tech.Caution)
         }
     }
     SectionLabel("Close or quit")
@@ -397,7 +397,7 @@ internal fun defaultScheduleZone(): String = ZoneId.systemDefault().id.takeIf { 
     SectionLabel("When schedules run")
     Text(SCHEDULE_AVAILABILITY, fontSize = 12.sp, color = Tech.Ink)
     Text("RingMASTER does not start itself when you sign in and cannot wake the computer. Start it after signing in if schedules should run.", fontSize = 12.sp, color = Tech.Muted)
-    engineProblem?.let { Text(it, fontSize = 12.sp, color = Tech.Amber) }
+    engineProblem?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
 }
 
 /** Shown instead of quitting at once when closing would stop enabled schedules. */

@@ -135,7 +135,7 @@ import local.ringleader.core.filterSyslog
                 }
             }
         }
-        view?.notice?.let { Text(it, fontSize = 10.sp, lineHeight = 13.sp, color = Tech.Amber) }
+        view?.notice?.let { Text(it, fontSize = 10.sp, lineHeight = 13.sp, color = Tech.Caution) }
         ReadNotices(section)
         if (view != null) Text("UPDATED ${readClock(section.updatedAt)}", fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
     }
@@ -181,7 +181,7 @@ internal fun syslogTone(text: String): SyslogTone = when {
 
 private fun toneColor(tone: SyslogTone): Color = when (tone) {
     SyslogTone.Error -> Tech.Red
-    SyslogTone.Warning -> Tech.Amber
+    SyslogTone.Warning -> Tech.Caution
     SyslogTone.Plain -> Tech.Ink
 }
 

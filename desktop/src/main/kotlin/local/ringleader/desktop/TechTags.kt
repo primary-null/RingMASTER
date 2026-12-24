@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 }
 
 @Composable fun HealthyTag(label: String, modifier: Modifier = Modifier, help: String? = null) = TechTag(label, Tech.Green, modifier, help)
-@Composable fun AttentionTag(label: String, modifier: Modifier = Modifier, help: String? = null) = TechTag(label, Tech.Amber, modifier, help)
+@Composable fun AttentionTag(label: String, modifier: Modifier = Modifier, help: String? = null) = TechTag(label, Tech.Caution, modifier, help)
 @Composable fun ProblemTag(label: String, modifier: Modifier = Modifier, help: String? = null) = TechTag(label, Tech.Red, modifier, help)
 @Composable fun NeutralTag(label: String, modifier: Modifier = Modifier, help: String? = null) = TechTag(label, Tech.Muted, modifier, help)
 
@@ -69,14 +69,14 @@ internal fun compactTag(tag: String) = if (tag.length > 14) tag.take(13) + "…"
 internal fun haTagTint(state: String): Color = when (state.lowercase()) {
     "online", "started", "active" -> Tech.Green
     "error", "fence", "failed" -> Tech.Red
-    "maintenance", "migrate", "relocate", "freeze" -> Tech.Amber
+    "maintenance", "migrate", "relocate", "freeze" -> Tech.Caution
     else -> Tech.Muted
 }
 
 /** Recorded storage status. Only a status that means the pool cannot be used becomes a tag. */
 internal fun storageStatusTint(status: String): Color = when (status.lowercase()) {
     "error", "failed", "offline", "unavailable" -> Tech.Red
-    "disabled", "inactive" -> Tech.Amber
+    "disabled", "inactive" -> Tech.Caution
     else -> Tech.Muted
 }
 

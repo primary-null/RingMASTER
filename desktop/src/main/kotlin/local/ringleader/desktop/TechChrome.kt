@@ -60,6 +60,13 @@ object Tech {
     val Red: Color get() = Appearance.palette.red
     val OnAccent: Color get() = Appearance.palette.onAccent
     val AmberWash: Color get() = Appearance.palette.amberWash
+    // [Amber] is the highlight and follows the person's pick. A warning, stale or pending state uses [Caution], which never does.
+    val Caution: Color get() = Appearance.palette.caution
+    val Rail: Color get() = Appearance.palette.rail
+    val OnRail: Color get() = Appearance.palette.onRail
+    val Chart: Color get() = Appearance.palette.chart
+    val Motion: Color get() = Appearance.palette.motion
+    val OnStatus: Color get() = Appearance.palette.onStatus
     val Light: Boolean get() = Appearance.palette.light
     /** A disabled control's label. High contrast keeps it readable (at least 4.5:1) instead of fading it out. */
     val Disabled: Color get() = Appearance.palette.disabled
@@ -79,7 +86,7 @@ val ringColors: ColorScheme get() = Appearance.palette.let { p ->
         surfaceVariant = p.materialRaised, onSurfaceVariant = p.muted, outline = p.edge, outlineVariant = p.edge.copy(alpha = .6f),
         surfaceContainer = p.materialPanel, surfaceContainerHigh = p.materialRaised, surfaceContainerHighest = p.materialRaised,
         surfaceContainerLow = p.materialPanel, surfaceContainerLowest = p.materialPanel, inverseSurface = p.ink, inverseOnSurface = p.materialPanel,
-        error = p.red, onError = p.onAccent)
+        error = p.red, onError = p.onStatus)
 }
 
 @Composable fun TechAction(label: String, modifier: Modifier = Modifier, active: Boolean = false,
@@ -178,7 +185,7 @@ enum class WindowGlyph(val label: String) { Minimize("Minimise"), Maximize("Maxi
     val pressed by interaction.collectIsPressedAsState()
     // The native frame owns the maximise button's pointer, so Compose never sees that hover or press.
     val hot = hovered || pressed || outsideHovered || outsidePressed
-    val ink = if (close && hot) Tech.OnAccent else Tech.Ink
+    val ink = if (close && hot) Tech.OnStatus else Tech.Ink
     val fill = if (hot) { if (close) Tech.Red else Tech.Edge } else Color.Transparent
     val modifier = Modifier.width(40.dp).height(32.dp).semantics { contentDescription = glyph.label }
     val mark = @Composable {
@@ -574,7 +581,7 @@ internal const val DIALOG_MORE_TAG = "dialog-more-below"
             drawRect(Tech.Edge)
             val fill = size.width * smooth.value
             if (fill > 0f) {
-                drawRect(Tech.Amber, size = androidx.compose.ui.geometry.Size(fill, size.height))
+                drawRect(Tech.Motion, size = androidx.compose.ui.geometry.Size(fill, size.height))
                 if (waitSweep != null) {
                     val (start, end) = sweepSpan(fill, waitSweep.value)
                     if (end > start) {
@@ -596,10 +603,10 @@ internal const val DIALOG_MORE_TAG = "dialog-more-below"
         Canvas(modifier.fillMaxWidth().height(2.dp)) {
             drawRect(Tech.Edge)
             if (sweep == null) {
-                drawRect(Tech.Amber.copy(alpha = .7f), size = androidx.compose.ui.geometry.Size(size.width * .5f, size.height))
+                drawRect(Tech.Motion.copy(alpha = .7f), size = androidx.compose.ui.geometry.Size(size.width * .5f, size.height))
             } else {
                 val (start, end) = sweepSpan(size.width, sweep.value)
-                if (end > start) drawRect(Tech.Amber, Offset(start, 0f), androidx.compose.ui.geometry.Size(end - start, size.height))
+                if (end > start) drawRect(Tech.Motion, Offset(start, 0f), androidx.compose.ui.geometry.Size(end - start, size.height))
             }
         }
     }
@@ -638,6 +645,6 @@ internal const val DIALOG_MORE_TAG = "dialog-more-below"
     Canvas(modifier.size(18.dp, 6.dp)) {
         val side = size.height
         val gap = (size.width - 3 * side) / 2
-        repeat(3) { i -> drawRect(Tech.Amber.copy(alpha = if (step < 0 || step.toInt() == i) 1f else .25f), Offset(i * (side + gap), 0f), androidx.compose.ui.geometry.Size(side, side)) }
+        repeat(3) { i -> drawRect(Tech.Motion.copy(alpha = if (step < 0 || step.toInt() == i) 1f else .25f), Offset(i * (side + gap), 0f), androidx.compose.ui.geometry.Size(side, side)) }
     }
 }

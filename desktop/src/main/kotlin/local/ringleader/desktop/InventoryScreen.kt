@@ -208,13 +208,13 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
             when (confirmation.action) {
                 PowerAction.HardStop -> Text(HARD_STOP_CONSEQUENCE, color = Tech.Red, fontSize = 13.sp, lineHeight = 20.sp)
                 PowerAction.Reset -> Text(RESET_CONSEQUENCE, color = Tech.Red, fontSize = 13.sp, lineHeight = 20.sp)
-                PowerAction.Shutdown -> Text(SHUTDOWN_GUARANTEE, color = Tech.Amber, fontSize = 13.sp, lineHeight = 20.sp)
+                PowerAction.Shutdown -> Text(SHUTDOWN_GUARANTEE, color = Tech.Caution, fontSize = 13.sp, lineHeight = 20.sp)
                 PowerAction.SnapshotRollback -> Text(rollbackConsequence(confirmation.snapshot?.name.orEmpty(), confirmationSnapshot(confirmation, state)?.ram),
                     color = Tech.Red, fontSize = 13.sp, lineHeight = 20.sp)
-                PowerAction.SnapshotDelete -> Text(SNAPSHOT_DELETE_CONSEQUENCE, color = Tech.Amber, fontSize = 13.sp, lineHeight = 20.sp)
+                PowerAction.SnapshotDelete -> Text(SNAPSHOT_DELETE_CONSEQUENCE, color = Tech.Caution, fontSize = 13.sp, lineHeight = 20.sp)
                 else -> {}
             }
-            if (powerActionUsesHa(listed, confirmation.action)) Text(HA_ROUTING_NOTE, color = Tech.Amber, fontSize = 13.sp, lineHeight = 20.sp)
+            if (powerActionUsesHa(listed, confirmation.action)) Text(HA_ROUTING_NOTE, color = Tech.Caution, fontSize = 13.sp, lineHeight = 20.sp)
         }
     }
     // The guest page and the list share one transition host: opening a guest crossfades in from the right, going back from
@@ -263,14 +263,14 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                     if (state.connected && state.certificateHold) {
                         // A certificate refusal is not retried in the background (network audit F7).
                         Spacer(Modifier.height(8.dp))
-                        Text(CERTIFICATE_HOLD_NOTE, color = Tech.Amber, fontSize = 12.sp, fontFamily = Tech.Mono)
+                        Text(CERTIFICATE_HOLD_NOTE, color = Tech.Caution, fontSize = 12.sp, fontFamily = Tech.Mono)
                     } else if (state.connected) state.liveBackoffSeconds?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text("Trying again in the background, every $it s.", color = Tech.Amber, fontSize = 12.sp, fontFamily = Tech.Mono)
+                        Text("Trying again in the background, every $it s.", color = Tech.Caution, fontSize = 12.sp, fontFamily = Tech.Mono)
                     }
                     diagnosticStatus?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text(it, color = Tech.Amber, fontSize = 12.sp, fontFamily = Tech.Mono)
+                        Text(it, color = Tech.Caution, fontSize = 12.sp, fontFamily = Tech.Mono)
                     }
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -388,7 +388,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SectionLabel(if (remote.product == "pbs") "PBS remote" else "PDM remote", suffix = remote.scope)
                             val remoteError = remote.error
-                            if (remote.stale) Text("Stale. Last good rows kept. ${remoteError.orEmpty()}", color = Tech.Amber, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (remote.stale) Text("Stale. Last good rows kept. ${remoteError.orEmpty()}", color = Tech.Caution, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             else if (remoteError != null) Text(remoteError, color = Tech.Red, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             if (remote.product == "pbs") Text("Listed only. RingMASTER does not connect to this remote.", color = Tech.Muted, fontSize = Tech.Label)
                             else if (members.isEmpty() && remote.error == null) Text(if (search.isNotBlank() || filter != "All") "No guests match these filters." else "No guests.", color = Tech.Muted, fontSize = Tech.Label)
@@ -665,7 +665,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                         Text(guest.name.ifBlank { "Guest ${guest.id}" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.identity())
                     }
                 }
-                if (stale) Text("STALE", fontSize = 9.sp, fontFamily = Tech.Mono, color = Tech.Amber)
+                if (stale) Text("STALE", fontSize = 9.sp, fontFamily = Tech.Mono, color = Tech.Caution)
                 GuestRadioMark(guest)
                 val chips = (if (guest.template) minOf(2, TableCols.chips) else TableCols.chips).coerceAtLeast(if (guestPriorityMarks(guest).isNotEmpty()) 1 else 0)
                 GuestMarks(guest, chips) { hidden ->
@@ -794,9 +794,9 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                 }
             }
             state.overview?.remotes?.firstOrNull { it.scope == guest.scope && it.stale }?.let { remote ->
-                Text("Stale remote data. ${remote.error.orEmpty()}", color = Tech.Amber, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text("Stale remote data. ${remote.error.orEmpty()}", color=Tech.Caution, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-            if (state.stale) Text("Inventory is stale. Sync to confirm the current location.", color = Tech.Amber, fontSize = Tech.Label)
+            if (state.stale) Text("Inventory is stale. Sync to confirm the current location.", color = Tech.Caution, fontSize = Tech.Label)
             if (state.detailsLoading) TechProgress()
             state.detailsError?.let { Text(it, color = Tech.Red, fontSize = 13.sp) }
             val details = state.details
@@ -969,7 +969,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                 }
                 row.content?.let { Text(it, fontFamily = Tech.Mono, fontSize = 9.sp, lineHeight = 11.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (row.shared == true && row.id in report.disagreements) {
-                    Text(SHARED_DISAGREE_NOTE, fontSize = 10.sp, color = Tech.Amber, lineHeight = 13.sp)
+                    Text(SHARED_DISAGREE_NOTE, fontSize = 10.sp, color = Tech.Caution, lineHeight = 13.sp)
                     state.overview?.storage.orEmpty().filter { it.remote == member.remote && it.shared == true && it.id == row.id }.forEach { peer ->
                         Text("${peer.node}: ${storageSize(peer.diskBytes)} / ${storageSize(peer.maxDiskBytes)}", fontFamily = Tech.Mono, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                     }
@@ -979,7 +979,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
         HorizontalDivider(color = Tech.Edge)
         if (state.nodeStatusLoading) TechProgress()
         state.nodeStatusNote?.let { Text(it, color = Tech.Muted, fontSize = Tech.Label, maxLines = 4, overflow = TextOverflow.Ellipsis) }
-        if (state.nodeStatusStale) Text("The last live status for this node is stale.", color = Tech.Amber, fontSize = Tech.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (state.nodeStatusStale) Text("The last live status for this node is stale.", color = Tech.Caution, fontSize = Tech.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
         state.nodeStatusError?.let { Text(it, color = Tech.Red, fontSize = Tech.Label, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         state.nodeStatus?.takeIf { it.node == member.name }?.let { live ->
             MiniHeading("LIVE STATUS")
@@ -1004,8 +1004,8 @@ private fun guestLockMark(guest: Guest): GuestMark? {
     val outcome = state.submissions.firstOrNull { it.remote == guest.remote && it.vmid == guest.id && it.kind == guest.kind }
     when {
         guest.template -> Text("Templates have no power action.", color = Tech.Muted, fontSize = Tech.Label)
-        state.stale -> Text("Inventory is stale. Sync before sending an action.", color = Tech.Amber, fontSize = Tech.Label)
-        unresolvedSubmission(state) != null -> Text(unresolvedActionText(unresolvedSubmission(state)!!), color = Tech.Amber, fontSize = Tech.Label)
+        state.stale -> Text("Inventory is stale. Sync before sending an action.", color = Tech.Caution, fontSize = Tech.Label)
+        unresolvedSubmission(state) != null -> Text(unresolvedActionText(unresolvedSubmission(state)!!), color = Tech.Caution, fontSize = Tech.Label)
         state.loading -> Text("Inventory is still loading. Power actions are unavailable.", color = Tech.Muted, fontSize = Tech.Label)
         !actionsAvailable -> Text("Power actions are unavailable for this session.", color = Tech.Muted, fontSize = Tech.Label)
         !actionMatches(guest, PowerAction.Start) && !actionMatches(guest, PowerAction.Shutdown) ->
@@ -1016,7 +1016,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             if (actionMatches(guest, PowerAction.HardStop)) MiniAction("Hard stop", enabled = !state.powerBusy) { onPower(PowerAction.HardStop) }
         }
     }
-    state.powerNotice?.let { Text(it, color = Tech.Amber, fontSize = Tech.Label) }
+    state.powerNotice?.let { Text(it, color = Tech.Caution, fontSize = Tech.Label) }
     outcome?.let {
         Text("${powerActionTitle(it.action)} · ${powerPhaseLabel(it)}", fontFamily = FontFamily.Monospace, fontSize = Tech.Label, color = Tech.Ink)
         if (it.detail != powerPhaseLabel(it)) Text(it.detail, color = Tech.Muted, fontSize = Tech.Label)
