@@ -10,6 +10,8 @@ See every node and guest with live charts, open their consoles, and start, stop 
 
 <sub>All pictures use sample data.</sub>
 
+**[Try the demo in your browser](https://primary-null.github.io/RingMASTER/)**. It uses sample data and does not connect to a server.
+
 ## Install
 
 Download the file for your system from the [latest release](https://github.com/primary-null/RingMASTER/releases/latest). Java is included.

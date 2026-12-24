@@ -21,3 +21,6 @@ packaging/arch/*.pkg.tar.zst
 packaging/arch/LICENSE
 packaging/arch/NOTICE
 packaging/arch/ringmaster.png
+
+# The web demo's screens are recorded from the app when the demo is published
+site-demo/screens/
