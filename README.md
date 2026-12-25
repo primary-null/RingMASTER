@@ -47,18 +47,32 @@ On Windows, run `Get-FileHash <file>` in PowerShell and compare the result with 
 
 ### Fleet
 
-- Live CPU, memory, network and disk for every node and guest, with history from an hour to a year.
+- Live CPU, memory, network and disk for every node and guest.
 - Create VMs and containers, control power, and manage snapshots.
 - Browse storage, upload ISO images and templates, and manage backup notes and protection.
 - Follow cluster tasks and their logs, and check node services.
 - Review and install Proxmox updates node by node, and move running guests to other nodes before a restart.
 - Keep up to six connections open at once, and pin the guests you use most.
 
-![A virtual machine's summary with CPU and memory gauges and an hour of history](docs/images/guest-summary.png)
-
 Hover any live chart to read it, or click to enlarge it.
 
 ![Reading a CPU chart and opening it large](docs/images/chart-lens.gif)
+
+### Metrics
+
+- See every running guest on one page, and compare up to six guests or nodes in one chart.
+- Read a value every 10 seconds (Proxmox VE 8.2.5 or later), for each disk and network card, with disk response times and pressure.
+- Look back from 15 minutes to a year, zoom in on a moment, and export the numbers as CSV.
+- See backups and other tasks marked on the charts, and which guests are using a node's CPU.
+- With Proxmox Datacenter Manager, see all your clusters together.
+
+![The Metrics page: a heat map of CPU by guest above a chart comparing three guests](docs/images/metrics.png)
+
+![A virtual machine's summary with its gauges and its CPU and memory charts](docs/images/guest-summary.png)
+
+RingMASTER keeps the readings it has seen for up to 90 days, on your computer only. You can turn this off in Settings.
+
+The optional [RingMASTER Engine](docs/engine.md) adds what Proxmox does not report: every CPU core, temperatures, fans and the activity of each disk. It runs on a Proxmox node or inside a Linux or Windows guest, and RingMASTER guides you through setting it up.
 
 ### Consoles
 
