@@ -17,7 +17,8 @@ const val PDM_REQUEST_REFUSAL = "A direct connection cannot use the PDM resource
 
 data class PdmRemoteRecord(val id: String, val product: String, val error: String? = null)
 
-data class PdmResourceGroup(val scope: String, val error: String?, val guests: List<Guest>, val nodes: List<String> = emptyList())
+data class PdmResourceGroup(val scope: String, val error: String?, val guests: List<Guest>, val nodes: List<String> = emptyList(),
+    val resources: PdmResources = PdmResources.None)
 
 data class PdmFleetDocument(
     val version: String,
@@ -44,6 +45,12 @@ class PdmClient(
         try {
             return http.pdm(address, tokenId, secret, pin, path).also { span.end(status=200,bytesIn=it.toByteArray(Charsets.UTF_8).size.toLong()) }
         } catch(t: Throwable) { span.end(error=t); throw t }
+    }
+
+    /** One GET for charts and the overview. The transport's allow-list decides what [path] may be. */
+    internal fun metricRead(connection: Connection, path: String): String {
+        requirePdmRequest(connection)
+        return connection.withSecret { tracedPdm(connection.address, connection.tokenId, it, connection.fingerprint, path) }
     }
 
     fun read(connection: Connection): PdmFleetDocument {
@@ -138,12 +145,13 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
         when {
             group?.error != null || record?.error != null -> {
                 guests += previousGuests[scope].orEmpty()
-                val nodes = previousRemotes[scope]?.nodes.orEmpty()
-                remotes += FleetRemote(scope, product, stale = true, error = group?.error ?: record?.error, nodes = nodes)
+                val before = previousRemotes[scope]
+                val why = group?.error ?: record?.error
+                remotes += FleetRemote(scope, product, true, why, before?.nodes.orEmpty(), before?.resources ?: PdmResources.None)
             }
             group != null -> {
                 guests += group.guests
-                remotes += FleetRemote(scope, product, nodes = group.nodes)
+                remotes += FleetRemote(scope, product, nodes = group.nodes, resources = group.resources)
             }
             record != null -> remotes += FleetRemote(scope, record.product, stale = false, error = null)
         }
@@ -183,7 +191,8 @@ private fun parseGroup(element: JsonElement, origin: String): PdmResourceGroup {
         is JsonArray -> resources.map { parsePdmGuest(it, origin, scope) }.filterNotNull()
         else -> error("The server returned an invalid resource list.")
     }
-    return PdmResourceGroup(scope, null, guests, pdmInventoryNodeNames(row["resources"] as? JsonArray))
+    val rows = row["resources"] as? JsonArray
+    return PdmResourceGroup(scope, null, guests, pdmInventoryNodeNames(rows), parsePdmResourceRows(rows))
 }
 
 private fun parsePdmGuest(element: JsonElement, origin: String, scope: String): Guest? {
@@ -203,8 +212,9 @@ private fun parsePdmGuest(element: JsonElement, origin: String, scope: String): 
         }
         else -> return null
     }
-    val name = stringField(row, "name").orEmpty()
-    val node = stringField(row, "node").orEmpty().let { if (it.any { char -> char.isISOControl() }) "" else it }
+    // Only shown: a guest is addressed by its number. The node addresses it, so that is exact or left out.
+    val name = stringField(row, "name")?.let { pdmText(it) }.orEmpty()
+    val node = stringField(row, "node").orEmpty().let { if (pdmText(it) == it) it else "" }
     val status = stringField(row, "status").orEmpty()
     return Guest(origin, vmid.toInt(), name, node, kind, status, template, scope, listMetrics(row), parseResourceTags(row["tags"]))
 }
@@ -278,7 +288,5 @@ private fun jsonFraction(row: JsonObject, key: String): Double? {
 }
 
 private fun cleanRemoteError(value: String): String {
-    val cleaned = value.replace(Regex("\\s+"), " ").trim()
-    if (cleaned.isEmpty()) return "This remote could not be read."
-    return cleaned.take(240)
+    return pdmText(value) ?: "This remote could not be read."
 }

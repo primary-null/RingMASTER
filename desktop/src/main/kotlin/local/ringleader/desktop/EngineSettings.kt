@@ -27,13 +27,18 @@ import local.ringleader.core.Workspace
 import local.ringleader.core.WorkspaceState
 import local.ringleader.core.guestRadioRefusal
 import local.ringleader.core.guesthelper.GUEST_HELPER_ABOUT
-import local.ringleader.core.guesthelper.GUEST_HELPER_UNINSTALL
+import local.ringleader.core.guesthelper.GUEST_HELPER_NEW_TOKEN
+import local.ringleader.core.guesthelper.GUEST_HELPER_WINDOWS_NEW_TOKEN
 import local.ringleader.core.guesthelper.GuestHelperLink
+import local.ringleader.core.guesthelper.GuestHelperOs
 import local.ringleader.core.guesthelper.GuestHelperPairings
 import local.ringleader.core.guesthelper.GuestHelperPlace
 import local.ringleader.core.guesthelper.guestHelperAgeOf
 import local.ringleader.core.guesthelper.guestHelperAgeSentence
+import local.ringleader.core.guesthelper.guestHelperOs
 import local.ringleader.core.guesthelper.guestHelperPlace
+import local.ringleader.core.guesthelper.guestHelperRights
+import local.ringleader.core.guesthelper.guestHelperUninstall
 
 /*
  * Settings › RingMASTER Engine: what it is, where it is paired, and the way to unpair or remove it. Removing runs the
@@ -44,9 +49,10 @@ import local.ringleader.core.guesthelper.guestHelperPlace
 internal val LocalEngineHub = staticCompositionLocalOf<EngineHub?> { null }
 
 internal const val ENGINE_SETTINGS_EMPTY =
-    "No guest is paired yet. Open a guest's Radios tab and choose \"Set up RingMASTER Engine\" where it cannot look inside."
+    "Nothing is paired yet. The setup shows each step, for a Proxmox node, a Linux guest or a Windows guest."
 internal const val ENGINE_SETTINGS_USES =
-    "Used by a guest's Radios tab: Look inside, the Bluetooth scan and the Wi-Fi scan. Without a pairing they use the guest agent."
+    "Used for the hardware metrics of a guest or node, and by a guest's Radios tab: Look inside, the Bluetooth scan and the Wi-Fi " +
+        "scan. Without a pairing the Radios tab uses the guest agent."
 
 /** Said when the token is kept in memory only: there is no password safe, or it did not take the token (its prompt was declined). */
 internal const val ENGINE_TOKEN_THIS_RUN =
@@ -54,7 +60,8 @@ internal const val ENGINE_TOKEN_THIS_RUN =
 
 internal const val ENGINE_TOKEN_GONE =
     "The pairing ended when RingMASTER last closed, because the password safe did not keep its token. To pair again, make a new " +
-        "token as root where the Engine runs: sh /usr/local/lib/ringmaster-engine/install.sh --new-token"
+        "token where the Engine runs. On Linux, as root: $GUEST_HELPER_NEW_TOKEN. " +
+        "On Windows, in PowerShell opened as Administrator: $GUEST_HELPER_WINDOWS_NEW_TOKEN"
 
 /** What to say about a token that is not in the safe, or null when it is. */
 internal fun engineTokenNote(pairings: GuestHelperPairings, link: GuestHelperLink): String? = when {
@@ -95,6 +102,11 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
     val hub = LocalEngineHub.current
     GUEST_HELPER_ABOUT.forEach { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Ink) }
     Text(ENGINE_SETTINGS_USES, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Muted)
+    var walking by remember { mutableStateOf(false) }
+    if (hub != null) {
+        Row { MiniAction("Set up on a node or guest…", primary = true) { walking = true } }
+        if (walking) EngineWalkthrough(hub, workspace, state) { walking = false }
+    }
     if (wsl != null) WslEngineSettingsSection(hub, wsl)
     SectionLabel("Paired")
     val version = hub?.version?.collectAsState()?.value
@@ -121,6 +133,7 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
     var showUpgrade by remember(link.id) { mutableStateOf(false) }
     var showCommand by remember(link.id) { mutableStateOf(false) }
     val guest = inventoryGuest(state, link.place)
+    val node = remember(state.overview, link.place) { engineTargets(state).firstOrNull { it.guest == null && it.place == link.place } }
     val availability by agentAccess.version.collectAsState()
     val revision = agentAccess.revision()
     var hardware by remember(agentAccess, workspace, revision, guest?.resource, guest?.node, guest?.name, guest?.status, guest?.template) {
@@ -135,7 +148,7 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
         }
     }
     val agentRefusal = remember(agentAccess, workspace, availability, guest, hardware, state) {
-        guest?.let { agentAccess.refusal(it, hardware) }
+        guest?.let { agentAccess.engineRefusal(it, hardware) }
     }
     val agentFree = guest != null && agentRefusal == null && hardware?.identity?.best(false) != null
     fun act(block: suspend () -> String?) {
@@ -158,7 +171,7 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
         engineTokenNote(hub.pairings, link)?.let { Text(it, fontSize = 12.sp, color = Tech.Caution) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MiniAction("Check now", enabled = !busy) { act { checkNow(hub, link) } }
-            if (guest != null && hub.packagedBundles.isNotEmpty()) {
+            if ((guest != null || node != null) && hub.packagedBundles.isNotEmpty()) {
                 MiniAction("Upgrade Engine…", enabled = !busy) { showUpgrade = true }
             }
             MiniAction("Unpair", enabled = !busy) { act { unpair(hub, link) } }
@@ -170,12 +183,13 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
             }
             else MiniAction("How to remove it") { showCommand = !showCommand }
         }
-        if (showCommand) RemoveCommand(link.place)
+        if (showCommand) RemoveCommand(link.place, engineSystems(link.place, hardware))
         said?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Tech.Muted) }
     }
     if (showUpgrade && guest != null) {
         EngineSetupDialog(hub, workspace, state, guest, hardware, existing = link) { showUpgrade = false }
     }
+    if (showUpgrade && node != null) EngineWalkthrough(hub, workspace, state, node.place) { showUpgrade = false }
     val confirmedHardware = removalHardware
     val confirmed = removalGuest
     if (confirmRemove && confirmed != null && confirmedHardware != null) {
@@ -193,11 +207,22 @@ internal fun engineSeenText(at: Instant?) = at?.let { "last seen " + seenFormat.
     }
 }
 
-@Composable private fun RemoveCommand(place: GuestHelperPlace) {
+/** What the Engine at [place] may run on. Only a VM can have Windows, and only its configuration says so: until then it is either. */
+internal fun engineSystems(place: GuestHelperPlace, hardware: HardwareSummary?): List<GuestHelperOs> = when {
+    place !is GuestHelperPlace.Guest || place.guest.kind != "VM" -> listOf(GuestHelperOs.Linux)
+    hardware == null -> GuestHelperOs.entries
+    else -> listOf(guestHelperOs(hardware))
+}
+
+@Composable private fun RemoveCommand(place: GuestHelperPlace, systems: List<GuestHelperOs>) {
     val clipboard = LocalClipboardManager.current
-    Text("Run this ${enginePlaceTargetWhere(place)}, as root, then unpair here:", fontSize = 12.sp, color = Tech.Ink)
-    Text(GUEST_HELPER_UNINSTALL, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
-    Row { MiniAction("Copy the command") { clipboard.setText(AnnotatedString(GUEST_HELPER_UNINSTALL)) } }
+    systems.forEach { os ->
+        val command = guestHelperUninstall(os)
+        val which = if (systems.size > 1) "On ${os.label}, run" else "Run"
+        Text("$which this ${enginePlaceTargetWhere(place)}, ${guestHelperRights(os)}, then unpair here:", fontSize = 12.sp, color = Tech.Ink)
+        Text(command, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Amber)
+        Row { MiniAction("Copy the command") { clipboard.setText(AnnotatedString(command)) } }
+    }
 }
 
 private suspend fun checkNow(hub: EngineHub, link: GuestHelperLink): String = withContext(Dispatchers.IO) {
@@ -218,7 +243,9 @@ private suspend fun removeThroughAgent(
     confirmedHardware: HardwareSummary, agentAccess: GuestAgentAvailability = workspace.guestAgentAvailability,
 ): String {
     withContext(Dispatchers.IO) {
-        agentAccess.mutate(workspace, guest, consent, confirmedHardware) { connection, live -> hub.installer.remove(connection, live) }
+        agentAccess.mutate(workspace, guest, consent, confirmedHardware) { connection, live ->
+            hub.installer.remove(connection, live, guestHelperOs(confirmedHardware))
+        }
     }
     unpair(hub, link)
     return "Removed from ${guest.kind} ${guest.id}, and unpaired. Nothing of the Engine is left there."

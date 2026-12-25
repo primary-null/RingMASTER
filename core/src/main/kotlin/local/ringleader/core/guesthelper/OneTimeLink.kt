@@ -47,8 +47,8 @@ class OneTimeLink private constructor(
         "http://$host$path"
     }
 
-    /** The line to paste in the guest. */
-    val command: String get() = linkCommand(url, bundle.sha256)
+    /** The line to paste in the guest or on the node. */
+    val command: String get() = linkCommand(url, bundle)
 
     private val thread = Thread(::serve, "ringmaster-engine-link").apply { isDaemon = true }
 
@@ -91,7 +91,7 @@ class OneTimeLink private constructor(
             out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
             return false
         }
-        val head = "HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\nContent-Length: ${bundle.size}\r\n" +
+        val head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${bundle.size}\r\n" +
             "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         out.write(head.toByteArray())
         Files.newInputStream(bundle.file).use { input ->

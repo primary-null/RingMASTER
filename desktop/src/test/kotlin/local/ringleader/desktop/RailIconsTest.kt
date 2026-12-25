@@ -113,7 +113,7 @@ class RailIconsTest {
 
     @Test fun highContrastSkipsSoftDuotoneFill() = runSceneTest {
         try {
-            val duotoneKinds = listOf("Desk", "Fleet", "Storage", "Scan", "VPN", "Tools", "Schedules", "Settings")
+            val duotoneKinds = listOf("Desk", "Fleet", "Storage", "Metrics", "Scan", "VPN", "Tools", "Schedules", "Settings")
             for (kind in duotoneKinds) {
                 Appearance.preview(ThemeMode.Dark)
                 val normal = renderIcon(kind, 44)

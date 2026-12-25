@@ -174,7 +174,7 @@ class GuestHelperStore(private val file: Path? = defaultFile(), private val wsl:
             val version = s("version") ?: return null
             val pairedAt = instant("pairedAt") ?: return null
             val inSafe = (o["tokenInSafe"] as? JsonPrimitive)?.booleanOrNull ?: true
-            return GuestHelperLink(id, place, host, port, pin, version, s("hostName") ?: "", pairedAt, instant("lastSeen"), inSafe)
+            return GuestHelperLink(id, place, host, port, pin, version, shownName(s("hostName") ?: ""), pairedAt, instant("lastSeen"), inSafe)
         }
     }
 }

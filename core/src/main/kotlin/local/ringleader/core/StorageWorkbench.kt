@@ -12,7 +12,8 @@ import kotlinx.coroutines.runInterruptible
 
 /**
  * The storage view's reads that activate nothing: the storage configuration and one storage's usage history. Direct Proxmox VE
- * only. The content listing stays [StorageContentGateway]; the write actions of a later step join this interface.
+ * only; Datacenter Manager's history is [PdmHistory]. The content listing stays [StorageContentGateway]; the write actions of a
+ * later step join this interface.
  */
 interface StorageGateway {
     suspend fun config(connection: Connection): List<StorageConfigRow>
@@ -32,7 +33,7 @@ class LiveStorageGateway(private val client: PveClient = PveClient()) : StorageG
 }
 
 /** Which history a request asked for. */
-data class StorageHistoryRequest(val key: StorageKey, val timeframe: String, val cf: String)
+data class StorageHistoryRequest(val key: StorageKey, val timeframe: String, val cf: String, val cluster: String = "")
 
 /** One storage's usage over time: [points] carry `used` and `total` ([STORAGE_HISTORY_KEYS]). */
 data class StorageHistoryView(val request: StorageHistoryRequest, val points: List<HistoryPoint>)
@@ -67,6 +68,8 @@ internal class StorageWorkbench(
     private val connection: () -> Connection?,
     /** Ends the session after HTTP 401 when [Long] is still the current connection epoch. */
     private val expire: (Long) -> Unit,
+    /** Storage history through Datacenter Manager. */
+    private val pdm: PdmHistory,
 ) {
     private var configGeneration = 0L
     private var configJob: Job? = null
@@ -117,8 +120,9 @@ internal class StorageWorkbench(
     }
 
     /** Null when a history read may be sent for [key]; otherwise the sentence to show, and nothing is requested. */
-    private fun historyRefusal(now: WorkspaceState, key: StorageKey): String? {
-        if (now.kind == PDM_KIND || direct() == null) return HISTORY_DIRECT_ONLY
+    private fun historyRefusal(now: WorkspaceState, key: StorageKey, cluster: String): String? {
+        if (now.kind == PDM_KIND) return pdm.refusal(pdm.storage(key.node, key.storage, cluster))
+        if (direct() == null || cluster.isNotEmpty()) return HISTORY_OTHER_CONNECTION
         val overview = now.overview ?: return STORAGE_NOT_RECORDED
         if (overview.storage.none { it.remote == key.remote && it.node == key.node && it.id == key.storage }) return STORAGE_NOT_RECORDED
         if (now.stale || overview.indexStale) return HISTORY_STALE
@@ -127,23 +131,28 @@ internal class StorageWorkbench(
         return null
     }
 
+    private suspend fun points(open: Connection, key: StorageKey, cluster: String, timeframe: String, cf: String): List<HistoryPoint> =
+        if (open.kind == PDM_KIND) pdm.points(open, pdm.storage(key.node, key.storage, cluster), timeframe, cf)
+        else gateway.history(open, key.node, key.storage, timeframe, cf)
+
     private fun remote(now: WorkspaceState): String? = connection()?.remoteKey
 
     /**
      * Read one recorded storage's history into [StorageViewState.history]. The same storage's last series stays on screen,
-     * marked stale, while a new read runs or when it fails. [timeframe] and [cf] must be ones [historySuffix] accepts.
+     * marked stale, while a new read runs or when it fails. [timeframe] and [cf] must be ones [historySuffix] accepts. [cluster]
+     * is the storage's cluster in Datacenter Manager.
      */
-    fun loadHistory(node: String, storage: String, timeframe: String, cf: String) {
+    fun loadHistory(node: String, storage: String, timeframe: String, cf: String, cluster: String = "") {
         historySuffix(timeframe, cf)
         val now = state.value
         if (!now.connected) return
         val remote = remote(now) ?: return
-        val request = StorageHistoryRequest(StorageKey(remote, node, storage), timeframe, cf)
+        val request = StorageHistoryRequest(StorageKey(remote, node, storage), timeframe, cf, cluster)
         historyJob?.cancel()
         val expected = ++historyGeneration
-        val previous = now.storageView.history.takeIf { it.value?.request?.key == request.key } ?: ReadSection()
-        val refusal = historyRefusal(now, request.key)
-        val current = direct()
+        val previous = now.storageView.history.takeIf { it.value?.request?.let { r -> r.key == request.key && r.cluster == cluster } == true } ?: ReadSection()
+        val refusal = historyRefusal(now, request.key, cluster)
+        val current = connection()
         if (refusal != null || current == null) {
             updateView { it.copy(historyRequest = request, history = previous.failed(refusal ?: HISTORY_NOT_CONNECTED)) }
             return
@@ -153,7 +162,7 @@ internal class StorageWorkbench(
         historyJob = scope.launch {
             fun live() = historyGeneration == expected && state.value.connectionEpoch == epoch
             try {
-                val points = gateway.history(current, node, storage, timeframe, cf)
+                val points = points(current, request.key, cluster, timeframe, cf)
                 if (live()) updateView { it.copy(history = ReadSection.loaded(StorageHistoryView(request, points), clock())) }
             } catch (e: CancellationException) { throw e }
             catch (e: SessionExpiredException) { expire(epoch) }
@@ -166,17 +175,20 @@ internal class StorageWorkbench(
      * One history read for the chart lens. It leaves [StorageViewState.history] alone, so the page behind the lens keeps its
      * chart. The same refusals apply.
      */
-    suspend fun read(node: String, storage: String, timeframe: String, cf: String): InspectionSection<List<HistoryPoint>> {
+    suspend fun read(
+        node: String, storage: String, timeframe: String, cf: String, cluster: String = "",
+    ): InspectionSection<List<HistoryPoint>> {
         historySuffix(timeframe, cf)
         val now = state.value
         if (!now.connected) return InspectionSection(error = HISTORY_NOT_CONNECTED)
         val remote = remote(now) ?: return InspectionSection(error = HISTORY_NOT_CONNECTED)
-        val refusal = historyRefusal(now, StorageKey(remote, node, storage))
-        val current = direct()
+        val key = StorageKey(remote, node, storage)
+        val refusal = historyRefusal(now, key, cluster)
+        val current = connection()
         if (refusal != null || current == null) return InspectionSection(error = refusal ?: HISTORY_NOT_CONNECTED)
         val epoch = now.connectionEpoch
         return try {
-            InspectionSection(gateway.history(current, node, storage, timeframe, cf))
+            InspectionSection(points(current, key, cluster, timeframe, cf))
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {

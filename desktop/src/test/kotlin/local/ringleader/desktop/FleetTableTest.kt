@@ -87,17 +87,4 @@ class FleetTableTest {
         assertEquals("Network chart. No samples.", historyChartDescription("Network", null, null, null, null))
         assertEquals(.01, idleHistoryTop("cpu")); assertEquals(1.0, idleHistoryTop("loadavg")); assertEquals(1.0, idleHistoryTop("pressureiosome")); assertEquals(1024.0, idleHistoryTop("netin"))
     }
-
-    @Test fun aRecoveredInventoryReloadsTheCharts() {
-        val gate = HistoryLoadGate()
-        val key = listOf("hour", "AVERAGE", "node-a", null)
-        assertTrue(gate.shouldLoad(key, stale = false))
-        assertFalse(gate.shouldLoad(key, stale = true), "going stale keeps the last good series")
-        assertTrue(gate.shouldLoad(key, stale = false), "a successful sync loads the chart again")
-        // Opened while stale: ask once (the workspace decides), and again once the sync recovers.
-        val other = listOf("day", "AVERAGE", "node-a", null)
-        assertTrue(gate.shouldLoad(other, stale = true))
-        assertFalse(gate.shouldLoad(other, stale = true))
-        assertTrue(gate.shouldLoad(other, stale = false))
-    }
 }

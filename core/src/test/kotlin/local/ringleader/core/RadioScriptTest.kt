@@ -108,6 +108,9 @@ class RadioScriptTest {
     private fun write(path: Path, text: String) { Files.createDirectories(path.parent); Files.writeString(path, text + "\n") }
     private fun link(link: Path, target: String) { Files.createDirectories(link.parent); Files.createSymbolicLink(link, Path.of(target)) }
 
+    /** Removes links as links. The tree has one that leads back to its own parent, and deleteRecursively would follow it. */
+    private fun deleteTree(root: Path) = Files.walk(root).use { all -> all.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+
     private fun constructedTree(root: Path) {
         val sys = root.resolve("sys")
         val pci = sys.resolve("devices/pci0000:00/0000:00:1c.2/0000:03:00.0")
@@ -156,6 +159,6 @@ class RadioScriptTest {
             assertEquals("hci0", bt.id); assertEquals("btusb", bt.hardware.driver); assertEquals("usb", bt.hardware.bus); assertEquals(0x13d3, bt.hardware.usbVendorId); assertEquals(0x3585, bt.hardware.usbProductId)
             assertEquals(RadioBlock.Software, bt.block); assertEquals(false, bt.powered); assertEquals("Example Maker", bt.hardware.maker)
             assertTrue(probe.radios.none { it.id == "hci0:256" || it.id == "enp5s0" })
-        } finally { root.toFile().deleteRecursively() }
+        } finally { deleteTree(root) }
     }
 }

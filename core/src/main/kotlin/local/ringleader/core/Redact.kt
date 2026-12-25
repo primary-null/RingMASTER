@@ -20,7 +20,10 @@ object Redact {
      * Query parameters whose values stay readable: Proxmox routing and paging data the API client and consoles send.
      * Every other query value is masked, so a name the secret list does not know (api_key, sig, jwt) is hidden too.
      */
-    val readableQuery = setOf("port", "start", "limit", "content", "vmid", "node", "type", "timeframe", "cf", "service", "pid", "max-age")
+    val readableQuery = setOf(
+        "port", "start", "limit", "content", "vmid", "node", "type", "timeframe", "cf", "service", "pid", "max-age",
+        "history", "start-time", "local-only", "node-list",
+    )
     fun key(name: String) = sensitive.containsMatchIn(name)
     private fun decode(name: String) = runCatching { URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)
     private fun readable(rawName: String) = decode(rawName).lowercase() in readableQuery

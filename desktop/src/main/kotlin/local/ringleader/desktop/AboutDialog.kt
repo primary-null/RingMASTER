@@ -164,6 +164,7 @@ internal const val LICENCE_SUMMARY = "RingMASTER is free software. Copyright 202
                 val left = withContext(Dispatchers.IO) {
                     // A browser session could write settings back while they are being removed.
                     DesktopBrowserServer.stop()
+                    local.ringleader.desktop.metrics.MetricHistory.prepareForWipe()
                     resident?.clearData({ AppData.clearAll() }) ?: AppData.clearAll()
                 }
                 if (left.isEmpty()) onWiped() else {

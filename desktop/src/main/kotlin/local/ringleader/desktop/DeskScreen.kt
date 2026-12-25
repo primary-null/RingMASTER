@@ -287,7 +287,7 @@ private val ConnectPanelWidth = 520.dp
             Text("NOT SURE OF THE ADDRESS?", fontFamily = Tech.Mono, fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold, color = Tech.Muted)
             Text("Scan the local network for PVE (8006) and PDM (8443). No credentials are sent.", fontFamily = Tech.Mono, fontSize = 11.sp, lineHeight = 16.sp, color = Tech.Ink.dimmed(.85f))
         }
-        MiniAction("Scan · Ctrl ${ringPages.indexOf("Scan") + 1}", primary = true, onClick = onScan)
+        MiniAction("Scan · Ctrl ${shortcutNumber("Scan")}", primary = true, onClick = onScan)
     }
 }
 

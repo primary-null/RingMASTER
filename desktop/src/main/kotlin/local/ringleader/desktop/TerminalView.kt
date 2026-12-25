@@ -35,6 +35,8 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
 
 @Composable internal fun TerminalView(state: WorkspaceState, workspace: Workspace, target: TerminalTarget, modifier: Modifier = Modifier, onHostShortcut: ((ConsoleShortcut) -> Unit)? = null, onGuests: (() -> Unit)? = null,
     openUpgrade: (suspend () -> TerminalSession)? = null,
+    /** Told of every session this opens. The view still closes it. */
+    onSession: ((TerminalSession) -> Unit)? = null,
 ) {
     val input = LocalAppHost.current.input
     var retry by remember(target) { mutableStateOf(0) }
@@ -43,7 +45,7 @@ private fun terminalColor(c: TerminalColor?, default: Color): Color {
     DisposableEffect(target,retry,state.connectionEpoch) {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
         var opened: TerminalSession?=null
-        scope.launch { try { opened=openUpgrade?.invoke() ?: workspace.openTerminal(target); session=opened } catch(e: CancellationException) { throw e } catch(e: Exception) { reason=e.message?.takeIf { !it.contains("ticket",true) && !it.contains("wss:") } ?: "The terminal could not connect." } }
+        scope.launch { try { opened=openUpgrade?.invoke() ?: workspace.openTerminal(target); session=opened; opened?.let { onSession?.invoke(it) } } catch(e: CancellationException) { throw e } catch(e: Exception) { reason=e.message?.takeIf { !it.contains("ticket",true) && !it.contains("wss:") } ?: "The terminal could not connect." } }
         onDispose { scope.cancel(); opened?.close(); input.captured=false }
     }
     LaunchedEffect(state.overview,target,session) {

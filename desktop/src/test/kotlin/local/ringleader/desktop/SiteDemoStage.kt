@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import local.ringleader.core.*
+import local.ringleader.desktop.metrics.pages.FleetMetricsPageContent
+import local.ringleader.desktop.metrics.pages.FleetSetStore
 import org.jetbrains.skia.PictureRecorder
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Rect as SkiaRect
@@ -71,6 +73,7 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         .copy(tailscaleCli = "C:\\Program Files\\Tailscale\\tailscale.exe")), hostActions = true, readLocalNetworks = { emptyList() })
     private val schedules = SchedulerFixture()
     private val modals = ModalStack()
+    private val metricSets = FleetSetStore(dir.resolve("metric-sets.json"))
 
     private var page by mutableStateOf("Desk")
     private var settings by mutableStateOf<SettingsSection?>(null)
@@ -87,7 +90,7 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
     private val scene = ImageComposeScene((shape.width * density).toInt(), (shape.tallest * density).toInt(), Density(density), coroutineContext = context) {
         MaterialTheme(colorScheme = ringColors) {
             CompositionLocalProvider(LocalReduceMotion provides true, LocalNow provides fleet.now, LocalModalStack provides modals,
-                LocalRadios provides radios) {
+                LocalRadios provides radios, local.ringleader.desktop.metrics.pages.LocalMetricPageSource provides fleet.metrics) {
                 Surface(Modifier.fillMaxSize(), color = Tech.Canvas, contentColor = Tech.Ink) { Window() }
             }
         }
@@ -122,6 +125,8 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
             InventoryScreen(state, workspace, null, "", {}, filter, { filter = it }, {}, {}, pins, "demo", fleetRequest) { fleetRequest = null }
         }
         "Storage" -> StoragePage(state, workspace, profileLabel = "Home lab")
+        "Metrics" -> FleetMetricsPageContent(state, { true }, fleet.metrics.data, metricSets, onOpenGuest = { openGuest(it.resource, "Summary") },
+            onOpenNode = { workspace.selectMember(it); page = "Fleet" }, clockMs = { fleet.now.toEpochMilli() })
         "Activity" -> ActivityScreen(state, workspace, null, {}, {})
         "Scan" -> ScanScreen(scan, emptyList()) {}
         "Radios" -> RadiosScreen(radios, null, radiosRequest) { radiosRequest = null }

@@ -10,14 +10,17 @@ import local.ringleader.core.GuestRadioGateway
 import local.ringleader.core.LiveGuestBluetoothGateway
 import local.ringleader.core.LiveGuestRadioGateway
 import local.ringleader.core.NoVault
+import local.ringleader.core.RecordedMember
 import local.ringleader.core.SecretVault
 import local.ringleader.core.guesthelper.GuestAgentInstaller
 import local.ringleader.core.guesthelper.GuestHelperBluetoothGateway
 import local.ringleader.core.guesthelper.GuestHelperBundle
 import local.ringleader.core.guesthelper.GuestHelperClients
 import local.ringleader.core.guesthelper.GuestHelperLink
+import local.ringleader.core.guesthelper.GuestHelperOs
 import local.ringleader.core.guesthelper.GuestHelperPairing
 import local.ringleader.core.guesthelper.GuestHelperPairings
+import local.ringleader.core.guesthelper.GuestHelperPlace
 import local.ringleader.core.guesthelper.GuestHelperRadioGateway
 import local.ringleader.core.guesthelper.GuestHelperStore
 import local.ringleader.core.guesthelper.RoutedGuestBluetoothGateway
@@ -28,6 +31,7 @@ import local.ringleader.core.guesthelper.finder
 import local.ringleader.core.guesthelper.guestHelperPlace
 import local.ringleader.core.guesthelper.packagedGuestHelperBundles
 import local.ringleader.core.integrations.ServiceWire
+import local.ringleader.core.metrics.PairedEngineMetrics
 
 /** The button every refusal the Engine would get around carries. Once paired, the buttons simply work. */
 internal const val ENGINE_SETUP_LABEL = "Set up RingMASTER Engine"
@@ -58,20 +62,27 @@ class EngineHub(
 
     val packagedBundles: List<GuestHelperBundle> get() = packedBundles
 
-    fun pairingFor(guest: Guest): GuestHelperLink? = pairings.forPlace(guestHelperPlace(guest))
+    /** The pairing of a guest or a node, or null. */
+    fun forPlace(place: GuestHelperPlace): GuestHelperLink? = pairings.forPlace(place)
+    fun pairingFor(guest: Guest): GuestHelperLink? = forPlace(guestHelperPlace(guest))
+    fun pairingFor(node: RecordedMember): GuestHelperLink? = forPlace(guestHelperPlace(node))
     /** The pairing calls into [guest] go through, by the same rule as the gateways: null when its token is gone. */
     fun engineFor(guest: Guest): GuestHelperLink? = pairingFor(guest)?.takeIf(pairings::hasToken)
+    fun engineFor(node: RecordedMember): GuestHelperLink? = pairingFor(node)?.takeIf(pairings::hasToken)
     fun changed() { changes.value += 1 }
     fun choose(bundle: GuestHelperBundle) { chosen.value = bundle }
 
-    /** The bundle to install in a guest whose `uname -m` is [machine]: the developer's choice first, else this build's. */
-    fun bundleFor(machine: String?): GuestHelperBundle? = chosen.value ?: bundleFor(packedBundles, machine)
+    /** The bundle for a system of the kind [os] whose `uname -m` is [machine]: the developer's choice first, else this build's. */
+    fun bundleFor(machine: String?, os: GuestHelperOs = GuestHelperOs.Linux): GuestHelperBundle? =
+        chosen.value?.takeIf { it.os == os } ?: bundleFor(packedBundles, machine, os)
 
     private val clients = GuestHelperClients { link -> pairings.client(link) }
+    /** One for the whole app, so a refused token is not sent again by another session. */
+    private val metrics = PairedEngineMetrics(pairings, version)
 
-    /** The probe and Wi-Fi scan for the workspace: a paired Engine first, [agent] otherwise. */
+    /** The probe and Wi-Fi scan for the workspace: a paired Engine first, [agent] otherwise. It carries the hardware metrics too. */
     fun radioGateway(agent: GuestRadioGateway = LiveGuestRadioGateway()): GuestRadioGateway =
-        RoutedGuestRadioGateway(GuestHelperRadioGateway(pairings.finder(), clients), agent, pairings.finder())
+        RoutedGuestRadioGateway(GuestHelperRadioGateway(pairings.finder(), clients), agent, pairings.finder(), metrics)
 
     /** The Bluetooth scan inside a guest for the workspace, by the same rule. */
     fun bluetoothGateway(agent: GuestBluetoothGateway = LiveGuestBluetoothGateway()): GuestBluetoothGateway =

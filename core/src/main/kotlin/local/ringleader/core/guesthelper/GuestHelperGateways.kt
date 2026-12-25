@@ -11,10 +11,13 @@ import local.ringleader.core.GuestRadioGateway
 import local.ringleader.core.GuestRadioKind
 import local.ringleader.core.GuestRadioProbe
 import local.ringleader.core.HardwareSummary
+import local.ringleader.core.RecordedMember
 import local.ringleader.core.WifiScan
 import local.ringleader.core.guestBluetoothSource
 import local.ringleader.core.guestRadioSource
 import local.ringleader.core.integrations.GuestRef
+import local.ringleader.core.metrics.EngineMetricCarrier
+import local.ringleader.core.metrics.EngineMetricReads
 import local.ringleader.core.parseBluezScanOutput
 import local.ringleader.core.parseGuestRadioProbe
 import local.ringleader.core.parseLinuxWifiScan
@@ -27,6 +30,9 @@ import local.ringleader.core.parseLinuxWifiScan
 
 /** The pairing place of [guest]: its kind, id and scope, on its own server. */
 fun guestHelperPlace(guest: Guest) = GuestHelperPlace.Guest(GuestRef(guest.kind, guest.id, guest.scope), guest.remote)
+
+/** The pairing place of a node, on its own server. */
+fun guestHelperPlace(node: RecordedMember) = GuestHelperPlace.Node(node.name, remote = node.remote)
 
 /** Which way a call into a guest goes. */
 enum class GuestRadioRoute { Engine, GuestAgent }
@@ -125,12 +131,16 @@ class GuestHelperBluetoothGateway(
     }
 }
 
-/** Probe and Wi-Fi scan by [guestRadioRoute]: the Engine when one is paired for the guest, [agent] otherwise. */
+/**
+ * Probe and Wi-Fi scan by [guestRadioRoute]: the Engine when one is paired for the guest, [agent] otherwise. It also carries
+ * the paired Engines' hardware metrics to the workspace, which gets this gateway from the app anyway.
+ */
 class RoutedGuestRadioGateway(
     private val engine: GuestRadioGateway,
     private val agent: GuestRadioGateway,
     private val finder: GuestHelperFinder,
-) : GuestRadioGateway {
+    override val engineMetrics: EngineMetricReads? = null,
+) : GuestRadioGateway, EngineMetricCarrier {
     private fun way(guest: Guest) = if (guestRadioRoute(finder.pairingFor(guest)) == GuestRadioRoute.Engine) engine else agent
 
     override suspend fun probe(connection: Connection, guest: Guest, hardware: HardwareSummary?): GuestRadioProbe =

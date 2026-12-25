@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import local.ringleader.core.metrics.*
 
 /** What a session shows when the server answered HTTP 401 to a request: an API token it does not accept, or a login that ended. */
 const val SESSION_REFUSED = "The server refused this session. Connect again."
@@ -78,17 +79,6 @@ class LiveInventoryGateway(private val client: PveClient = PveClient()) : Invent
     override suspend fun details(connection: Connection, guest: Guest): GuestDetails {
         requireDirectRequest(connection, guest)
         return runInterruptible(Dispatchers.IO) { client.details(connection, guest) }
-    }
-}
-
-interface PdmReadGateway {
-    suspend fun read(connection: Connection): PdmFleetDocument
-}
-
-class LivePdmReadGateway(private val client: PdmClient = PdmClient()) : PdmReadGateway {
-    override suspend fun read(connection: Connection): PdmFleetDocument {
-        requirePdmRequest(connection)
-        return runInterruptible(Dispatchers.IO) { client.read(connection) }
     }
 }
 
@@ -258,18 +248,27 @@ class Workspace(
     private val trustSource: (String) -> TrustSource? = { PlatformTrust.shared.sourceFor(it) },
     private val fleetRadioSource: FleetRadioSource = LiveFleetRadioSource(),
     private val guestRadioGateway: GuestRadioGateway = LiveGuestRadioGateway(),
+    metricReads: (Workspace) -> MetricGateway? = metricReadsFor(gateway), metricArchive: MetricArchiveOpener? = null,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow(WorkspaceState())
     val state = mutableState.asStateFlow()
     val nodeMaintenance = NodeMaintenance(scope, { state.value }, { connection }, { mutationLeases }, ::nodeToolsRefusal, tools = nodeToolsGateway,
         expire = { if (state.value.connectionEpoch == it) expire() }, reload = { if ((updatesTarget ?: it) == it) loadNodeUpdates(it) })
 
+    private val metricEngine = openMetricEngine(this, scope, metricReads(this), clock, { connection },
+        engineReadsFor(gateway, guestRadioGateway), { epoch, why -> if (state.value.connectionEpoch == epoch) expire(why) }, metricArchive, pdmGateway.metrics)
+    /** Samples read while the app is open, joined with Proxmox's own history. */
+    val metrics: MetricData get() = metricEngine
+    internal val pdmHistory = PdmHistory(state, { connection }, pdmGateway.metrics) { if (state.value.connectionEpoch == it) expire() }
+    /** Datacenter Manager's own view of its clusters, backup servers and Ceph, read while a page asks for it. */
+    val datacenter = PdmOverviewWatch(scope, state, { connection }, { inView }, pdmGateway.metrics, clock) { if (state.value.connectionEpoch == it) expire() }
+
     /** Where this session is connected and as whom, for the Watcher. No secret; null when not connected. */
     fun watchScope(profileId: String? = null): WatchScope? {
         return watchScopeOf(mutableState.value, profileId)
     }
     private val storageWorkbench = StorageWorkbench(scope, mutableState, storageGateway, clock, { connection },
-        { epoch -> if (mutableState.value.connectionEpoch == epoch) expire() })
+        { epoch -> if (mutableState.value.connectionEpoch == epoch) expire() }, pdmHistory)
     @Volatile private var storageSendOwner: String? = null
     private val storageActionWorkbench = StorageActionWorkbench(scope, mutableState, storageActionGateway, { connection },
         { id -> if (powerBusy || storageSendOwner != null) false else { storageSendOwner = id; powerBusy = true; mutableState.update { it.copy(powerBusy = true) }; true } },
@@ -391,6 +390,7 @@ class Workspace(
         )
         refresh()
         startLiveLoop()
+        metricEngine.watch()
         if (tasksLive) startTaskLoop()
     }
 
@@ -1508,6 +1508,10 @@ class Workspace(
         }
     }
 
+    private suspend fun historyRows(current: Connection, node: String?, guest: Guest?, cluster: String, timeframe: String, cf: String) =
+        if (current.kind == PDM_KIND) pdmHistory.points(current, pdmHistory.target(guest, node, cluster), timeframe, cf)
+        else historyRead(current, node, guest, timeframe, cf)
+
     /**
      * Reads [node]'s network configuration into [WorkspaceState.nodeNetwork]. A pending `/etc/network/interfaces.new`
      * is kept beside the rows, not shown as the live network. The same node's last rows stay on screen while a refresh runs.
@@ -1553,23 +1557,23 @@ class Workspace(
     }
 
     /**
-     * Reads one RRD history into [WorkspaceState.chartHistory]. When it cannot be read now (no connection, PDM, a stale
+     * Reads one RRD history into [WorkspaceState.chartHistory]. When it cannot be read now (no connection, a stale
      * inventory, nothing selected) the loading flag is cleared at once: the same chart keeps its last good series, another
      * chart shows why it is empty. A reload of the same chart keeps its series on screen until the new one arrives.
      */
-    fun inspectHistory(timeframe: String, cf: String, node: String? = null) {
+    fun inspectHistory(timeframe: String, cf: String, node: String? = null, cluster: String = "") {
         historySuffix(timeframe, cf)
         val state = mutableState.value
         val guest = state.selected
         val expected = ++historyGeneration
         val session = generation
         historyJob?.cancel()
-        val key = listOf(node?.let { "node" to it } ?: guest?.resource, timeframe, cf)
+        val key = listOf(node?.let { cluster to it } ?: guest?.resource, timeframe, cf)
         val current = connection
         val refusal = when {
             current == null -> HISTORY_NOT_CONNECTED
-            state.kind == PDM_KIND || current.kind == PDM_KIND || (node == null && guest != null && guest.scope.isNotEmpty()) -> HISTORY_DIRECT_ONLY
             node == null && guest == null -> HISTORY_NOTHING_SELECTED
+            pdmHistory.owns(node, guest, cluster) -> pdmHistory.refusal(pdmHistory.target(guest, node, cluster))
             state.stale -> HISTORY_STALE
             else -> null
         }
@@ -1583,7 +1587,7 @@ class Workspace(
         mutableState.update { it.copy(chartHistory = if (keep) it.chartHistory else InspectionSection(), chartHistoryLoading = true) }
         historyJob = scope.launch {
             val result = try {
-                InspectionSection(historyRead(current, node, guest, timeframe, cf))
+                InspectionSection(historyRows(current, node, guest, cluster, timeframe, cf))
             } catch(e: CancellationException) { throw e }
               catch(e: SessionExpiredException) { if(session == generation) expire(); return@launch }
               catch(e: GuestPermissionException) { InspectionSection<List<HistoryPoint>>(error="Not permitted for this token") }
@@ -1597,17 +1601,17 @@ class Workspace(
 
     /**
      * One RRD read for the chart lens. Unlike [inspectHistory] it leaves [WorkspaceState.chartHistory] alone, so the page
-     * behind the lens keeps its own charts. The same refusals apply (not connected, PDM or a PDM guest, a stale inventory);
+     * behind the lens keeps its own charts. The same refusals apply. In Datacenter Manager [cluster] says whose [node] is meant;
      * exactly one of [guest] and [node] is given. Call it on the UI dispatcher.
      */
-    suspend fun readHistory(guest: Guest?, node: String?, timeframe: String, cf: String): InspectionSection<List<HistoryPoint>> {
+    suspend fun readHistory(guest: Guest?, node: String?, timeframe: String, cf: String, cluster: String = ""): InspectionSection<List<HistoryPoint>> {
         historySuffix(timeframe, cf)
         if (node == null && guest == null) return InspectionSection(error = HISTORY_NOTHING_SELECTED)
         val state = mutableState.value
         val current = connection
         val refusal = when {
             current == null -> HISTORY_NOT_CONNECTED
-            state.kind == PDM_KIND || current.kind == PDM_KIND || (node == null && guest != null && guest.scope.isNotEmpty()) -> HISTORY_DIRECT_ONLY
+            pdmHistory.owns(node, guest, cluster) -> pdmHistory.refusal(pdmHistory.target(guest, node, cluster))
             state.stale -> HISTORY_STALE
             else -> null
         }
@@ -1615,7 +1619,7 @@ class Workspace(
         val session = generation
         return try {
             // A node wins inside historyRead when both are passed. The lens passes one.
-            InspectionSection(historyRead(current, node, guest, timeframe, cf))
+            InspectionSection(historyRows(current, node, guest, cluster, timeframe, cf))
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpiredException) {
@@ -2158,14 +2162,6 @@ class Workspace(
         }
     }
 
-    private fun recordHistory(overview: Overview, at: Instant) {
-        val step = nextFleetHistory(mutableState.value.history, netCounters, overview, at, historyReadings)
-        netCounters = step.counters
-        historyReadings = step.readings
-        // Nothing recorded when the server had refreshed nothing since the last read: the charts move only with new data.
-        if (step.fresh) mutableState.update { it.copy(history = step.history) }
-    }
-
     // ---- Read-only views (0.21.4) ----------------------------------------------------------------------------------------
     // Permissions, node services, system log, package updates and storage contents. Every one is a GET on a direct connection.
     // A result is applied only while the session, the connection epoch
@@ -2354,15 +2350,15 @@ class Workspace(
 
     /**
      * Read one recorded storage's usage history (`GET /nodes/{node}/storage/{storage}/rrddata`) into
-     * [StorageViewState.history]. It activates nothing. Refused before HTTP for PDM, a storage the inventory does not list, a
+     * [StorageViewState.history]. It activates nothing. Refused before HTTP for a storage the inventory does not list, a
      * stale inventory and a node that is not online.
      */
-    fun loadStorageHistory(node: String, storage: String, timeframe: String = "hour", cf: String = "AVERAGE") =
-        storageWorkbench.loadHistory(node, storage, timeframe, cf)
+    fun loadStorageHistory(node: String, storage: String, timeframe: String = "hour", cf: String = "AVERAGE", cluster: String = "") =
+        storageWorkbench.loadHistory(node, storage, timeframe, cf, cluster)
 
     /** One storage history read for the chart lens, same shape as [readHistory]. It leaves the page's state alone. */
-    suspend fun readStorageHistory(node: String, storage: String, timeframe: String, cf: String): InspectionSection<List<HistoryPoint>> =
-        storageWorkbench.read(node, storage, timeframe, cf)
+    suspend fun readStorageHistory(node: String, storage: String, timeframe: String, cf: String, cluster: String = "") =
+        storageWorkbench.read(node, storage, timeframe, cf, cluster)
 
     // ---- System log ----
 
@@ -2655,5 +2651,5 @@ class Workspace(
         return connection?.let { DiagnosticSessionInfo(it.address, authLabel(it), sessionOpen(now), now.overview != null, now.error, kind = it.kind, pin = it.fingerprint.ifEmpty { null }) }
             ?: lastFailure
     }
-    override fun close() { mutationLeases.unregister(foregroundView); disconnect() }
+    override fun close() { mutationLeases.unregister(foregroundView); disconnect(); metricEngine.close(); datacenter.close() }
 }

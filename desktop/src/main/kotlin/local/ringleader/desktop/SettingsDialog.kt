@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.focusRequester
 import local.ringleader.core.*
+import local.ringleader.desktop.metrics.MetricHistorySettings
 
 internal enum class SettingsSection(val label: String) {
     Appearance("Appearance"), Size("Size and text"), Motion("Motion and refresh"), Background("Background and tray"),
@@ -142,6 +143,7 @@ internal fun settingsSheetSize(maxWidth: androidx.compose.ui.unit.Dp, maxHeight:
         }
         Text("A small tray of readings over the page. Automatic opens it for a few seconds when something starts, fails or finishes; Always open keeps it open; Off hides it. Each tile leads to the matching part of Under the Hood.", fontSize = 12.sp, color = Tech.Muted)
     }
+    MetricHistorySettings()
 }
 
 @Composable private fun SettingsToggle(title: String, description: String, value: Boolean, onChange: (Boolean) -> Unit) {

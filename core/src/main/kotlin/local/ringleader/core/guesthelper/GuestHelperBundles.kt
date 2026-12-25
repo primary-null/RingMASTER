@@ -11,7 +11,13 @@ import java.security.MessageDigest
  * then a developer may point at a bundle file, which is always shown as not a release file. Nothing is ever downloaded.
  */
 
-/** One Engine bundle: `ringmaster-engine-<version>-linux-<arch>.tar.gz`, its SHA-256, and whether it came with this app. */
+/** What a bundle's program runs on. A bundle is only ever offered to a system of its own kind. */
+enum class GuestHelperOs(val label: String) { Linux("Linux"), Windows("Windows") }
+
+/**
+ * One Engine bundle: `ringmaster-engine-<version>-linux-<arch>.tar.gz` or `ringmaster-engine-<version>-windows-x86_64.zip`,
+ * its SHA-256, and whether it came with this app.
+ */
 data class GuestHelperBundle(
     val arch: String,
     val version: String,
@@ -19,13 +25,28 @@ data class GuestHelperBundle(
     val sha256: String,
     /** True for a bundle packed into this app by its build; false for a file a developer chose. */
     val packaged: Boolean,
+    val os: GuestHelperOs = GuestHelperOs.Linux,
 ) {
     val size: Long get() = Files.size(file)
 }
 
-private val BUNDLE_NAME = Regex("ringmaster-engine-([0-9]+(?:\\.[0-9]+){1,3})-linux-(x86_64|aarch64)\\.tar\\.gz")
+private val BUNDLE_NAMES = mapOf(
+    GuestHelperOs.Linux to Regex("ringmaster-engine-([0-9]+(?:\\.[0-9]+){1,3})-linux-(x86_64|aarch64)\\.tar\\.gz"),
+    GuestHelperOs.Windows to Regex("ringmaster-engine-([0-9]+(?:\\.[0-9]+){1,3})-windows-(x86_64)\\.zip"),
+)
+
+private class BundleName(val os: GuestHelperOs, val version: String, val arch: String)
+
+/** What a bundle's file name says, or null when it is not a bundle's name. */
+private fun bundleName(file: Path): BundleName? = BUNDLE_NAMES.firstNotNullOfOrNull { (os, name) ->
+    name.matchEntire(file.fileName.toString())?.let { BundleName(os, it.groupValues[1], it.groupValues[2]) }
+}
+
 const val GUEST_HELPER_NO_BUNDLE =
     "This build of RingMASTER does not carry the $GUEST_HELPER_NAME. Release builds do. A developer can choose a bundle file."
+
+internal const val GUEST_HELPER_BUNDLE_NAMES = "Choose a file named ringmaster-engine-<version>-linux-<arch>.tar.gz or " +
+    "ringmaster-engine-<version>-windows-x86_64.zip."
 
 fun sha256Of(file: Path): String {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -43,20 +64,21 @@ fun sha256Of(file: Path): String {
 /**
  * The bundles in [dir] (the app's resources folder `ringmaster-engine`), each checked against the SHA256SUMS beside it.
  * A bundle that is not listed there, or whose hash differs, is left out, so a damaged package offers nothing rather
- * than a wrong file.
+ * than a wrong file. The Linux and the Windows bundles each bring their own list; a name with two different hashes is in doubt
+ * and left out too.
  */
 fun packagedGuestHelperBundles(dir: Path?): List<GuestHelperBundle> {
     if (dir == null || !Files.isDirectory(dir)) return emptyList()
     val sums = Files.list(dir).use { files -> files.filter { it.fileName.toString().endsWith("SHA256SUMS") }.toList() }
         .flatMap { readSums(it).entries }
-        .associate { it.key to it.value }
+        .groupBy({ it.key }, { it.value }).mapValues { (_, hashes) -> hashes.distinct().singleOrNull() }
     return Files.list(dir).use { files -> files.toList() }.mapNotNull { file ->
-        val match = BUNDLE_NAME.matchEntire(file.fileName.toString()) ?: return@mapNotNull null
+        val name = bundleName(file) ?: return@mapNotNull null
         val expected = sums[file.fileName.toString()] ?: return@mapNotNull null
         val actual = sha256Of(file)
         if (actual != expected) return@mapNotNull null
-        GuestHelperBundle(match.groupValues[2], match.groupValues[1], file, actual, packaged = true)
-    }.sortedBy { it.arch }
+        GuestHelperBundle(name.arch, name.version, file, actual, packaged = true, os = name.os)
+    }.sortedWith(compareBy({ it.os }, { it.arch }))
 }
 
 /** `<hash>  <name>` lines, as sha256sum writes them. */
@@ -69,22 +91,26 @@ internal fun readSums(file: Path): Map<String, String> = Files.readAllLines(file
 
 /** A bundle file a developer chose. Its name must be a bundle's; its hash is computed here and shown, never trusted from a list. */
 fun chosenGuestHelperBundle(file: Path): Result<GuestHelperBundle> {
-    val match = BUNDLE_NAME.matchEntire(file.fileName.toString())
-        ?: return Result.failure(IllegalArgumentException("Choose a file named ringmaster-engine-<version>-linux-<arch>.tar.gz."))
+    val name = bundleName(file) ?: return Result.failure(IllegalArgumentException(GUEST_HELPER_BUNDLE_NAMES))
     return try {
-        Result.success(GuestHelperBundle(match.groupValues[2], match.groupValues[1], file, sha256Of(file), packaged = false))
+        Result.success(GuestHelperBundle(name.arch, name.version, file, sha256Of(file), packaged = false, os = name.os))
     } catch (e: IOException) {
         Result.failure(IllegalArgumentException("The bundle file could not be read.", e))
     }
 }
 
-/** The bundle for a guest whose `uname -m` is [machine], or null when none fits. */
-fun bundleFor(bundles: List<GuestHelperBundle>, machine: String?): GuestHelperBundle? {
+/**
+ * The bundle for a system of the kind [os] whose processor is [machine] (as `uname -m` or the VM's configuration says it), or
+ * null when none fits. An unknown processor is taken for x86_64, on Windows only for that.
+ */
+fun bundleFor(bundles: List<GuestHelperBundle>, machine: String?, os: GuestHelperOs = GuestHelperOs.Linux): GuestHelperBundle? {
+    val fitting = bundles.filter { it.os == os }
     val arch = when (machine?.trim()) {
         "x86_64", "amd64" -> "x86_64"
         "aarch64", "arm64" -> "aarch64"
-        null, "" -> return bundles.firstOrNull { it.arch == "x86_64" } ?: bundles.firstOrNull()
+        null, "" -> return fitting.firstOrNull { it.arch == "x86_64" }
+            ?: fitting.firstOrNull().takeIf { os == GuestHelperOs.Linux }
         else -> return null
     }
-    return bundles.firstOrNull { it.arch == arch }
+    return fitting.firstOrNull { it.arch == arch }
 }

@@ -269,8 +269,8 @@ class StorageWorkbenchTest {
         workspace.connect(Connection(remote, "tester@pdm!read", "test-only-secret", "", PDM_KIND)); workspace.setLive(false); runCurrent()
         workspace.loadStorageConfig(); workspace.loadStorageHistory("node-a", "local"); runCurrent()
         assertEquals(STORAGE_VIEW_DIRECT_ONLY, workspace.view().config.error)
-        assertEquals(HISTORY_DIRECT_ONLY, workspace.view().history.error)
-        assertEquals(HISTORY_DIRECT_ONLY, workspace.readStorageHistory("node-a", "local", "hour", "AVERAGE").error)
+        assertEquals(PDM_HISTORY_NONE, workspace.view().history.error)
+        assertEquals(PDM_HISTORY_NONE, workspace.readStorageHistory("node-a", "local", "hour", "AVERAGE").error)
         assertEquals(0, storage.calls)
         workspace.close()
     }

@@ -31,7 +31,7 @@ import kotlin.math.sin
 /**
  * Opt-in: renders the README pictures from the app's own screens with invented sample data.
  * Set RINGMASTER_README_SHOTS to an output folder. Never connects to a server; every name and address is made up.
- * Writes fleet, guest-summary, activity, radios, chart-lens, settings, colour-picker, update, ai-apps, network-tools, sign-in, console and under-the-hood PNGs,
+ * Writes fleet, metrics, guest-summary, activity, radios, chart-lens, settings, colour-picker, update, ai-apps, network-tools, sign-in, console and under-the-hood PNGs,
  * plus scan-clip/NNN.png frames (15 per second) for the animated scan.
  */
 class ReadmeShotsTest {
@@ -232,7 +232,18 @@ class ReadmeShotsTest {
         Appearance.preview(false, false)
         try {
             still("fleet", 1600, 1000, "Fleet", fleetState) { InventoryScreen(fleetState, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo") }
-            still("guest-summary", 1600, 1000, "Fleet", state) { GuestDetailPage(state, workspace, {}, { _, _ -> }, initialTab = "Summary", pins = pins, connectionKey = "demo") }
+            // The metrics pages, clicked open in the website demo's own window.
+            SiteDemoStage(SiteDemoFleet(now), DemoShape("readme", 1600, 1000, true), 1f, sandbox.resolve("stage"), context).use { stage ->
+                stage.start()
+                suspend fun open(name: String, vararg path: String) {
+                    stage.home()
+                    for (step in path) stage.click(stage.controls().first { it.label == step || step in it.texts || step.uppercase() in it.texts })
+                    val image = stage.picture()
+                    try { File(dir, "$name.png").writeBytes(image.encodeToData()!!.bytes) } finally { image.close() }
+                }
+                open("metrics", "Metrics")
+                open("guest-summary", "Fleet", "build-runner", "Open details")
+            }
             still("activity", 1600, 800, "Activity", state) { ActivityScreen(state, workspace, null, {}, {}) }
 
             // The Radios map: this computer and two nodes, their adapters, and the guests that hold them. Invented adapters.

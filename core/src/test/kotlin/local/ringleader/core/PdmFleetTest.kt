@@ -72,6 +72,16 @@ class PdmFleetTest {
         assertFails { parsePdmVersion("""{"data":{"version":1,"release":"1","repoid":"abc"}}""") }
     }
 
+    @Test fun aGuestNameCannotTurnTheTextAroundItAndANodeNameIsExactOrMissing() {
+        val guests = parsePdmResources(resourcesBody(group("aa", listOf(
+            qemu(100, "web\\u202egpj\\u200b\\nx"), qemu(101, "d\u00e9mo-1"), qemu(102, "ok", node = "node\\u202e-a"),
+        ))), origin).flatMap { it.guests }.associateBy { it.id }
+        assertEquals("webgpj x", guests.getValue(100).name)
+        assertEquals("d\u00e9mo-1", guests.getValue(101).name)
+        assertEquals("", guests.getValue(102).node, "no other name is made up for it")
+        assertEquals("node-a", guests.getValue(100).node)
+    }
+
     @Test fun resourceRowsKeepScopeAndKindAndDropShortTags() {
         val groups = parsePdmResources(resourcesBody(
             group("aa", listOf(

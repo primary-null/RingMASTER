@@ -56,7 +56,7 @@ data class FleetRemote(
     val scope: String,
     val product: String,
     val stale: Boolean = false,
-    val error: String? = null, val nodes: List<String> = emptyList(),
+    val error: String? = null, val nodes: List<String> = emptyList(), val resources: PdmResources = PdmResources.None,
 )
 
 data class Overview(
@@ -568,7 +568,7 @@ internal class ProxmoxTransport(
     }
 
     fun pdm(address: String, tokenId: String, secret: String, fingerprint: String, path: String): String {
-        require(isAllowedPdmReadPath(path)) { "A PDM request cannot use a direct Proxmox VE path." }
+        require(isAllowedPdmReadPath(path) || isPdmMetricPath(path)) { "A PDM request cannot use a direct Proxmox VE path." }
         return exchange(address, tokenId, secret, fingerprint, path, null, PDM_KIND)
     }
 

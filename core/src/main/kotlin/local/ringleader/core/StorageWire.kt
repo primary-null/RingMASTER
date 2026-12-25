@@ -35,6 +35,7 @@ internal fun answerLimit(path: String): Int {
     val route = path.substringBefore('?')
     return when {
         route == "/api2/json/cluster/resources" || route == "/api2/json/resources/list" || route == "/api2/json/access/permissions" -> ANSWER_LIMIT_LARGE
+        route == "/api2/json/cluster/metrics/export" -> ANSWER_LIMIT_LARGE
         largeContentRoute.matches(route) -> ANSWER_LIMIT_LARGE
         else -> ANSWER_LIMIT_DEFAULT
     }

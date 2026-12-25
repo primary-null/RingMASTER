@@ -928,7 +928,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             ArcGauge(memoryFraction(used, capacity), "Memory", if ((capacity ?: 0L) > 0L) "${gib(used)} / ${gib(capacity)} GiB" else null, modifier = Modifier.opensLens { nodeLens(member.name, LiveMetric.Memory) }, series = nodeSeries, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
         }
         NodeRadiosPanel(member.name)
-        HistoryGroup(state, workspace, member.name)
+        local.ringleader.desktop.metrics.pages.NodeMetrics(state, workspace, member)
         LaunchedEffect(member.name, state.connectionEpoch) { workspace.loadNodeNetwork(member.name) }
         Spacer(Modifier.height(6.dp))
         NodeNetworkPanel(state, workspace, member.name)

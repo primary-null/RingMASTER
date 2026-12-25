@@ -85,7 +85,7 @@ class ConfigGuard(private val config: Path = profileFile().parent, private val v
             val files = if (Files.isDirectory(config)) Files.walk(config).use { s -> s.filter { Files.isRegularFile(it,LinkOption.NOFOLLOW_LINKS) }
                 .filter {
                     val name = config.relativize(it).getName(0).toString()
-                    name !in setOf("backups","plugins") && !McpChannel.isEndpoint(name) && !isAiLocalConfigFile(name)
+                    name !in setOf("backups","plugins","metric-history") && !McpChannel.isEndpoint(name) && !isAiLocalConfigFile(name)
                 }
                 // A run marker says that one process is running now. It comes and goes, and restored later it would report a crash that never was.
                 .filter { !CrashLog.isMarkerFileName(it.fileName.toString()) }.toList() } else emptyList()

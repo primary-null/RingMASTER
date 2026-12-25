@@ -19,7 +19,7 @@ import local.ringleader.core.RadioScripts
  */
 
 /** The helper version this app ships and offers to install. Kept equal to native/ringmaster-engine/Cargo.toml (a test checks). */
-const val GUEST_HELPER_VERSION = "0.2.0"
+const val GUEST_HELPER_VERSION = "0.3.0"
 /** The protocol this app reads. A helper with another api is refused, never guessed at. */
 const val GUEST_HELPER_API = 1
 const val GUEST_HELPER_PORT = 8696
@@ -138,6 +138,8 @@ enum class GuestHelperFailure {
     CertificateChanged,
     /** The token was not accepted. */
     WrongToken,
+    /** This computer has no token to send: the password safe did not give one out. Nothing was sent. */
+    NoToken,
     /** Too many wrong tokens from this computer; [GuestHelperException.retryAfterSeconds] says how long. */
     LockedOut,
     /** A scan or probe is already running there. */
@@ -148,6 +150,8 @@ enum class GuestHelperFailure {
     NotAnEngine,
     /** The Engine speaks a protocol version this app does not know. */
     UnknownApi,
+    /** It is the paired Engine, but too old for what was asked. */
+    Outdated,
     TooLarge,
     TooSlow,
     Unreachable,
@@ -175,6 +179,23 @@ private fun JsonObject.text(key: String, max: Int = GuestHelperLimits.TEXT, allo
     if (s.length > max || (!allowEmpty && s.isEmpty()) || s.any { it.isISOControl() }) malformed(key)
     return s
 }
+/** A text the guest chose, to be shown to a person. */
+private fun JsonObject.shown(key: String, max: Int): String = shownName(text(key, max))
+
+/** [name] with the replacement mark for every character that would hide or reorder the text around it on the screen. */
+internal fun shownName(name: String): String {
+    if (name.all { it.code in 0x20..0x7e }) return name
+    return buildString {
+        name.codePoints().forEach { c ->
+            when (Character.getType(c).toByte()) {
+                Character.CONTROL, Character.FORMAT, Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED,
+                Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> append('\uFFFD')
+                else -> appendCodePoint(c)
+            }
+        }
+    }
+}
+
 /** A JSON number or boolean, never a string that looks like one. */
 private fun JsonObject.bare(key: String): JsonPrimitive? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }
 private fun JsonObject.int(key: String): Int = bare(key)?.intOrNull ?: malformed(key)
@@ -223,8 +244,8 @@ internal fun parseIdentity(text: String): GuestHelperIdentity {
     val kind = o.text("kind", 16).takeIf { it in setOf("vm", "container", "node", "machine", "unknown") } ?: "unknown"
     return GuestHelperIdentity(
         version = version, api = api, probeSha256 = sha,
-        host = o.text("host", 253), osId = o.text("os_id", 80), osVersion = o.text("os_version", 80), osName = o.text("os_name", 80),
-        kind = kind, kindDetail = o.text("kind_detail", 80), arch = o.text("arch", 32),
+        host = o.shown("host", 253), osId = o.shown("os_id", 80), osVersion = o.shown("os_version", 80), osName = o.shown("os_name", 80),
+        kind = kind, kindDetail = o.shown("kind_detail", 80), arch = o.shown("arch", 32),
         uid = o.long("uid"), root = o.bool("root"), sees = sees,
         startedEpochSecond = o.long("started"), nowEpochSecond = o.long("now"),
     )

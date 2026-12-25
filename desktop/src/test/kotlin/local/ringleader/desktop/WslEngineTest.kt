@@ -265,7 +265,7 @@ class WslEngineTest {
             LoopbackFakeEngine().use { engine ->
                 val setup = WslEngineSetup(hub, discovery, scope)
                 setup.refreshDistributions()
-                withTimeout(5_000) { while (setup.detection == null) delay(10) }
+                withTimeout(5_000) { while (setup.detection == null || setup.distribution.isBlank()) delay(10) }
                 assertEquals("Ubuntu-24.04", setup.distribution)
                 setup.port = engine.port.toString()
 
@@ -338,7 +338,7 @@ class WslEngineTest {
         val discovery = WslDiscovery { WslDetection.Ready(listOf(WslDistro("Legacy", "Running", 1, true))) }
         val setup = WslEngineSetup(hub, discovery, scope, initialDistribution = "Legacy")
         setup.refreshDistributions()
-        withTimeout(5_000) { while (setup.detection == null) delay(10) }
+        withTimeout(5_000) { while (setup.detection == null || setup.distribution.isBlank()) delay(10) }
         setup.readCertificate()
         assertTrue(setup.error.orEmpty().contains("WSL 2"), setup.error)
         assertIs<WslEngineStep.Configure>(setup.step)

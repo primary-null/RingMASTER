@@ -11,6 +11,8 @@ import local.ringleader.core.integrations.WireMethod
 import local.ringleader.core.integrations.WireRequest
 import local.ringleader.core.integrations.WireTrust
 
+const val GUEST_HELPER_OUTDATED = "Update the Engine to see hardware metrics."
+
 /**
  * Talks to one paired helper over the linked services' one-shot wire ([ServiceWire]): one request on one fresh
  * connection, the certificate pinned, never retried or redirected, every answer bounded and parsed strictly.
@@ -40,6 +42,18 @@ class GuestHelperClient(
     fun radios(cancel: UploadCancel = UploadCancel()): GuestHelperRun =
         parseRun(ok(send(WireMethod.GET, "/v1/radios", true, runLimits(0), cancel)).text, GuestHelperMode.Probe)
 
+    /**
+     * The Engine's hardware and performance readings after [since] (milliseconds on its own clock), at most one every [step]
+     * seconds. An Engine from before 0.3.0 does not know the question: [GuestHelperFailure.Outdated].
+     */
+    fun metrics(since: Long, step: Int, cancel: UploadCancel = UploadCancel()): EngineMetricsReply {
+        require(since in 0..EngineMetricLimits.TIME && step in EngineMetricLimits.STEP) { "This time or step cannot be asked for." }
+        val answer = send(WireMethod.GET, "/v1/metrics?since=$since&step=$step", true, METRICS, cancel)
+        // The certificate was the paired one, so this is the Engine and not another program on its port.
+        if (answer.status == 404) throw GuestHelperException(GuestHelperFailure.Outdated, GUEST_HELPER_OUTDATED)
+        return parseEngineMetrics(ok(answer).text, since, step)
+    }
+
     fun scanBluetooth(seconds: Int, cancel: UploadCancel = UploadCancel()): GuestHelperRun =
         scan(GuestHelperMode.BluetoothScan, "/v1/scan/bluetooth", seconds, cancel)
 
@@ -54,7 +68,7 @@ class GuestHelperClient(
     private fun send(method: WireMethod, path: String, withToken: Boolean, bounds: WireLimits, cancel: UploadCancel): WireAnswer {
         val limits = timeLimits?.copy(maxBytes = bounds.maxBytes) ?: bounds
         val headers = if (withToken) {
-            val chars = token() ?: throw GuestHelperException(GuestHelperFailure.WrongToken, "Enter the pairing token the installer showed.")
+            val chars = token() ?: throw GuestHelperException(GuestHelperFailure.NoToken, "Enter the pairing token the installer showed.")
             try {
                 val canonical = canonicalToken(chars) ?: throw GuestHelperException(GuestHelperFailure.WrongToken, TOKEN_SHAPE)
                 listOf("Authorization" to "Bearer $canonical")
@@ -70,6 +84,7 @@ class GuestHelperClient(
     companion object {
         val SCAN_SECONDS = 4..30
         private val SMALL = WireLimits(maxBytes = GuestHelperLimits.SMALL_ANSWER)
+        private val METRICS = WireLimits(maxBytes = EngineMetricLimits.ANSWER)
         const val TOKEN_SHAPE = "A pairing token is 25 letters and digits, shown in five groups of five."
 
         /** The helper's own limit is the scan plus 15 s; the wire waits a little longer so the helper's answer wins. */
@@ -106,6 +121,8 @@ class GuestHelperClient(
                 throw GuestHelperException(GuestHelperFailure.Busy, sentence, answer.retryAfterSeconds)
             }
             404, 405 -> throw GuestHelperException(GuestHelperFailure.NotAnEngine, "This port does not answer as a $GUEST_HELPER_NAME.")
+            501 -> throw GuestHelperException(GuestHelperFailure.Refused, "The $GUEST_HELPER_NAME cannot do this on the system it runs on.")
+            503 -> throw GuestHelperException(GuestHelperFailure.Refused, "The $GUEST_HELPER_NAME is not ready yet. Try again in a moment.")
             else -> throw GuestHelperException(GuestHelperFailure.Refused, "The $GUEST_HELPER_NAME refused the request (HTTP ${answer.status}).")
         }
 

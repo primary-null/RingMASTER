@@ -65,4 +65,41 @@ class EngineRefusalSceneTest {
             }
         } finally { workspace.close(); Files.deleteIfExists(file) }
     }
+
+    @Test fun aWindowsVmIsOfferedOnlyTheWindowsEngine() = runSceneTest {
+        val workspace = sampleWorkspace(this)
+        val file = Files.createTempFile("engine-scene-", ".zip")
+        try {
+            workspace.state.first { it.overview != null }
+            val guest = workspace.state.value.overview!!.guests.first { it.kind == "VM" && it.status == "running" }
+            val config = parseHardware("""{"data":{"agent":"1","ostype":"win11","meta":"ctime=1"}}""")
+            val wire = ServiceWire("RingMASTER/scene")
+            val linux = GuestHelperBundle("x86_64", "0.3.0", file, "a".repeat(64), true)
+            val windows = linux.copy(os = GuestHelperOs.Windows)
+            for (packed in listOf(listOf(linux, windows), listOf(linux))) {
+                val hub = EngineHub(GuestHelperPairings(GuestHelperStore(null), NoVault("Test"), wire), wire, { packed })
+                val scene = ImageComposeScene(1600, 1400, coroutineContext = coroutineContext) {
+                    MaterialTheme(colorScheme = ringColors) {
+                        CompositionLocalProvider(LocalReduceMotion provides true) {
+                            EngineSetupDialog(hub, workspace, workspace.state.value, guest, config)
+                        }
+                    }
+                }
+                try {
+                    repeat(4) { scene.render((it + 1) * 16_000_000L).close(); yield() }
+                    val texts = mutableListOf<String>()
+                    fun visit(node: SemanticsNode) {
+                        node.config.getOrNull(SemanticsProperties.Text)?.forEach { texts += it.text }
+                        node.children.forEach(::visit)
+                    }
+                    scene.semanticsOwners.forEach { visit(it.rootSemanticsNode) }
+                    val offered = windows in packed
+                    assertEquals(offered, texts.any { it.equals("Install through the guest agent", ignoreCase = true) }, "$texts")
+                    assertEquals(offered, texts.any { "in PowerShell opened as Administrator" in it }, "$texts")
+                    assertTrue(texts.any { "A Windows service" in it }, "$texts")
+                    assertFalse(texts.any { "for Linux" in it || "as root" in it }, "$texts")
+                } finally { scene.close() }
+            }
+        } finally { workspace.close(); Files.deleteIfExists(file) }
+    }
 }

@@ -10,7 +10,32 @@ fun historySuffix(timeframe: String, cf: String): String {
     require(timeframe in historyTimeframes); require(cf in historyConsolidations)
     return "/rrddata?timeframe=$timeframe&cf=$cf"
 }
-fun nearestHistory(points: List<HistoryPoint>, time: Double): HistoryPoint? = points.minByOrNull { kotlin.math.abs(it.time-time) }
+/** Binary search on time-sorted [points]. On a tie (equal distance or duplicate timestamps) keeps the earlier point. */
+fun nearestHistory(points: List<HistoryPoint>, time: Double): HistoryPoint? {
+    if (points.isEmpty()) return null
+    if (time.isNaN()) return points[0]
+    var lo = 0
+    var hi = points.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (points[mid].time < time) lo = mid + 1 else hi = mid
+    }
+    if (lo == 0) return points[0]
+    val leftTime = points[lo - 1].time
+    val leftIndex = if (lo - 1 == 0 || points[lo - 2].time < leftTime) lo - 1 else firstHistoryAt(points, leftTime, lo - 1)
+    if (lo == points.size) return points[leftIndex]
+    return if (time - leftTime <= points[lo].time - time) points[leftIndex] else points[lo]
+}
+
+private fun firstHistoryAt(points: List<HistoryPoint>, target: Double, upper: Int): Int {
+    var lo = 0
+    var hi = upper
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (points[mid].time < target) lo = mid + 1 else hi = mid
+    }
+    return lo
+}
 /**
  * The sample under a pointer [fraction] (0 = left edge, 1 = right edge) of a plot that spans [points]. The crosshair,
  * the markers and the readout all use this one sample, so they name the same moment.

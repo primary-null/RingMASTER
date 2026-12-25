@@ -38,9 +38,13 @@ class ReadHistoryTest {
 
     private fun TestScope.step(millis: Long) { advanceTimeBy(millis); runCurrent() }
 
+    private val pdm = object : PdmReadGateway {
+        override suspend fun read(connection: Connection): PdmFleetDocument = error("Not part of this test.")
+    }
+
     private fun TestScope.workspace(fake: Fake = Fake()): Workspace {
         val scope = this
-        return Workspace(this, fake, clock = { Instant.ofEpochMilli(scope.currentTime) }).also { it.liveJitter = { 0.0 } }
+        return Workspace(this, fake, pdmGateway = pdm, clock = { Instant.ofEpochMilli(scope.currentTime) }).also { it.liveJitter = { 0.0 } }
     }
 
     @Test fun refusalsLeaveThePageChartAlone() = runTest {
@@ -66,11 +70,11 @@ class ReadHistoryTest {
             assertEquals(page, workspace.state.value.chartHistory)
             assertEquals(2, reads)
             val scoped = Guest(remote, 7, "other", "node-a", "VM", "running", scope = "lab")
-            assertEquals(HISTORY_DIRECT_ONLY, workspace.readHistory(scoped, null, "hour", "AVERAGE").error)
+            assertEquals(HISTORY_OTHER_CONNECTION, workspace.readHistory(scoped, null, "hour", "AVERAGE").error)
             assertEquals(page, workspace.state.value.chartHistory)
             workspace.disconnect(); runCurrent()
             workspace.connect(connection(PDM_KIND)); runCurrent()
-            assertEquals(HISTORY_DIRECT_ONLY, workspace.readHistory(guest, null, "hour", "AVERAGE").error)
+            assertEquals(PDM_HISTORY_NONE, workspace.readHistory(guest, null, "hour", "AVERAGE").error)
         } finally { workspace.close() }
     }
 

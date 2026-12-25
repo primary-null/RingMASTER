@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import local.ringleader.core.Guest
 import local.ringleader.core.GuestAgentFailure
 import local.ringleader.core.HardwareSummary
+import local.ringleader.core.TerminalTarget
 import local.ringleader.core.Workspace
 import local.ringleader.core.WorkspaceState
 import local.ringleader.core.guesthelper.ConfirmedPin
@@ -21,10 +22,15 @@ import local.ringleader.core.guesthelper.GuestHelperCertificate
 import local.ringleader.core.guesthelper.GuestHelperException
 import local.ringleader.core.guesthelper.GuestHelperInstalled
 import local.ringleader.core.guesthelper.GuestHelperLink
+import local.ringleader.core.guesthelper.GuestHelperOs
+import local.ringleader.core.guesthelper.GuestHelperPlace
 import local.ringleader.core.guesthelper.GuestHelperProgress
 import local.ringleader.core.guesthelper.OneTimeLink
+import local.ringleader.core.guesthelper.guestHelperOs
 import local.ringleader.core.guesthelper.guestHelperPlace
+import local.ringleader.core.guesthelper.isReachableAddress
 import local.ringleader.core.guesthelper.pairFromInstaller
+import local.ringleader.core.guesthelper.parsePairingLine
 import local.ringleader.core.readableError
 
 /** Where the setup dialog is. */
@@ -35,6 +41,8 @@ internal sealed interface EngineStep {
     data object AwaitingPairing : EngineStep
     /** The one-time link is open; the command waits to be pasted in the guest. */
     data class Link(val link: OneTimeLink) : EngineStep
+    /** A console opened through Proxmox. [command] is filled in there; the person presses Enter. */
+    data class Console(val target: TerminalTarget, val command: String) : EngineStep
     /** The command for a guest that downloads from the release page. */
     data class Command(val command: String) : EngineStep
     /** Pairing by hand: the address and port to read the certificate from. */
@@ -48,6 +56,7 @@ internal sealed interface EngineStep {
 internal fun guestAddress(state: WorkspaceState, guest: Guest): String? {
     val shown = state.inspection?.takeIf { it.resource == guest.resource }?.addresses?.value.orEmpty()
     val bare = shown.map { it.substringBefore(' ').substringBefore('/') }
+        .filter(::isReachableAddress)
     return bare.firstOrNull { '.' in it } ?: bare.firstOrNull()
 }
 
@@ -60,7 +69,7 @@ internal fun setupFailure(e: Exception): String = when (e) {
 }
 
 /**
- * The setup of the Engine for one guest, step by step. Each step that reaches the guest or the network runs off the
+ * The setup of the Engine for one guest or node ([place]), step by step. Each step that reaches the guest or the network runs off the
  * window's thread and comes back with the next step or a sentence in [error]. Nothing is installed or trusted without
  * the user's click on that step.
  */
@@ -68,10 +77,16 @@ internal class EngineSetup(
     private val hub: EngineHub,
     private val workspace: Workspace,
     private val scope: CoroutineScope,
-    val guest: Guest,
+    /** Null on a node. */
+    val guest: Guest?,
     private val hardware: HardwareSummary?,
     address: String?,
     private val onClose: () -> Unit = {},
+    val place: GuestHelperPlace = guestHelperPlace(checkNotNull(guest)),
+    /** The processor from the guest's configuration (an arm VM says so); null when nothing says it. */
+    val machine: String? = hardware?.fields?.get("arch"),
+    /** What it runs: only a bundle for that is offered or sent. */
+    val os: GuestHelperOs = guestHelperOs(hardware),
 ) {
     private val consent = workspace.guestAgentAvailability.revision()
     val availability get() = workspace.guestAgentAvailability
@@ -84,11 +99,11 @@ internal class EngineSetup(
     var host by mutableStateOf(address.orEmpty())
     var port by mutableStateOf(GUEST_HELPER_PORT.toString())
 
-    /** The guest's architecture from its configuration (an arm VM says so); x86_64 otherwise. */
-    val machine: String? = hardware?.fields?.get("arch")
-
     /** Kept until pairing succeeds after an agent install, so a second address can be tried; wiped on [close]. */
     private var installed: GuestHelperInstalled? = null
+    /** The address only the installer's output gave, until the person says to pair there. Nothing connects to it before that. */
+    var claimed by mutableStateOf<String?>(null)
+        private set
     private val linkLock = Any()
     private var ownedLink: OneTimeLink? = null
     private var closed = false
@@ -112,8 +127,8 @@ internal class EngineSetup(
     fun installThroughAgent(bundle: GuestHelperBundle) = run {
         step = EngineStep.Installing(GuestHelperProgress(0, 1))
         val done = withContext(Dispatchers.IO) {
-            availability.mutate(workspace, guest, consent, checkNotNull(hardware)) { connection, live ->
-                hub.installer.install(connection, live, bundle) { p ->
+            availability.mutate(workspace, checkNotNull(guest) { "A node has no guest agent." }, consent, checkNotNull(hardware)) { connection, live ->
+                hub.installer.install(connection, live, bundle, os) { p ->
                     scope.launch { if (!closed && step is EngineStep.Installing) step = EngineStep.Installing(p) }
                 }
             }
@@ -122,25 +137,53 @@ internal class EngineSetup(
             done.token?.fill(Char(0))
             return@run null
         }
-        wipeInstalled()
-        installed = done
-        if (host.isBlank()) host = done.addresses.firstOrNull().orEmpty()
-        port = done.port.toString()
-        step = EngineStep.AwaitingPairing
-        pairInstalled()
+        pairWith(done)
     }
 
+    private suspend fun pairWith(done: GuestHelperInstalled): EngineStep {
+        val unproven = claimed
+        wipeInstalled()
+        installed = done
+        port = done.port.toString()
+        step = EngineStep.AwaitingPairing
+        if (host.isBlank() || host == unproven) {
+            host = done.addresses.firstOrNull().orEmpty()
+            claimed = host.ifEmpty { null }
+            if (claimed != null) return EngineStep.AwaitingPairing
+        }
+        return pairInstalled()
+    }
+
+    /**
+     * Pairs with what an installer printed in a console or an SSH window. The address stays the one Proxmox or the person gave.
+     * Without one the installer's is shown, and the person decides: a guest can print any address. Its token is wiped when this ends or [close] is called.
+     */
+    fun pairFrom(done: GuestHelperInstalled) {
+        if (busy || closed) { done.token?.fill(Char(0)); return }
+        run { pairWith(done) }
+    }
+
+    /** The line a person copied out of an SSH window. */
+    fun pairFromLine(pasted: String) {
+        val done = parsePairingLine(pasted)
+        if (done == null) error = "That is not the installer's pairing line. Copy the whole line that begins with RINGMASTER-ENGINE-PAIRING."
+        else pairFrom(done)
+    }
+
+    /** Opens the one-time link and the console its command goes into. */
+    fun openConsole(bundle: GuestHelperBundle, target: TerminalTarget) = run { EngineStep.Console(target, serve(bundle).command) }
+
     /** After an agent install: pairs at [host] with the installer's fingerprint and token. */
-    fun retryPairing() = run { pairInstalled() }
+    fun retryPairing() = run { claimed = null; pairInstalled() }
 
     private suspend fun pairInstalled(): EngineStep {
         val done = installed ?: error("Install first.")
-        val address = host.trim().ifEmpty { error("Enter the guest's address to pair.") }
+        val address = host.trim().ifEmpty { error("Enter its address to pair.") }
         val installedToken = done.token
         val link = withContext(Dispatchers.IO) {
             if (installedToken != null) {
                 val attempt = GuestHelperInstalled(done.version, done.port, done.fingerprint, installedToken.copyOf(), done.addresses)
-                pairFromInstaller(hub.pairing, hub.pairings, guest, attempt, address)
+                pairFromInstaller(hub.pairing, hub.pairings, place, attempt, address)
             } else {
                 confirmExistingInstallation(done, address)
             }
@@ -151,7 +194,7 @@ internal class EngineSetup(
     }
 
     private fun confirmExistingInstallation(done: GuestHelperInstalled, address: String): GuestHelperLink {
-        val prior = hub.pairingFor(guest) ?: error("The Engine kept its existing pairing token. Enter that token to pair by hand.")
+        val prior = hub.forPlace(place) ?: error("The Engine kept its existing pairing token. Enter that token to pair by hand.")
         check(prior.pin == done.fingerprint) { "The installed Engine's fingerprint differs from the saved pairing. Verify it and pair by hand." }
         val token = hub.pairings.token(prior.id) ?: error("The saved pairing token is unavailable. Enter it to pair by hand.")
         try {
@@ -163,23 +206,26 @@ internal class EngineSetup(
                 hub.pairings.seen(prior.id, identity).getOrThrow()
                 return checkNotNull(hub.pairings.link(prior.id))
             }
-            val updated = hub.pairing.link(guestHelperPlace(guest), pin, identity)
+            val updated = hub.pairing.link(place, pin, identity)
             return hub.pairings.save(updated, token.copyOf()).getOrThrow()
         } finally {
             token.fill(Char(0))
         }
     }
 
-    fun openLink(bundle: GuestHelperBundle) = run {
-        val address = host.trim().ifEmpty { error("Enter the guest's address first. The link is served on the side of this computer facing it.") }
-        val link = withContext(Dispatchers.IO) {
+    fun openLink(bundle: GuestHelperBundle) = run { EngineStep.Link(serve(bundle)) }
+
+    private suspend fun serve(bundle: GuestHelperBundle): OneTimeLink {
+        // Without its own address, the side that reaches its server is the best guess.
+        val address = host.trim().ifEmpty { serverHost(place) }
+            ?: error("Enter its address first. The link is served on the side of this computer facing it.")
+        return withContext(Dispatchers.IO) {
             val opened = OneTimeLink.open(bundle, address)
             synchronized(linkLock) {
                 if (closed) opened.close() else { ownedLink?.close(); ownedLink = opened }
             }
             opened
         }
-        EngineStep.Link(link)
     }
 
     fun showCommand(command: String) { step = EngineStep.Command(command) }
@@ -196,7 +242,7 @@ internal class EngineSetup(
     fun answer(seen: GuestHelperCertificate, matches: Boolean) {
         error = null
         if (!matches) {
-            error = "Pairing stopped. Nothing was trusted. Check that the address is the guest's, then try again."
+            error = "Pairing stopped. Nothing was trusted. Check that the address is the right one, then try again."
             step = EngineStep.Address
             return
         }
@@ -209,7 +255,7 @@ internal class EngineSetup(
             try {
                 // checkToken wipes what it is given, so it gets a copy; save wipes the original.
                 val identity = hub.pairing.checkToken(pin, token.copyOf())
-                hub.pairings.save(hub.pairing.link(guestHelperPlace(guest), pin, identity), token).getOrThrow()
+                hub.pairings.save(hub.pairing.link(place, pin, identity), token).getOrThrow()
             } finally {
                 token.fill(Char(0))
             }
@@ -229,6 +275,7 @@ internal class EngineSetup(
     private fun wipeInstalled() {
         installed?.token?.fill(Char(0))
         installed = null
+        claimed = null
     }
 
     fun close() {

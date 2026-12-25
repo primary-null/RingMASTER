@@ -69,8 +69,6 @@ internal fun gib(bytes: Long?): String {
     if (bytes == null || bytes < 0L) return "—"
     return String.format(Locale.ROOT, if (bytes >= 10L * 1073741824) "%.0f" else "%.1f", bytes / 1073741824.0)
 }
-/** Ctrl+1 to Ctrl+9 only; pages after the ninth (Schedules) have no number shortcut. */
-internal fun shortcutPage(number: Int) = if (number in 1..9) ringPages.getOrNull(number - 1) else null
 
 /** Latest finite, non-negative sample, otherwise the same check on the recorded fallback. */
 internal fun latestCpu(series: Series?, fallback: Double?): Double? =

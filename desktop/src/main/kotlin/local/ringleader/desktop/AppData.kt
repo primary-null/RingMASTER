@@ -59,6 +59,8 @@ object AppData {
         "Saved connections (names, addresses, token IDs, pins)",
         "Appearance, interface sizes and background images",
         "Window placement, rail, live-refresh and update preferences",
+        "Saved metric sets",
+        "Saved metric history",
         "Configuration backups",
         "Schedules, background access and run history",
         "Watched resources, notification history and alert preferences",

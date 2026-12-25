@@ -221,7 +221,7 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                         meters()
                     }
                 }
-                HistoryGroup(state, workspace)
+                local.ringleader.desktop.metrics.pages.GuestMetrics(state, workspace, guest)
             }
             "Hardware" -> {
                 report?.hardware?.error?.let { Text(it,color = Tech.Caution) }

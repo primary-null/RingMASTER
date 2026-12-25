@@ -3,6 +3,10 @@ package local.ringleader.desktop
 
 import kotlinx.coroutines.CoroutineScope
 import local.ringleader.core.*
+import local.ringleader.core.guesthelper.GUEST_HELPER_VERSION
+import local.ringleader.core.metrics.EngineMetricState
+import local.ringleader.core.metrics.EngineMetricStatus
+import local.ringleader.core.metrics.MetricTarget
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -126,6 +130,13 @@ internal class SiteDemoFleet(val now: Instant) {
             RecordedMember(SAMPLE_ADDRESS, "demo-node-$c", "online", null, level, 8.0, (mem * gib).toLong(), 32 * gib, 12 * gib, 94 * gib, 1_209_600L)
         })
     }
+
+    /** Made-up metrics for the charts of a guest and a node. The clock stands still, and one node has an Engine. */
+    val metrics = local.ringleader.desktop.metrics.pages.MetricPageSource(
+        local.ringleader.desktop.metrics.pages.SampleMetricData(now.epochSecond.toDouble(), guests, overview.members,
+            tasks.filter { it.type == "vzdump" }.map { it.startedAt!!.epochSecond.toDouble()..(it.endedAt ?: now).epochSecond.toDouble() },
+            mapOf(MetricTarget.Node("demo-node-a") to EngineMetricState(EngineMetricStatus.Reading, GUEST_HELPER_VERSION, cores = 8,
+                limits = mapOf("coretemp.0/Package id 0" to 90.0))))) { now.epochSecond.toDouble() }
 
     /** What the screens are given: the workspace's own state, with a finished hour of live samples and a clock that stands still. */
     fun shown(state: WorkspaceState): WorkspaceState = if (state.overview == null) state

@@ -77,6 +77,11 @@ class SiteDemoTest {
         for (tab in listOf("Hardware", "Snapshots", "Backups", "Radios", "Actions")) {
             add(Stop("guest-120-${tab.lowercase()}", "debian-workbench: $tab", "rail:Fleet", "debian-workbench", "Open details", "tab:$tab"))
         }
+        add(Stop("metrics", "Metrics: CPU", "rail:Metrics"))
+        for (metric in listOf("Memory", "Disk", "Network", "IO pressure")) {
+            add(Stop("metrics-${metric.lowercase().replace(' ', '-')}", "Metrics: $metric", "rail:Metrics", metric))
+        }
+        for (node in listOf("a", "b", "c")) add(Stop("node-$node", "demo-node-$node", "rail:Fleet", "demo-node-$node"))
         for (page in listOf("Storage", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules")) {
             add(Stop(page.lowercase().replace(' ', '-'), if (page == "Tools") "Network tools" else page, "rail:$page"))
         }

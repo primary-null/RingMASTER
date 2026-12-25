@@ -29,6 +29,7 @@ internal fun DrawScope.railIcon(kind: String, c: Color) {
         "Desk" -> g.drawDesk()
         "Fleet" -> g.drawFleet()
         "Storage" -> g.drawStorage()
+        "Metrics" -> g.drawMetrics()
         "Activity" -> g.drawActivity()
         "Scan" -> g.drawScan()
         "Radios" -> g.drawRadios()
@@ -140,6 +141,15 @@ private fun RailGrid.drawStorage() {
     dot(12.0f, 9.6f, 1.55f)
     line(7.8f, 18.0f, 13.2f, 18.0f, thin)
     dot(16.2f, 18.0f, 1.05f)
+}
+
+/** Metrics: three rising chart bars inside an L-axis frame. */
+private fun RailGrid.drawMetrics() {
+    line(3.0f, 3.4f, 3.0f, 20.4f)
+    line(3.0f, 20.4f, 21.0f, 20.4f)
+    roundBox(6.0f, 13.2f, 3.4f, 5.2f, 0.8f)
+    roundBox(11.4f, 9.2f, 3.4f, 9.2f, 0.8f)
+    roundBox(16.8f, 5.0f, 3.4f, 13.4f, 0.8f)
 }
 
 /** Activity: live heartbeat pulse waveform with soft peak fills and a leading dot. */

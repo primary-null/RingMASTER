@@ -46,10 +46,21 @@ private const val PIN_RULE = 7
 private const val SESSION_ROW = 28
 private const val SESSION_HEAD = 18
 
-/** Rail order. Ctrl+1 opens the first name; Main maps the number keys to these names. */
-internal val ringPages = listOf("Desk", "Fleet", "Storage", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules", "Updates")
+/** Rail order. [shortcutPage] gives the number keys their pages; Metrics has Ctrl+M. */
+internal val ringPages = listOf("Desk", "Fleet", "Storage", "Metrics", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules", "Updates")
 
-/** Pages this host is allowed to show. The browser drops Under the Hood so Ctrl+1-8 keep their meaning. */
+/** Metrics came later and has Ctrl+M, so every older page keeps the number people know. */
+private val numberedPages = ringPages - "Metrics"
+/** Ctrl+1 to Ctrl+9 only; pages after the ninth (Schedules) have no number shortcut. */
+internal fun shortcutPage(number: Int) = if (number in 1..9) numberedPages.getOrNull(number - 1) else null
+internal fun shortcutNumber(page: String): Int = numberedPages.indexOf(page) + 1
+/** What Ctrl and [number] open on this host; null for a page it does not show. */
+internal fun shortcutPage(number: Int, host: AppHost): String? = shortcutPage(number)?.takeIf { it in pagesFor(host) }
+/** The shortcut the rail prints beside [page], or null when it has none. */
+internal fun shortcutHint(page: String): String? =
+    if (page == "Metrics") "Ctrl M" else shortcutNumber(page).takeIf { it in 1..9 }?.let { "Ctrl $it" }
+
+/** Pages this host is allowed to show. The browser drops Under the Hood so Ctrl+1-9 keep their meaning. */
 internal fun pagesFor(host: AppHost): List<String> = if (host.traceView) ringPages else ringPages - "Under the Hood" - "Schedules" - "Updates"
 
 /** The rail's pages: [pagesFor], then the Watcher when the parent provides one. It has no Ctrl number, so 1-9 keep their pages. */
@@ -134,10 +145,9 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
         Column(Modifier.fillMaxSize().verticalScroll(railScroll)) {
             Spacer(Modifier.height(8.dp))
             Box {
-                Column { pages.forEachIndexed { i, item ->
+                Column { pages.forEach { item ->
                     val label = when (item) { "Tools" -> "Network tools"; "Updates" -> "Node updates"; else -> item }
-                    // The Watcher has no number: Ctrl 1-9 map onto pagesFor only.
-                    val keys = if (i < 9 && item != WATCHER_PAGE) "Ctrl ${i + 1}" else null
+                    val keys = shortcutHint(item)
                     RailRow(item, label, expanded, active = page == item, hint = keys, badge = if (item == "Activity") running else 0,
                         tooltip = label + (keys?.let { "  ·  $it" } ?: "") + if (item == "Activity" && running > 0) "  ·  $running running" else "") { onPage(item) }
                 } }

@@ -26,6 +26,8 @@ import androidx.compose.ui.window.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.ringleader.core.*
+import local.ringleader.desktop.metrics.MetricHistory
+import local.ringleader.desktop.metrics.pages.FleetMetricsPage
 
 fun main(args: Array<String>) {
     if (args.size == 1 && args[0] == "--mcp") {
@@ -281,7 +283,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     // Several connections can be open at once. Each has its own workspace; one is in view and the desk is attached to it.
     // Calls into a guest go through a paired RingMASTER Engine when there is one, through the guest agent otherwise.
     val sessions = remember {
-        Sessions(scope) { Workspace(scope, guestBluetoothGateway = GuestEngine.hub.bluetoothGateway(), guestRadioGateway = GuestEngine.hub.radioGateway()) }
+        Sessions(scope) { Workspace(scope, guestBluetoothGateway = GuestEngine.hub.bluetoothGateway(), guestRadioGateway = GuestEngine.hub.radioGateway(),
+            metricArchive = if (host.web) null else MetricHistory.archives::open) }
     }
     val desk = remember { ProfileDesk(sessions.state.value.active.workspace, ProfileStore(profileFile()).apply { onNewerSchema = SaveStatus::notice }, vault = SystemVault.forHost(host.web), rememberedProfiles = RememberedProfiles(profileFile().resolveSibling("remembered.json"))).also(sessions::bind) }
     SideEffect { desk.aiSharing = resident?.aiSharing }
@@ -460,8 +463,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                 else -> false
             }
         } else if(it.type == KeyEventType.KeyDown && it.isCtrlPressed) {
-            val target=when(it.key) { Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine -> pagesFor(host).getOrNull(listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine).indexOf(it.key)); else -> null }
-            if(it.key==Key.N && page=="Fleet") { openCreateFromFleet(state, workspace, if(it.isShiftPressed) local.ringleader.core.NewGuestKind.Container else local.ringleader.core.NewGuestKind.Vm);true } else if(it.key==Key.Comma) { settingsOpen = true;true } else if(it.key==Key.F && page=="Fleet") { runCatching { searchFocus.requestFocus() };true } else if(target!=null) { page=target;true } else if(it.key==Key.B && it.isShiftPressed) { Appearance.toggleShowcase();true } else if(it.key==Key.Equals || it.key==Key.Plus || it.key==Key.NumPadAdd) { Appearance.zoom(1);true } else if(it.key==Key.Minus || it.key==Key.NumPadSubtract) { Appearance.zoom(-1);true } else if(it.key==Key.Zero || it.key==Key.NumPad0) { Appearance.chooseScale(null);true } else if(it.key==Key.B) { railToggle++;true } else false
+            val target=when(it.key) { Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine -> shortcutPage(listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine).indexOf(it.key) + 1, host); else -> null }
+            if(it.key==Key.N && page=="Fleet") { openCreateFromFleet(state, workspace, if(it.isShiftPressed) local.ringleader.core.NewGuestKind.Container else local.ringleader.core.NewGuestKind.Vm);true } else if(it.key==Key.Comma) { settingsOpen = true;true } else if(it.key==Key.F && page=="Fleet") { runCatching { searchFocus.requestFocus() };true } else if(target!=null) { page=target;true } else if(it.key==Key.M) { page="Metrics";true } else if(it.key==Key.B && it.isShiftPressed) { Appearance.toggleShowcase();true } else if(it.key==Key.Equals || it.key==Key.Plus || it.key==Key.NumPadAdd) { Appearance.zoom(1);true } else if(it.key==Key.Minus || it.key==Key.NumPadSubtract) { Appearance.zoom(-1);true } else if(it.key==Key.Zero || it.key==Key.NumPad0) { Appearance.chooseScale(null);true } else if(it.key==Key.B) { railToggle++;true } else false
         } else false
     })
     DisposableEffect(host) { host.shortcuts = { Shortcuts.handle(it, pageKeys, modals, host.input) }; if (!host.web) desktopShortcuts = host.shortcuts; onDispose { host.shortcuts = null; if(!host.web) desktopShortcuts = null } }
@@ -567,7 +570,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     val routeContext = when { host.web -> RouteContext.Browser
         state.connected && state.address.isNotBlank() -> RouteContext.Server(session.id, state.connectionEpoch, state.address); else -> RouteContext.None }
     LaunchedEffect(routeContext, page, minimized, consoleImmersive) { routeObserver.update(routeContext, page in sessionPages && !minimized && !consoleImmersive) }
-    CompositionLocalProvider(LocalAlerts provides alerts, LocalPageFocus provides pageFocus, LocalTickerActivity provides tickerActivity, LocalRadios provides radiosHub) {
+    CompositionLocalProvider(LocalAlerts provides alerts, LocalPageFocus provides pageFocus, LocalTickerActivity provides tickerActivity, LocalRadios provides radiosHub, LocalEngineHub provides radiosHub.engine) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val updateState by DesktopUpdates.checker.state.collectAsState()
         if (!consoleImmersive) NavigationRail(state,page,platform,workspace,railToggle, updateAvailable = !host.web && updateState is UpdateState.Available, onSettings = { settingsOpen = true }, onAbout = { settingsSection = SettingsSection.About; settingsOpen = true }, pins = pins, connectionKey = connectionKey, onPin = ::openPin,
@@ -604,6 +607,11 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                     "Under the Hood" -> UnderTheHoodScreen(state)
                     "Updates" -> NodeUpdatesScreen(state, workspace, onConnect = { page = "Desk" })
                     "Storage" -> StoragePage(state, workspace,profileLabel=activeProfile?.displayName ?: "Manual connection")
+                    "Metrics" -> FleetMetricsPage(
+                        state, workspace,
+                        onOpenGuest = { g -> fleetRequest = FleetRequest(g.resource, "Summary", System.nanoTime()); page = "Fleet" },
+                        onOpenNode = { n -> workspace.selectMember(n); page = "Fleet" },
+                    )
                     "Schedules" -> SchedulesScreen(resident, onSettings = { settingsSection = SettingsSection.Background; settingsOpen = true },
                         requestedRun = scheduleRunRequest, onRunOpened = { scheduleRunRequest = null })
                     WATCHER_PAGE -> alerts?.watcher?.let { watcher ->
@@ -642,7 +650,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
 internal const val SERVICE_PIN_DESKTOP_ONLY = "Service pins open from the desktop app. To see this link, open the pin's menu and choose Edit address."
 
 /** Pages that show one connection's data. The heading names the session in view on these when several are open. */
-private val sessionPages = setOf("Fleet", "Storage", "Activity", "Under the Hood", "Updates")
+private val sessionPages = setOf("Fleet", "Storage", "Metrics", "Activity", "Under the Hood", "Updates")
 
 /** Short name of a session for the rail and headings: the saved profile's name, else the server's host and port. */
 internal fun sessionLabel(state: WorkspaceState, profile: ConnectionProfile?): String = when {

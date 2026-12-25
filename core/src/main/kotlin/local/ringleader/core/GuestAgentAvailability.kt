@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import local.ringleader.core.guesthelper.guestHelperAgentRefusal
+import local.ringleader.core.guesthelper.guestHelperOs
 
 /** Session-owned evidence. A detail refresh or target change invalidates previous runtime refusals. */
 class GuestAgentAvailability(
@@ -30,9 +32,14 @@ class GuestAgentAvailability(
     private fun identity(guest: Guest) = guest.copy(metrics = null, tags = emptyList(), haState = null, lock = null)
     private fun key(guest: Guest) = Triple(revision().first, revision().second, identity(guest))
 
-    fun refusal(guest: Guest, hardware: HardwareSummary?): GuestRefusal? {
+    fun refusal(guest: Guest, hardware: HardwareSummary?): GuestRefusal? = refusal(guest, hardware, ::guestRadioRefusal)
+
+    /** The same for installing or removing the Engine, which a Windows guest can have as well. */
+    fun engineRefusal(guest: Guest, hardware: HardwareSummary?): GuestRefusal? = refusal(guest, hardware, ::guestHelperAgentRefusal)
+
+    private fun refusal(guest: Guest, hardware: HardwareSummary?, rule: (Guest, Boolean, HardwareSummary?) -> GuestRefusal?): GuestRefusal? {
         val s = state()
-        val configured = guestRadioRefusal(guest, s.kind != PDM_KIND && guest.scope.isEmpty(), hardware)
+        val configured = rule(guest, s.kind != PDM_KIND && guest.scope.isEmpty(), hardware)
         if (configured != null) return configured
         if (!s.connected || s.stale || s.loading) return GuestRefusal.ConfigLoading
         return refused[key(guest)]
@@ -66,7 +73,7 @@ class GuestAgentAvailability(
         call: suspend (Connection, Guest) -> T,
     ): T = withContext(Dispatchers.IO) {
         check(consent == revision()) { "The connection or target changed. Confirm again." }
-        refusal(guest, confirmedHardware)?.let { throw GuestAgentFailure(it) }
+        engineRefusal(guest, confirmedHardware)?.let { throw GuestAgentFailure(it) }
         val expected = checkNotNull(confirmedHardware.identity) { "The guest identity is unknown. Use manual setup or removal." }
         check(expected.best(false) != null) { "The guest incarnation is unknown. Use manual setup or removal." }
         val captured = key(guest)
@@ -84,7 +91,8 @@ class GuestAgentAvailability(
                     }
                 }
                 check(actual.template == expected.template) { "The guest changed on the server. Refresh and confirm again." }
-                refusal(fresh, config)?.let { throw GuestAgentFailure(it) }
+                check(guestHelperOs(config) == guestHelperOs(confirmedHardware)) { "The guest's system changed. Refresh and confirm again." }
+                engineRefusal(fresh, config)?.let { throw GuestAgentFailure(it) }
                 check(captured == key(guest)) { "The guest or connection changed. Confirm again." }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 call(connection, fresh)

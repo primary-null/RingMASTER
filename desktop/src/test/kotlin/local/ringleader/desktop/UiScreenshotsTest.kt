@@ -11,6 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import local.ringleader.core.*
+import local.ringleader.desktop.metrics.pages.GuestMetrics
+import local.ringleader.desktop.metrics.pages.LocalMetricPageSource
+import local.ringleader.desktop.metrics.pages.NodeMetrics
+import local.ringleader.desktop.metrics.pages.SampleMetricPages
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.file.Files
@@ -92,8 +96,12 @@ class UiScreenshotsTest {
         screens["bluetooth-results"] = { BtScanView(btScan, scanning = false, platform = "Windows") }
         screens["bluetooth-note"] = { BtScanView(BtScan(BtSource.Local, emptyList(), emptyList(), btAt, BT_NO_ADAPTER), scanning = false, platform = "Windows") }
         screens["components"] = { Column { Row { listOf(.04,.62,.93).forEach { ArcGauge(it,"CPU") } }; Sparkline(Series(base.history.cluster.samples + Sample(now,null,null,null,null,null) + base.history.cluster.samples),Modifier.fillMaxWidth().height(80.dp)) } }
-        screens["history-guest"] = { Column(Modifier.verticalScroll(rememberScrollState())) { HistoryGroup(state.copy(chartHistory=InspectionSection(sampleInspection(guests.first(),"hour").history.value)),workspace) } }
-        screens["history-node"] = { Column(Modifier.verticalScroll(rememberScrollState())) { HistoryGroup(state.copy(chartHistory=InspectionSection(sampleNodeHistory("hour","AVERAGE"))),workspace,"sample-node") } }
+        val pages = SampleMetricPages()
+        fun metricScreen(content: @Composable () -> Unit): @Composable () -> Unit = {
+            CompositionLocalProvider(LocalMetricPageSource provides remember { pages.source() }) { Column(Modifier.verticalScroll(rememberScrollState())) { content() } }
+        }
+        screens["history-guest"] = metricScreen { GuestMetrics(pages.state,workspace,pages.database) }
+        screens["history-node"] = metricScreen { NodeMetrics(pages.state,workspace,pages.node) }
         val phase=System.getenv("RINGMASTER_UI_PHASE") ?: "before"
         screens["guest-bluetooth"] = { GuestDetailPage(state,workspace,{},{_,_->},initialTab="Radios",pins=pins,connectionKey="demo") }
         // Dark at every size, then light and showcase variants of the main screens at 1920x1080.

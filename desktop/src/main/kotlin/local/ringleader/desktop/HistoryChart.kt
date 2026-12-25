@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -42,23 +41,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import local.ringleader.core.*
-import kotlin.math.pow
 import java.time.*
 import java.time.format.DateTimeFormatter
 
@@ -74,90 +66,8 @@ private val LocalHistoryInteraction = staticCompositionLocalOf { HistoryInteract
 
 /** Set only by a test, so it can click the expand button without a semantics finder. */
 internal val LocalExpandBounds = staticCompositionLocalOf<((Rect) -> Unit)?> { null }
-private object HistoryPreference { var timeframe = "hour"; var cf = "AVERAGE" }
-
-/** The history load key and whether this view should read now. A stale inventory cannot read, so the charts reload once it recovers. */
-internal class HistoryLoadGate {
-    private var loaded: Any? = null
-    fun shouldLoad(key: Any, stale: Boolean): Boolean {
-        if (stale && loaded == key) return false
-        loaded = key
-        return true
-    }
-}
-
-@Composable fun HistoryGroup(state: WorkspaceState, workspace: Workspace, node: String? = null) {
-    var timeframe by remember { mutableStateOf(HistoryPreference.timeframe) }
-    var cf by remember { mutableStateOf(HistoryPreference.cf) }
-    val resource = state.selected?.resource
-    val interaction = remember(node, resource) { HistoryInteraction() }
-    LaunchedEffect(timeframe, cf, node, resource) { interaction.zoom = null }
-    // state.stale is a key: a view opened (or kept open) while the inventory was stale reads again once a sync succeeds.
-    // Going stale does not read again, so the last good series stays on screen.
-    val gate = remember { HistoryLoadGate() }
-    LaunchedEffect(timeframe, cf, node, resource, state.stale) {
-        if (gate.shouldLoad(listOf(timeframe, cf, node, resource), state.stale)) workspace.inspectHistory(timeframe, cf, node)
-    }
-    val all = state.chartHistory.value.orEmpty()
-    val zoom = interaction.zoom
-    // Remembered so the charts see the same list instance until the data or the zoom changes, and skip the live ticks.
-    val points = remember(all, zoom) { if (zoom == null) all else all.filter { it.time in zoom } }
-    val charts = remember(node, all) {
-        if(node == null) listOf(("CPU / " + (all.lastOrNull { it.values["maxcpu"] != null }?.values?.get("maxcpu")?.toInt()?.toString() ?: "allocated") + " cores") to listOf("cpu"), "Memory" to listOf("mem","maxmem"), "Network" to listOf("netin","netout"), "Disk IO" to listOf("diskread","diskwrite")) else
-        listOf("CPU / IO wait" to listOf("cpu","iowait"), "Server load" to listOf("loadavg"), "Memory" to listOf("memused","memtotal"), "Swap" to listOf("swapused","swaptotal"), "Network" to listOf("netin","netout")) +
-        listOf("CPU pressure" to listOf("pressurecpusome"), "IO pressure" to listOf("pressureiosome","pressureiofull"), "Memory pressure" to listOf("pressurememorysome","pressurememoryfull")).filter { (_,keys) -> all.any { p -> keys.any { p.values[it] != null } } }
-    }
-    // Tasks the app already holds for this guest, marked on its charts. Node charts carry none.
-    val events = remember(state.tasks, node, state.selected) { if (node == null) guestChartEvents(state.tasks.orEmpty(), state.selected) else emptyList() }
-    val extent = remember(all) { if (all.size > 1) all.first().time..all.last().time else null }
-    val host = LocalAppHost.current
-    val scope = rememberCoroutineScope()
-    var exportNote by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        // Wraps in narrow places (the node inspector) instead of running off the edge.
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(6.dp), itemVerticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-            HistorySegments(historyTimeframes.map { it to it.replaceFirstChar(Char::uppercase) }, timeframe) { timeframe = it; HistoryPreference.timeframe = it }
-            HistorySegments(listOf("AVERAGE" to "Average", "MAX" to "Maximum"), cf) { cf = it; HistoryPreference.cf = it }
-            if(interaction.zoom != null) MiniAction("Reset zoom") { interaction.zoom=null }
-            if(!host.web) MiniAction("CSV") {
-                exportNote = null
-                val dialog=java.awt.FileDialog(null as java.awt.Frame?, "Export visible history",java.awt.FileDialog.SAVE)
-                val target = try { dialog.file="history.csv"; dialog.isVisible=true; dialog.file?.let { java.io.File(dialog.directory,it) } } finally { dialog.dispose() }
-                if (target != null) {
-                    val rows = points; val keys = charts.flatMap { it.second }.distinct()
-                    // The file is written off the UI thread; only the outcome comes back.
-                    scope.launch {
-                        val failure = withContext(Dispatchers.IO) { runCatching { target.writeText(historyCsv(rows, keys)) }.exceptionOrNull() }
-                        exportNote = if (failure == null) "Saved ${target.name}." to false else "Could not save ${target.name}. ${failure.message.orEmpty()}".trim() to true
-                    }
-                }
-            }
-        }
-        exportNote?.let { (text, failed) -> Text(text, color = if (failed) Tech.Red else Tech.Muted, fontFamily = Tech.Mono, fontSize = 11.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-        state.chartHistory.error?.let { Text(it, color=Tech.Muted,fontFamily=Tech.Mono,fontSize=11.sp) }
-        if(state.chartHistory.error == null) CompositionLocalProvider(LocalHistoryInteraction provides interaction) {
-            // Two charts per row on wide layouts, like the Proxmox graph panels; one per row when narrow.
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val perRow = if (maxWidth >= 1000.dp) 2 else 1
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    charts.chunked(perRow).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { (title, keys) ->
-                                var origin by remember(title, keys) { mutableStateOf<Rect?>(null) }
-                                val lens = LocalChartLens.current
-                                Box(Modifier.weight(1f).onGloballyPositioned { origin = it.boundsInWindow() }) {
-                                    HistoryChart(title, points, keys, if (state.chartHistoryLoading) "Loading history…" else "No samples in this window",
-                                        onExpand = lens?.let { { it.open(historyLensRequest(state, node, title, keys, timeframe, cf, origin)) } }, events = events, extent = extent)
-                                }
-                            }
-                            if (row.size < perRow) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+/** The time range a metric section starts with: the one chosen last. */
+internal object HistoryPreference { var preset = local.ringleader.desktop.metrics.MetricTimePreset.Min30 }
 
 /** Joined segmented choice used for the timeframe and the consolidation. */
 @Composable internal fun HistorySegments(items: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
@@ -182,16 +92,6 @@ internal fun historyChartDescription(title: String, latest: String?, min: String
 
 /** A task the app already knows about (from the task list in state), marked on a history chart at [time] (epoch seconds). */
 data class ChartEvent(val time: Double, val label: String, val tone: MetricTone = MetricTone.Neutral)
-
-/** Tasks for one guest as chart events: when each started, what it was, and whether it failed. No request is made. */
-internal fun guestChartEvents(tasks: List<ClusterTask>, guest: Guest?): List<ChartEvent> {
-    if (guest == null) return emptyList()
-    val id = guest.id.toString()
-    return tasks.asSequence().filter { it.subjectId == id && it.node == guest.node && it.startedAt != null }.map { t ->
-        val tone = when (t.outcome) { TaskOutcome.Unsuccessful -> MetricTone.Critical; TaskOutcome.Running -> MetricTone.Attention; else -> MetricTone.Neutral }
-        ChartEvent(t.startedAt!!.epochSecond.toDouble(), taskTypeName(t.type) + if (t.outcome == TaskOutcome.Unsuccessful) " failed" else "", tone)
-    }.toList()
-}
 
 /** The series colour of a history key: capacities muted, inbound and read blue, everything else amber first. */
 internal fun historySeriesColor(key: String, keys: List<String>): Color {

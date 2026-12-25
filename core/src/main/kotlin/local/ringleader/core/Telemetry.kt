@@ -89,7 +89,7 @@ internal fun nextLiveBackoff(current: Int?): Int = when (current) {
 
 /** Why a history chart is empty when its RRD cannot be read now. */
 internal const val HISTORY_NOT_CONNECTED = "Connect to a server to read history."
-internal const val HISTORY_DIRECT_ONLY = "History needs a direct Proxmox VE connection."
+internal const val HISTORY_OTHER_CONNECTION = "This belongs to another connection. Connect to its server to read history."
 internal const val HISTORY_NOTHING_SELECTED = "Select a guest or node to read its history."
 internal const val HISTORY_STALE = "The inventory is out of date. History loads again when it is back."
 

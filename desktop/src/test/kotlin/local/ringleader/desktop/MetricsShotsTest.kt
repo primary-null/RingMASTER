@@ -13,11 +13,18 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import local.ringleader.core.*
+import local.ringleader.desktop.metrics.MetricTimePreset
+import local.ringleader.desktop.metrics.pages.LocalMetricPageSource
+import local.ringleader.desktop.metrics.pages.MetricPageSource
+import local.ringleader.desktop.metrics.pages.SampleMetricData
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.file.Files
@@ -50,9 +57,12 @@ class MetricsShotsTest {
     }
 
     private fun setHistoryPreference(timeframe: String) {
-        val cls = Class.forName("local.ringleader.desktop.HistoryPreference")
-        cls.getDeclaredField("timeframe").apply { isAccessible = true }.set(null, timeframe)
-        cls.getDeclaredField("cf").apply { isAccessible = true }.set(null, "AVERAGE")
+        HistoryPreference.preset = when (timeframe) {
+            "day" -> MetricTimePreset.Day
+            "week" -> MetricTimePreset.Week
+            "month" -> MetricTimePreset.Month
+            else -> MetricTimePreset.Hour1
+        }
     }
 
     private suspend fun render(dir: File, only: Set<String>?) {
@@ -84,6 +94,7 @@ class MetricsShotsTest {
             storageContent = ReadSection.loaded(StorageContentView(storageKey, null, sampleStorageContent(storageRow)), now),
             storageView = fleet.storageView.copy(history = ReadSection.loaded(StorageHistoryView(StorageHistoryRequest(storageKey, "hour", "AVERAGE"), MetricsFixtures.storageHistory(60)), now)))
         val pins = PinStore(sandboxPins())
+        val metrics = MetricPageSource(SampleMetricData(now.epochSecond.toDouble(), overview.guests, overview.members)) { now.epochSecond.toDouble() }
 
         var clock = 0L
         suspend fun shot(name: String, w: Int, h: Int, theme: ThemeMode, fontScale: Float = 1f, showcase: Boolean = false, page: String = "Fleet", shown: WorkspaceState = fleet,
@@ -94,7 +105,8 @@ class MetricsShotsTest {
             val expands = mutableListOf<Rect>()
             val scene = ImageComposeScene(w, h, Density(1f, fontScale), coroutineContext = context) {
                 MaterialTheme(colorScheme = ringColors) {
-                    CompositionLocalProvider(LocalReduceMotion provides true, LocalNow provides now, LocalExpandBounds provides { r -> if (r !in expands) expands += r }) {
+                    CompositionLocalProvider(LocalReduceMotion provides true, LocalNow provides now, LocalMetricPageSource provides metrics,
+                        LocalExpandBounds provides { r -> if (r !in expands) expands += r }) {
                         Surface(Modifier.fillMaxSize(), color = Tech.Canvas, contentColor = Tech.Ink) {
                             Row(Modifier.fillMaxSize()) {
                                 NavigationRail(shown, page, "Windows 11", workspace, initialExpanded = false, pins = pins, connectionKey = "demo") {}
@@ -119,10 +131,9 @@ class MetricsShotsTest {
             scene.sendPointerEvent(PointerEventType.Move, Offset(x - 4, y)); clock += 16 * ms; scene.render(clock).close(); yield()
             scene.sendPointerEvent(PointerEventType.Move, Offset(x, y))
         }
-        // The first history chart's plot sits under its expand button: point a little to the left of it and below.
-        val chartHover: suspend (ImageComposeScene, List<Rect>) -> Unit = { scene, expands ->
-            if (System.getenv("RM_METRICS_DEBUG") != null) println("expand bounds: $expands")
-            expands.filter { it.width > 0f && it.top > 0f }.minByOrNull { it.top * 10_000 + it.left }?.let { b -> pointAt(scene, b.left - 150f, b.bottom + 80f) }
+        // The pointer rests on the first history chart, found by what it says to a screen reader.
+        val chartHover: suspend (ImageComposeScene, List<Rect>) -> Unit = { scene, _ ->
+            firstChart(scene)?.let { b -> pointAt(scene, b.left + b.width * .7f, b.center.y) }
         }
         val inventory: @Composable (WorkspaceState) -> Unit = { s -> InventoryScreen(s, workspace, null, "", {}, "All", {}, {}, {}, pins, "demo") }
 
@@ -167,6 +178,16 @@ class MetricsShotsTest {
             }
             shot("fleet-guest-showcase-dark-1920x1080", 1920, 1080, ThemeMode.Dark, showcase = true, shown = fleetGuest) { inventory(fleetGuest) }
         } finally { workspace.close(); scope.cancel() }
+    }
+
+    private fun firstChart(scene: ImageComposeScene): Rect? {
+        val found = mutableListOf<Rect>()
+        fun visit(node: SemanticsNode) {
+            if (node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { " chart. Latest" in it }) found += node.boundsInRoot
+            node.children.forEach(::visit)
+        }
+        scene.semanticsOwners.forEach { visit(it.rootSemanticsNode) }
+        return found.filter { it.height > 40f }.minByOrNull { it.top * 10_000 + it.left }
     }
 
     private fun sandboxPins() = Files.createTempDirectory("metrics-pins").resolve("pins.json")

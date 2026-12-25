@@ -267,7 +267,8 @@ fun mergeGuestInspection(previous: GuestInspection?, update: GuestInspection): G
     )
 }
 private fun <T> InspectionSection<T>.orPrevious(previous: InspectionSection<T>) = if (value == null && error == null) previous else this
-val historyKeys = listOf("cpu","maxcpu","mem","maxmem","netin","netout","diskread","diskwrite","iowait","loadavg","memused","memtotal","swapused","swaptotal","pressurecpusome","pressureiosome","pressureiofull","pressurememorysome","pressurememoryfull")
+val historyKeys = listOf("cpu","maxcpu","mem","maxmem","netin","netout","diskread","diskwrite","iowait","loadavg","memused","memtotal","swapused","swaptotal","pressurecpusome","pressureiosome","pressureiofull","pressurememorysome","pressurememoryfull") +
+    listOf("memhost", "arcsize", "memavailable", "pressurecpufull", "rootused", "roottotal", "disk", "maxdisk")
 fun parseHistory(body: String): List<HistoryPoint> = payload(body).jsonArray.mapNotNull {
     val row = it.jsonObject; val time = (row["time"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: return@mapNotNull null
     HistoryPoint(time,historyKeys.associateWith { key -> (row[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it >= 0 } })

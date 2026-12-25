@@ -25,6 +25,7 @@ import local.ringleader.core.guesthelper.GUEST_HELPER_UNINSTALL
 import local.ringleader.core.guesthelper.GuestHelperBundle
 import local.ringleader.core.guesthelper.GuestHelperIdentity
 import local.ringleader.core.guesthelper.GuestHelperLink
+import local.ringleader.core.guesthelper.GuestHelperOs
 import local.ringleader.core.guesthelper.GuestHelperPlace
 import local.ringleader.core.guesthelper.guestHelperAge
 import local.ringleader.core.guesthelper.guestHelperAgeOf
@@ -278,7 +279,7 @@ internal const val WSL_ENGINE_EMPTY =
 @Composable private fun WslConfigureStep(setup: WslEngineSetup, hub: EngineHub) {
     val chosen by hub.chosenBundle.collectAsState()
     val hostArch = remember { wslHostArch() }
-    val bundle = chosen ?: hub.bundleFor(hostArch)
+    val bundle = chosen?.takeIf { it.os == GuestHelperOs.Linux } ?: hub.bundleFor(hostArch)
     val existing = remember(hub, setup.distribution) {
         hub.wslPairings.list().firstOrNull()?.place as? GuestHelperPlace.Wsl
     }

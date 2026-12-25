@@ -87,6 +87,60 @@ class EngineUiTest {
         }
     }
 
+    /** A port on this computer that counts who connects, in the place of an Engine. */
+    private class Listener : AutoCloseable {
+        private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        val port get() = server.localPort
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        private val thread = Thread { runCatching { while (true) server.accept().use { calls.incrementAndGet() } } }.apply { isDaemon = true; start() }
+        override fun close() { server.close(); thread.join(5000) }
+    }
+
+    private fun printed(port: Int, vararg addresses: String) = local.ringleader.core.guesthelper.GuestHelperInstalled(
+        "0.3.0", port, "a".repeat(64), "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE".toCharArray(), addresses.toList())
+
+    private suspend fun EngineSetup.settled() =
+        kotlinx.coroutines.withTimeout(20_000) { while (busy || step == EngineStep.Choose) kotlinx.coroutines.delay(10) }
+
+    @Test fun anAddressOnlyTheScreenGaveIsShownAndNothingConnectsBeforeAClick() = kotlinx.coroutines.runBlocking {
+        Listener().use { listener ->
+            val setup = EngineSetup(hub, Workspace(scope), scope, ct, null, null)
+            try {
+                setup.pairFrom(printed(listener.port, "127.0.0.1"))
+                setup.settled()
+                assertEquals(EngineStep.AwaitingPairing, setup.step)
+                assertEquals("127.0.0.1", setup.claimed)
+                assertEquals(listener.port.toString(), setup.port)
+                assertNull(setup.error)
+                val said = engineClaimText(setup.claimed!!, setup.port, guest = true)
+                assertTrue("127.0.0.1, port ${listener.port}" in said, said)
+                // A second result on the screen is no click either.
+                setup.pairFrom(printed(listener.port, "127.0.0.1"))
+                setup.settled()
+                kotlinx.coroutines.delay(200)
+                assertEquals(0, listener.calls.get())
+                setup.retryPairing()
+                setup.settled()
+                assertNull(setup.claimed)
+                assertTrue(listener.calls.get() > 0, "the click connects")
+                assertNotNull(setup.error, "that was no Engine")
+            } finally { setup.close() }
+        }
+    }
+
+    @Test fun anAddressProxmoxGaveNeedsNoClickAndTheScreenCannotChangeIt() = kotlinx.coroutines.runBlocking {
+        Listener().use { listener ->
+            val setup = EngineSetup(hub, Workspace(scope), scope, ct, null, "127.0.0.1")
+            try {
+                setup.pairFrom(printed(listener.port, "192.0.2.99"))
+                setup.settled()
+                assertEquals("127.0.0.1", setup.host)
+                assertNull(setup.claimed)
+                assertTrue(listener.calls.get() > 0)
+            } finally { setup.close() }
+        }
+    }
+
     @Test fun browserCannotInvokeHostBundlePicker() {
         var calls = 0
         val browser = object : AppHost(web = true, hostActions = true) {
@@ -155,6 +209,8 @@ class EngineUiTest {
             InspectionSection(), InspectionSection(shown))
         assertEquals("192.0.2.7", guestAddress(WorkspaceState(inspection = inspection), ct))
         assertNull(guestAddress(WorkspaceState(), ct))
+        val turned = inspection.copy(addresses = InspectionSection(listOf("::ffff:127.0.0.1/96", "fd00::5/64")))
+        assertEquals("fd00::5", guestAddress(WorkspaceState(inspection = turned), ct), "an address of this computer is not the guest's")
     }
 
     @Test fun everyFailureBecomesASentence() {

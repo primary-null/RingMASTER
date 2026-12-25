@@ -207,6 +207,24 @@ class GuestHelperTest {
         }
     }
 
+    @Test fun aNameCannotHideOrTurnTheTextAroundIt() {
+        val turned = identity().replace("lab-guest", "lab\\u202egpj").replace("Debian GNU/Linux 13", "D\\u00e9bian\\u200b 13")
+        engine(whoami = { turned }) { s, _ ->
+            val who = client(s.port).whoami()
+            assertEquals("lab\uFFFDgpj", who.host)
+            assertEquals("D\u00e9bian\uFFFD 13 (trixie)", who.osName)
+            assertEquals("debian", who.osId)
+        }
+        val file = Files.createTempFile("ring-helpers", ".json")
+        try {
+            // Saved before names were cleaned.
+            val place = GuestHelperPlace.Node("node-a")
+            Files.writeString(file, GuestHelperStore.encode(listOf(
+                GuestHelperLink("id-1", place, "192.0.2.7", 8696, pin, "0.1.0", "lab\u202Egpj", Instant.EPOCH, null))))
+            assertEquals("lab\uFFFDgpj", GuestHelperStore(file).load().single().hostName)
+        } finally { Files.deleteIfExists(file) }
+    }
+
     // Versions.
 
     @Test fun anOlderEngineIsToldApart() = engine(whoami = { identity(version = "0.0.9") }) { s, _ ->
