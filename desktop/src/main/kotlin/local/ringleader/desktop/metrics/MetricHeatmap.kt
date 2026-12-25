@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import local.ringleader.core.metrics.MetricBand
 import local.ringleader.core.metrics.MetricUnit
+import local.ringleader.desktop.ApartOrWrapped
 import local.ringleader.desktop.Appearance
 import local.ringleader.desktop.MetricColors
 import local.ringleader.desktop.Tech
@@ -304,7 +305,7 @@ fun MetricHeatmap(
     MetricPanel(modifier.fillMaxWidth(), padding = 10.dp) {
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = ApartOrWrapped,
             verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {

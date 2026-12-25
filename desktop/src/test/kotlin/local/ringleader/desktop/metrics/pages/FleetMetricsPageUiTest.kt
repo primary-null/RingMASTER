@@ -41,6 +41,7 @@ import local.ringleader.core.metrics.MetricTarget
 import local.ringleader.desktop.Appearance
 import local.ringleader.desktop.LocalReduceMotion
 import local.ringleader.desktop.Tech
+import local.ringleader.desktop.metrics.MetricTimeView
 import local.ringleader.desktop.ThemeMode
 import local.ringleader.desktop.ringColors
 import local.ringleader.desktop.runSceneTest
@@ -307,5 +308,38 @@ class FleetMetricsPageUiTest {
         } finally {
             Appearance.preview(ThemeMode.Dark)
         }
+    }
+
+    @Test fun comparisonTitleNeverTouchesItsButton() = runSceneTest {
+        Appearance.preview(ThemeMode.Dark)
+        var beside = 0
+        var wrapped = 0
+        for (width in 260..620 step 3) {
+            val scene = ImageComposeScene(width, 300, Density(1f), coroutineContext = coroutineContext) {
+                MaterialTheme(colorScheme = ringColors) {
+                    CompositionLocalProvider(LocalReduceMotion provides true) {
+                        FleetComparisonSection(FleetMetric.Cpu, emptyList(), MetricTimeView(), {}, {}, {})
+                    }
+                }
+            }
+            try {
+                scene.render(16_000_000L).close()
+                val nodes = collectNodes(scene)
+                fun bounds(text: String, clickable: Boolean = false) = nodes.first { node ->
+                    (!clickable || node.config.getOrNull(SemanticsActions.OnClick) != null) &&
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.equals(text, ignoreCase = true) }
+                }.boundsInRoot
+                val title = bounds("0 / 6")
+                val button = bounds("Choose guests or nodes", clickable = true)
+                if (button.top >= title.bottom) wrapped++ else {
+                    beside++
+                    val gap = button.left - title.right
+                    assertTrue(gap >= 12f, "$width wide: only $gap between the title and its button")
+                }
+            } finally {
+                scene.close()
+            }
+        }
+        assertTrue(beside > 0 && wrapped > 0, "both layouts must be covered: beside $beside, wrapped $wrapped")
     }
 }

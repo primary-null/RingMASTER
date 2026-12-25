@@ -105,6 +105,14 @@ val ringColors: ColorScheme get() = Appearance.palette.let { p ->
     }
 }
 
+/** For a title and its buttons in a FlowRow: pushed to opposite sides, and wrapped before the gap gets smaller than [spacing]. */
+internal object ApartOrWrapped : Arrangement.Horizontal {
+    override val spacing = Tech.Space12
+    override fun androidx.compose.ui.unit.Density.arrange(
+        totalSize: Int, sizes: IntArray, layoutDirection: androidx.compose.ui.unit.LayoutDirection, outPositions: IntArray,
+    ) = with(Arrangement.SpaceBetween) { arrange(totalSize, sizes, layoutDirection, outPositions) }
+}
+
 @Composable fun SectionLabel(label: String, modifier: Modifier = Modifier, suffix: String? = null) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(14.dp, 3.dp).background(Tech.Amber))

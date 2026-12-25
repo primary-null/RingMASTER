@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import local.ringleader.core.Guest
+import local.ringleader.desktop.ApartOrWrapped
 import local.ringleader.desktop.Dismiss
 import local.ringleader.desktop.HelpTip
 import local.ringleader.desktop.MiniAction
@@ -204,7 +205,7 @@ internal fun FleetManageSetsDialog(
                     } else {
                         FlowRow(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = ApartOrWrapped,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {

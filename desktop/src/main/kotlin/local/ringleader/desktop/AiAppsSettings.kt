@@ -470,7 +470,7 @@ private fun copyTextToSystemClipboard(text: String) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         FlowRow(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.fillMaxWidth(), horizontalArrangement = ApartOrWrapped,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -606,7 +606,7 @@ private fun copyTextToSystemClipboard(text: String) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         FlowRow(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.fillMaxWidth(), horizontalArrangement = ApartOrWrapped,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

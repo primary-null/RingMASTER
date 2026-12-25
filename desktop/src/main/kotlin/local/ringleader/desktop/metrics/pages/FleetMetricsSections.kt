@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import local.ringleader.core.Guest
 import local.ringleader.core.metrics.MetricUnit
+import local.ringleader.desktop.ApartOrWrapped
 import local.ringleader.desktop.AttentionTag
 import local.ringleader.desktop.HealthyTag
 import local.ringleader.desktop.HelpTip
@@ -327,7 +328,7 @@ internal fun FleetComparisonSection(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = ApartOrWrapped,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
@@ -491,7 +492,7 @@ private fun BusiestCard(
     TechPanel(modifier, padding = 10.dp) {
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = ApartOrWrapped,
             verticalArrangement = Arrangement.spacedBy(2.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
@@ -589,7 +590,7 @@ internal fun FleetNodesSection(
             TechPanel(Modifier.fillMaxWidth(), padding = 10.dp) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = ApartOrWrapped,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
