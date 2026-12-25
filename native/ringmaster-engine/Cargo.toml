@@ -1,8 +1,8 @@
 [package]
 name = "ringmaster-engine"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "RingMASTER Engine: a read-only radio reporter installed inside a Linux guest or on a node"
+description = "RingMASTER Engine: read-only hardware, performance and radio reports from a guest or a node"
 license = "AGPL-3.0-only"
 publish = false
 
@@ -12,11 +12,32 @@ publish = false
 # - ring: rustls' crypto provider, and also the key pair, signature, SHA-256 and random numbers the certificate and the
 #   pairing token need, so no certificate or hashing crate is added.
 # - libc: process groups (a scan's children are stopped with it), user ids and file modes. ring already depends on it.
+# - windows-sys: the Windows system calls (services, disk, network and processor counters), declarations only. ring already
+#   depends on it.
 # HTTP, JSON and the certificate's DER are written by hand: each is a few dozen lines for the fixed shapes used here.
 [dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17"
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 # Small and static. Unlike the Windows helpers, panics unwind: a panic in one connection's thread must not stop the
 # whole service.

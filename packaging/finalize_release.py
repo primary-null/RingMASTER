@@ -22,7 +22,7 @@ PLATFORMS = {"windows-x64-msi", "debian-13-amd64-deb", "ubuntu-26.04-amd64-deb",
              "fedora-45-x86_64-rpm", "arch-x86_64-pkg"}
 # The RingMASTER Engine bundles the release job builds (installed inside guests, not by the update feed). They must be in
 # SHA256SUMS and attested like the packages; nothing else unlisted may be published.
-ENGINE_ARCHITECTURES = ("x86_64", "aarch64")
+ENGINE_FILES = ("linux-x86_64.tar.gz", "linux-aarch64.tar.gz", "windows-x86_64.zip")
 
 
 def command(*args: str) -> str:
@@ -130,7 +130,7 @@ def run(args: argparse.Namespace) -> dict:
     packages = verify_manifest_assets(manifest, release, args.repo, args.tag)
     engine_source = ROOT / "native/ringmaster-engine/Cargo.toml"
     engine_version = tomllib.loads(engine_source.read_text(encoding="utf-8"))["package"]["version"]
-    engine_names = [f"ringmaster-engine-{engine_version}-linux-{arch}.tar.gz" for arch in ENGINE_ARCHITECTURES]
+    engine_names = [f"ringmaster-engine-{engine_version}-{file}" for file in ENGINE_FILES]
     expected = {p["name"] for p in packages} | {"SHA256SUMS"} | set(engine_names)
     feed_names = {"ringmaster-update.json", "ringmaster-update.json.sig"}
     asset_names = [a["name"] for a in release["assets"]]

@@ -1,4 +1,4 @@
-//! "Who am I": what this Engine is, where it runs and what it can see. Read from files only; no command is run.
+//! Linux "who am I": what this Engine is, where it runs and what it can see. Read from files only; no command is run.
 
 use crate::json::{object, string};
 use std::path::Path;

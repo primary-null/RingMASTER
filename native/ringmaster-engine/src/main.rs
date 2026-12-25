@@ -1,8 +1,9 @@
-//! ringmaster-engine: the RingMASTER Engine, a read-only radio reporter for a Linux guest or a node.
+//! ringmaster-engine: the RingMASTER Engine, read-only hardware, performance and radio reports from a guest or a node.
 //!
 //! It answers the RingMASTER app over HTTPS with a self-signed certificate the app pins at pairing, and a pairing token
-//! the app sends in a header. It has no shell and runs no text it is sent: each endpoint runs one fixed probe script,
-//! carried in the binary at build time, and returns its output unchanged. A scan runs only when asked, one at a time,
+//! the app sends in a header. It has no shell and runs no text it is sent. Hardware and performance numbers come
+//! from a fixed list of system files and calls and stay in memory. Each radio endpoint (Linux only) runs one fixed probe
+//! script, carried in the binary at build time, and returns its output unchanged. A scan runs only when asked, one at a time,
 //! with a time limit. It changes nothing on the system and never reads a saved Wi-Fi password.
 //!
 //! Usage:
@@ -10,23 +11,30 @@
 //!   ringmaster-engine new-token --dir DIR        replace the token (prints the new one once); restart the service to use it
 //!   ringmaster-engine fingerprint --dir DIR      print the certificate's SHA-256
 //!   ringmaster-engine serve --dir DIR [--as-root]
+//!   ringmaster-engine service --dir DIR          the same, under the Windows service manager
 //!   ringmaster-engine status --dir DIR           exit 0 when the service answers on its port
 //!   ringmaster-engine config-check --dir DIR     check engine.conf and print the settings in effect
 //!   ringmaster-engine ready --dir DIR --pid PID [--exe PATH]
 //!                                                exit 0 when PID runs PATH (default: this program) and holds the port
+//!                                                (Linux)
 //!   ringmaster-engine probe [MODE [SECONDS]]     run the probe here and print its output
 //!   ringmaster-engine version
 
 mod auth;
 mod cert;
 mod config;
+#[cfg(unix)]
 mod facts;
 mod http;
 mod json;
+#[cfg(unix)]
+mod linux;
+mod metrics;
 mod probe;
 mod server;
+#[cfg(windows)]
+mod windows;
 
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -42,9 +50,12 @@ fn main() {
             Ok(fp) => { println!("{fp}"); 0 }
             Err(e) => fail(&e),
         }),
-        Some("serve") => with_dir(&args, |dir| server::serve(dir, args.iter().any(|a| a == "--as-root"))),
+        Some("serve") => with_dir(&args, |dir| server::serve(dir, args.iter().any(|a| a == "--as-root"), || ())),
+        #[cfg(windows)]
+        Some("service") => with_dir(&args, windows::service),
         Some("status") => with_dir(&args, server::status),
         Some("config-check") => with_dir(&args, config_check),
+        #[cfg(unix)]
         Some("ready") => with_dir(&args, |dir| match option(&args, "--pid").and_then(|p| p.parse().ok()).filter(|p| *p > 0) {
             Some(pid) => server::ready(dir, pid, option(&args, "--exe").map(Path::new)),
             None => fail("--pid is required: the process to check."),
@@ -128,6 +139,22 @@ fn config_check(dir: &Path) -> i32 {
     0
 }
 
+#[cfg(unix)]
+fn keep_owner_and_mode(path: &Path, pending: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    if let Ok(old) = std::fs::metadata(path) {
+        std::os::unix::fs::chown(pending, Some(old.uid()), Some(old.gid()))?;
+        std::fs::set_permissions(pending, std::fs::Permissions::from_mode(old.mode() & 0o777))?;
+    }
+    Ok(())
+}
+
+/// On Windows both files have the access list of their directory.
+#[cfg(windows)]
+fn keep_owner_and_mode(_: &Path, _: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// The new hash takes over the old file's owner and mode before it replaces it, so the service can still read it.
 fn new_token(dir: &Path) -> i32 {
     let token = match auth::new_token() {
@@ -141,13 +168,7 @@ fn new_token(dir: &Path) -> i32 {
     if let Err(e) = config::write_private(&pending, format!("{digest}\n").as_bytes()) {
         return fail(&e);
     }
-    let replaced = (|| {
-        if let Ok(old) = std::fs::metadata(&path) {
-            std::os::unix::fs::chown(&pending, Some(old.uid()), Some(old.gid()))?;
-            std::fs::set_permissions(&pending, std::fs::Permissions::from_mode(old.mode() & 0o777))?;
-        }
-        std::fs::rename(&pending, &path)
-    })();
+    let replaced = keep_owner_and_mode(&path, &pending).and_then(|_| std::fs::rename(&pending, &path));
     if replaced.is_err() {
         let _ = std::fs::remove_file(&pending);
         return fail("Cannot replace the stored token. The old one is unchanged.");

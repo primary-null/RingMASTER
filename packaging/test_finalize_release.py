@@ -95,7 +95,7 @@ class _ReleaseFixture:
         (engine / "Cargo.toml").write_text('[package]\nversion = "4.5.6"\n', encoding="utf-8")
         self.repo = "example/RingMASTER"
         self.tag = "v1.2.3"
-        self.bundles = [f"ringmaster-engine-4.5.6-linux-{arch}.tar.gz" for arch in ("x86_64", "aarch64")]
+        self.bundles = ["ringmaster-engine-4.5.6-" + f for f in ("linux-x86_64.tar.gz", "linux-aarch64.tar.gz", "windows-x86_64.zip")]
         self.files = {platform + ".pkg": platform.encode() for platform in FINALIZER.PLATFORMS}
         self.items = [{"platform": platform, "url": self.url(platform + ".pkg"),
                        "size": len(self.files[platform + ".pkg"]),

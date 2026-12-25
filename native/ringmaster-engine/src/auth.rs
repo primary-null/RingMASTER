@@ -80,7 +80,8 @@ pub struct Lockout {
     callers: Mutex<HashMap<IpAddr, Caller>>,
 }
 
-fn caller_key(ip: IpAddr) -> IpAddr {
+/// Who counts as one caller, for the lockout and for the connections one caller may hold.
+pub fn caller_key(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
         IpAddr::V6(v6) => {

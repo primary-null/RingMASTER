@@ -63,11 +63,12 @@ dependencies = [
 
 [[package]]
 name = "ringmaster-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "ring",
  "rustls",
+ "windows-sys",
 ]
 
 [[package]]

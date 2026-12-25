@@ -5,11 +5,19 @@
 //! text and the app reads both with one parser. Only a mode from [Mode] and a number of seconds within [SCAN_SECONDS] are
 //! ever passed to them, as `$1`; no text from a request reaches the shell.
 
+#![cfg_attr(windows, allow(dead_code))] // Windows has no radio scripts; it keeps their hash and the modes.
+
+#[cfg(unix)]
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 const PRELUDE: &str = include_str!("../../../core/src/main/resources/radio/prelude.sh");
 const PROBE: &str = include_str!("../../../core/src/main/resources/radio/probe.sh");
@@ -75,7 +83,13 @@ pub fn script_sha256() -> String {
     crate::cert::hex(ring::digest::digest(&ring::digest::SHA256, Mode::Probe.script().as_bytes()).as_ref())
 }
 
+#[cfg(windows)]
+pub fn run(_: Mode, _: u32) -> Run {
+    Run { exit: None, output: b"ringmaster-engine: radios are not reported on Windows\n".to_vec(), truncated: false, timed_out: false, millis: 0 }
+}
+
 /// Runs the script in [mode]. A scan's seconds are clamped to [SCAN_SECONDS]; the probe gets the grace time only.
+#[cfg(unix)]
 pub fn run(mode: Mode, seconds: u32) -> Run {
     let seconds = if mode == Mode::Probe { 0 } else { seconds.clamp(*SCAN_SECONDS.start(), *SCAN_SECONDS.end()) };
     let limit = Duration::from_secs(seconds as u64) + GRACE;
@@ -123,11 +137,13 @@ pub fn run(mode: Mode, seconds: u32) -> Run {
     Run { exit: status.and_then(|s| s.code()), output, truncated, timed_out, millis: started.elapsed().as_millis() }
 }
 
+#[cfg(unix)]
 struct Collector {
     data: Arc<Mutex<(Vec<u8>, bool)>>,
     done: std::sync::mpsc::Receiver<()>,
 }
 
+#[cfg(unix)]
 impl Collector {
     /// What was read; waits a moment for the reader, never for ever (a stray process may hold the pipe).
     fn finish(self) -> (Vec<u8>, bool) {
@@ -137,6 +153,7 @@ impl Collector {
     }
 }
 
+#[cfg(unix)]
 fn collect(pipe: Option<impl Read + Send + 'static>, max: usize) -> Collector {
     let data = Arc::new(Mutex::new((Vec::new(), false)));
     let (tx, done) = std::sync::mpsc::channel();
@@ -177,6 +194,7 @@ mod tests {
         assert_eq!(Mode::parse("rm -rf /"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_probe_runs_and_ends_with_its_last_line() {
         let r = run(Mode::Probe, 0);

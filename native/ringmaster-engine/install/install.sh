@@ -425,7 +425,8 @@ if [ "$listen" = loopback ]; then
 else
     say "  - listen on TCP port $port, answering only $( [ "$allow" = lan ] && echo 'local networks and tailnets' || echo "$allow")"
 fi
-say "The Engine only reads: which Bluetooth and Wi-Fi radios this system has, and scans when RingMASTER asks."
+say "The Engine only reads: hardware and performance numbers, kept in memory for up to a day, and which Bluetooth and"
+say "Wi-Fi radios this system has. It scans when RingMASTER asks."
 say "It runs no commands it is sent, changes nothing and never reads a saved Wi-Fi password."
 confirm
 
@@ -535,7 +536,7 @@ case "$init" in
 systemd)
     cat > "$work/service" <<EOF
 [Unit]
-Description=RingMASTER Engine (read-only radio reports for RingMASTER)
+Description=RingMASTER Engine (read-only hardware and performance reports for RingMASTER)
 After=network.target
 
 [Service]
@@ -575,7 +576,7 @@ EOF
 openrc)
     cat > "$work/service" <<EOF
 #!/sbin/openrc-run
-description="RingMASTER Engine (read-only radio reports for RingMASTER)"
+description="RingMASTER Engine (read-only hardware and performance reports for RingMASTER)"
 supervisor=supervise-daemon
 command="$LIB/$NAME"
 command_args="serve --dir $CONF"

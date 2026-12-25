@@ -2,6 +2,7 @@ name: Release
 
 # A version tag (v0.24.0) builds the five packages from that tag and creates a draft release.
 # Running the workflow by hand (Actions > Release > Run workflow) builds and tests without releasing.
+# Actions are pinned to commits and images to digests: a tag can be moved to other code, these cannot.
 # The update feed is signed offline afterwards; no signing key is ever given to this workflow (see RELEASING.md).
 on:
   push:
@@ -18,25 +19,26 @@ concurrency:
 jobs:
   windows:
     name: Windows MSI
-    needs: engine
+    needs: [engine, engine-windows]
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ringmaster-engine-linux
+          pattern: ringmaster-engine-*
+          merge-multiple: true
           path: engine-bundles
       - name: Hand the Engine bundles to the package build
         shell: bash
         run: |
-          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
+          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz ringmaster-engine-*-windows-*.zip > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
           echo "RINGMASTER_ENGINE_BUNDLES=$PWD/engine-bundles" >> "$GITHUB_ENV"
-      - uses: gradle/actions/wrapper-validation@v4
-      - uses: actions/setup-java@v5
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
@@ -60,7 +62,7 @@ jobs:
           test -f desktop/resources/windows/ringmaster-notify.exe || { echo "::error::Notification helper was not built"; exit 1; }
           mkdir dist
           cp "desktop/build/compose/binaries/main/msi/ringmaster-$VERSION.msi" "dist/RingMASTER-$VERSION.msi"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: windows-x64-msi
           path: dist/
@@ -68,7 +70,7 @@ jobs:
 
   linux:
     name: ${{ matrix.label }} package
-    needs: engine
+    needs: [engine, engine-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container: ${{ matrix.image }}
@@ -76,8 +78,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: 'debian:13', platform: debian-13, label: Debian 13 }
-          - { image: 'ubuntu:26.04', platform: ubuntu-26.04, label: Ubuntu 26.04 }
+          - { image: 'debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c', platform: debian-13, label: Debian 13 }
+          - { image: 'ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd', platform: ubuntu-26.04, label: Ubuntu 26.04 }
     steps:
       - name: Install the build tools
         run: |
@@ -86,17 +88,18 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             openjdk-21-jdk fakeroot binutils dpkg-dev ca-certificates git fontconfig fonts-dejavu-core libgl1 \
             iputils-ping iputils-tracepath
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ringmaster-engine-linux
+          pattern: ringmaster-engine-*
+          merge-multiple: true
           path: engine-bundles
       - name: Hand the Engine bundles to the package build
         shell: bash
         run: |
-          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
+          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz ringmaster-engine-*-windows-*.zip > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
           echo "RINGMASTER_ENGINE_BUNDLES=$PWD/engine-bundles" >> "$GITHUB_ENV"
-      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Read the version
         run: |
           version=$(sed -n 's/.*version = "\([0-9][0-9.]*\)".*/\1/p' build.gradle.kts | head -n 1)
@@ -120,7 +123,7 @@ jobs:
           mkdir dist
           cp "$deb" "dist/ringmaster-${VERSION}-${{ matrix.platform }}-amd64.deb"
           dpkg-deb --field dist/*.deb Package Version Depends
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ matrix.platform }}-amd64-deb
           path: dist/
@@ -128,10 +131,10 @@ jobs:
 
   fedora:
     name: Fedora 45 RPM
-    needs: engine
+    needs: [engine, engine-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: fedora:45
+    container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
     steps:
       - name: Install the build tools
         run: |
@@ -139,18 +142,19 @@ jobs:
           # iputils (ping, tracepath) is for the network tool tests; the base image has neither.
           dnf -y install rpm-build rpmrebuild cpio binutils git fontconfig dejavu-sans-fonts mesa-libGL \
             libjpeg-turbo libX11 libXext libXrender libXtst libXi freetype alsa-lib tar gzip which iputils
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ringmaster-engine-linux
+          pattern: ringmaster-engine-*
+          merge-multiple: true
           path: engine-bundles
       - name: Hand the Engine bundles to the package build
         shell: bash
         run: |
-          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
+          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz ringmaster-engine-*-windows-*.zip > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
           echo "RINGMASTER_ENGINE_BUNDLES=$PWD/engine-bundles" >> "$GITHUB_ENV"
-      - uses: gradle/actions/wrapper-validation@v4
-      - uses: actions/setup-java@v5
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
@@ -217,7 +221,7 @@ jobs:
             echo 'ldd missing system library'; exit 1
           fi
           rpm -V ringmaster
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: fedora-45-x86_64-rpm
           path: dist/
@@ -225,10 +229,10 @@ jobs:
 
   arch:
     name: Arch Linux package
-    needs: engine
+    needs: [engine, engine-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
     steps:
       - name: Install the build tools
         run: |
@@ -238,17 +242,18 @@ jobs:
           pacman -Syu --noconfirm jdk21-openjdk git fontconfig ttf-dejavu mesa libxtst libxi libxrender alsa-lib binutils
           archlinux-java set java-21-openjdk
           java -version 2>&1 | grep -E '21[\."]'
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ringmaster-engine-linux
+          pattern: ringmaster-engine-*
+          merge-multiple: true
           path: engine-bundles
       - name: Hand the Engine bundles to the package build
         shell: bash
         run: |
-          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
+          (cd engine-bundles && sha256sum ringmaster-engine-*-linux-*.tar.gz ringmaster-engine-*-windows-*.zip > ringmaster-engine-SHA256SUMS && cat ringmaster-engine-SHA256SUMS)
           echo "RINGMASTER_ENGINE_BUNDLES=$PWD/engine-bundles" >> "$GITHUB_ENV"
-      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Read the version
         run: |
           version=$(sed -n 's/.*version = "\([0-9][0-9.]*\)".*/\1/p' build.gradle.kts | head -n 1)
@@ -316,7 +321,7 @@ jobs:
             echo 'ldd missing system library'; exit 1
           fi
           pacman -Qkk ringmaster
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: arch-x86_64-pkg
           path: dist/
@@ -327,7 +332,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install the toolchain
         # Pinned: the Rust release, zig (the C compiler for ring and the linker for musl) and cargo-zigbuild.
         run: |
@@ -335,7 +340,8 @@ jobs:
           rustup default 1.100.0
           # cargo-zigbuild runs zig through `python3 -m ziglang` when no zig is on PATH; the venv puts that python first.
           python3 -m venv "$HOME/zig"
-          "$HOME/zig/bin/pip" install ziglang==0.13.0.post1
+          echo 'ziglang==0.13.0.post1 --hash=sha256:5ff0f2cb0d583b4f94820909612043f62e4d1d9a8bed77ceec088a01fc2ef015' > "$RUNNER_TEMP/zig.txt"
+          "$HOME/zig/bin/pip" install --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zig.txt"
           echo "$HOME/zig/bin" >> "$GITHUB_PATH"
           cargo install --locked cargo-zigbuild --version 0.24.1
       - name: Test
@@ -353,15 +359,43 @@ jobs:
             (cd engine-dist/ringmaster-engine-*-linux-$arch && sha256sum -c SHA256SUMS)
           done
           engine-dist/ringmaster-engine-*-linux-x86_64/ringmaster-engine-x86_64 version
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ringmaster-engine-linux
           path: dist/
           if-no-files-found: error
 
+  engine-windows:
+    name: RingMASTER Engine (Windows x86_64)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install the toolchain
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --target x86_64-pc-windows-msvc
+          rustup default 1.100.0
+      - name: Test
+        run: cargo test --release --locked --manifest-path native/ringmaster-engine/Cargo.toml
+      - name: Build the bundle
+        run: ./native/ringmaster-engine/build.ps1 -Out dist
+      - name: Install, change and remove it on this runner
+        run: |
+          $bundle = (Get-ChildItem dist/ringmaster-engine-*-windows-x86_64.zip).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File native/ringmaster-engine/install/test-install.ps1 -Bundle $bundle -Throwaway
+          if ($LASTEXITCODE -ne 0) { throw 'The installer test failed.' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ringmaster-engine-windows
+          path: dist/ringmaster-engine-*-windows-x86_64.zip
+          if-no-files-found: error
+
   release:
     name: Draft release
-    needs: [windows, linux, fedora, arch, engine]
+    needs: [windows, linux, fedora, arch, engine, engine-windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -370,7 +404,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           path: dist
           merge-multiple: true
@@ -380,7 +414,7 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
       # GitHub records these attestations for public repositories.
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
             dist/*.msi
@@ -388,6 +422,7 @@ jobs:
             dist/*.rpm
             dist/*.pkg.tar.zst
             dist/ringmaster-engine-*.tar.gz
+            dist/ringmaster-engine-*.zip
             dist/SHA256SUMS
       - name: Create the draft release
         env:

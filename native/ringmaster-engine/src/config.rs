@@ -3,6 +3,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::net::IpAddr;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
@@ -127,7 +128,8 @@ pub fn allowed(allow: &Allow, ip: IpAddr) -> bool {
     }
 }
 
-/// Writes a file only its owner can read (0600), replacing any old one.
+/// Writes a file only its owner can read (0600), replacing any old one. On Windows a new file takes the access list of its
+/// directory, which the installer limits before the first file is written.
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     write_mode(path, bytes, 0o600)
 }
@@ -136,13 +138,18 @@ pub fn write_public(path: &Path, bytes: &[u8]) -> Result<(), String> {
     write_mode(path, bytes, 0o644)
 }
 
-fn write_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+fn write_mode(path: &Path, bytes: &[u8], #[cfg_attr(windows, allow(unused_variables))] mode: u32) -> Result<(), String> {
     let temp = path.with_extension("new");
     let _ = std::fs::remove_file(&temp);
     let result = (|| {
-        let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&temp)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(mode);
+        let mut f = options.open(&temp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
+        drop(f);
         std::fs::rename(&temp, path)
     })();
     result.map_err(|_| {
