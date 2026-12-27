@@ -2,7 +2,6 @@ package local.ringleader.desktop.sitelinks
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -68,7 +67,7 @@ class SiteLinksSession internal constructor(internal val desk: ProfileDesk, inte
 
 private val stamp = DateTimeFormatter.ofPattern("MMM d, HH:mm:ss").withZone(ZoneId.systemDefault())
 
-private fun age(instant: Instant?, now: Instant): String {
+internal fun age(instant: Instant?, now: Instant): String {
     if (instant == null || instant > now) return "not reported"
     val seconds = Duration.between(instant, now).seconds
     return when {
@@ -79,14 +78,14 @@ private fun age(instant: Instant?, now: Instant): String {
     }
 }
 
-private fun Health.color(): Color = when (this) {
+internal fun Health.color(): Color = when (this) {
     Health.Good -> Tech.Green
     Health.Poor, Health.Stale -> Tech.Caution
     Health.Down -> Tech.Red
     Health.Unknown, Health.OnlineIdle -> Tech.Muted
 }
 
-private val Health.mark get() = when (this) {
+internal val Health.mark get() = when (this) {
     Health.Good -> "●"
     Health.Poor -> "▲"
     Health.Down -> "×"
@@ -95,14 +94,15 @@ private val Health.mark get() = when (this) {
     Health.Stale -> "◷"
 }
 
-private val Health.label get() = if (this == Health.OnlineIdle) "Online and idle" else name
+internal val Health.label get() = if (this == Health.OnlineIdle) "Online and idle" else name
 
-private data class Reading(val source: Source, val report: Report, val link: Link, val assessment: Assessment) {
-    val id get() = listOf(source.title, report.topic, link.name, link.route?.group.orEmpty())
+internal data class Reading(val source: Source, val report: Report, val link: Link, val assessment: Assessment, val copy: Int = 0) {
+    /** [copy] tells apart links that share a name, such as two devices with the same host name. */
+    val id get() = listOf(source.title, report.topic, link.name, link.route?.group.orEmpty(), copy.toString())
     val state get() = assessment.state
 }
 
-@Composable private fun Label(text: String, modifier: Modifier = Modifier, color: Color = Tech.Muted) {
+@Composable internal fun Label(text: String, modifier: Modifier = Modifier, color: Color = Tech.Muted) {
     Text(text, modifier, color = color, fontSize = Tech.Body, fontFamily = Tech.Sans)
 }
 
@@ -156,7 +156,7 @@ private data class Reading(val source: Source, val report: Report, val link: Lin
     }
 }
 
-private fun Link.values(now: Instant): String? {
+internal fun Link.values(now: Instant): String? {
     fun number(n: Double) = String.format(Locale.ROOT, "%.3f", n).trimEnd('0').trimEnd('.')
     return listOfNotNull(
         delayMs?.let { "Delay ${number(it)} ms" },
@@ -165,7 +165,7 @@ private fun Link.values(now: Instant): String? {
     ).joinToString(" · ").ifEmpty { null }
 }
 
-@Composable private fun LinkRow(item: Reading, now: Instant, open: Boolean, select: () -> Unit) {
+@Composable internal fun LinkRow(item: Reading, now: Instant, open: Boolean, select: () -> Unit) {
     val link = item.link
     TechPanel(Modifier.fillMaxWidth().semantics { selected = open }, rail = item.state.color(), selected = open, onClick = select) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,7 +208,8 @@ internal fun uplinkNote(report: Report): String? {
     data: Map<Source, Snapshot?>, now: Instant, modifier: Modifier = Modifier, web: Boolean = false, setup: @Composable () -> Unit,
 ) {
     var showSetup by remember { mutableStateOf(false) }
-    var selection by remember { mutableStateOf<List<String>?>(null) }
+    val list = remember { LinkListState() }
+    val copies = mutableMapOf<List<String>, Int>()
     val notes = mutableListOf<String>()
     val rows = buildList<Reading> {
         for ((source, snapshot) in data) {
@@ -229,13 +230,23 @@ internal fun uplinkNote(report: Report): String? {
                         if (report.topic == "WAN list" && snapshot.reports.any { ports ->
                                 ports.topic == "Interfaces" && ports.links.any { it.name == link.name }
                             }) continue
-                        add(Reading(source, report, link, health(link, report.at, now, report.problem != null)))
+                        val first = Reading(source, report, link, health(link, report.at, now, report.problem != null))
+                        val copy = copies.merge(first.id, 1, Int::plus)!! - 1
+                        add(if (copy == 0) first else first.copy(copy = copy))
                     }
                 }
             }
         }
     }.sortedBy { if (it.link.route != null) 0 else if (it.link.wan) 1 else if (it.report.topic == "Interfaces") 3 else 2 }
-    val selected = rows.firstOrNull { it.id == selection }
+    val selected = rows.firstOrNull { it.id == list.selection }
+    val severity = listOf(Health.Down, Health.Poor, Health.Stale)
+    val groups = rows.groupBy { it.group }.mapValues { (group, links) ->
+        when (group) {
+            LinkGroup.Attention -> links.sortedBy { severity.indexOf(it.state) }
+            LinkGroup.Idle, LinkGroup.Offline -> links.sortedBy { it.link.name.lowercase() }
+            else -> links
+        }
+    }
     LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(10.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -255,6 +266,7 @@ internal fun uplinkNote(report: Report): String? {
                 SectionLabel("Links", suffix = rows.size.toString())
             }
         }
-        itemsIndexed(rows) { _, item -> LinkRow(item, now, item === selected) { selection = if (item === selected) null else item.id } }
+        if (rows.isNotEmpty()) item { LinkFilters(groups, rows.size, list) }
+        linkGroups(groups, list, now)
     }
 }
