@@ -33,13 +33,19 @@ class SiteLinksTest {
             "a":{"ID":"a","HostName":"site","Online":true,"Active":true,"Relay":"dfw","PrimaryRoutes":["192.0.2.0/24"]},
             "b":{"ID":"b","HostName":"idle","Online":true,"Active":false,"Relay":"dfw"},
             "c":{"ID":"c","HostName":"unknown","Relay":"dfw"},
-            "d":{"ID":"d","HostName":"direct","Online":true,"Active":true,"CurAddr":"192.0.2.3:41641","LastHandshake":"2026-12-14T23:59:00Z"}
+            "d":{"ID":"d","HostName":"direct","Online":true,"Active":true,"CurAddr":"192.0.2.3:41641","LastHandshake":"2026-12-14T23:59:00Z"},
+            "e":{"ID":"e","HostName":"unreported-activity","Online":true},
+            "f":{"ID":"f","HostName":"offline","Online":false,"Active":false}
         }}"""
         val links = tailnetReport(parseTailscaleStatus(json), tailnetDocument(json), at).links.associateBy { it.name }
         assertContains(links.getValue("site").path, "DERP dfw")
         assertContains(links.getValue("site").detail.orEmpty(), "192.0.2.0/24")
         assertFalse("dfw" in links.getValue("idle").path)
+        assertEquals(Health.OnlineIdle, health(links.getValue("idle"), at, at).state)
+        assertEquals(Health.Stale, health(links.getValue("idle"), at, at.plusSeconds(60)).state)
         assertEquals(Signal.Missing, links.getValue("unknown").signal)
+        assertEquals(Signal.Missing, links.getValue("unreported-activity").signal)
+        assertEquals(Signal.PeerOffline, links.getValue("offline").signal)
         assertEquals(at.minusSeconds(60), links.getValue("direct").handshake)
         assertContains(links.getValue("direct").path, "direct")
     }

@@ -43,7 +43,7 @@ internal fun tailnetReport(status: TailscaleStatus, root: JsonObject, now: Insta
             p.expired -> Signal.KeyExpired
             online == null -> Signal.Missing
             !online -> Signal.PeerOffline
-            p.active == false -> Signal.Idle
+            p.active == false -> Signal.PeerOnlineIdle
             active && path != PeerPath.NotReported -> Signal.PeerActive
             else -> Signal.Missing
         }

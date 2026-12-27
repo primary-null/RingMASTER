@@ -8,9 +8,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import local.ringleader.core.integrations.PollRules
 
 enum class Source(val title: String) { Tailnet("Tailscale"), Router("MikroTik"), Sdn("Proxmox VE") }
-enum class Health { Good, Poor, Down, Unknown, Stale }
+enum class Health { Good, Poor, Down, Unknown, Stale, OnlineIdle }
 enum class Signal {
-    PeerActive, PeerOffline, KeyExpired, Idle, Running, Stopped, Disabled, ProbeUp, ProbeDown,
+    PeerActive, PeerOffline, PeerOnlineIdle, KeyExpired, Idle, Running, Stopped, Disabled, ProbeUp, ProbeDown,
     SessionActive, SessionDown, Handshake, Configuration, Selected, Candidate, Unreachable, Filtered, Discard, Missing
 }
 enum class Problem(val message: String) {
@@ -54,6 +54,7 @@ fun health(link: Link, sampled: Instant, now: Instant, failed: Boolean = false):
         Signal.Disabled -> unknown("Disabled on the router.")
         Signal.PeerActive -> good("Recent traffic with this computer.")
         Signal.PeerOffline -> unknown("Offline at Tailscale’s control server. The data path is unconfirmed.")
+        Signal.PeerOnlineIdle -> Assessment(Health.OnlineIdle, "Online at Tailscale’s control server. No active path to this computer is confirmed.")
         Signal.KeyExpired -> down("The Tailscale key expired.")
         Signal.Idle -> unknown("Idle. No current path confirmed.")
         Signal.SessionActive -> good("Proxmox reports an active WireGuard session.")

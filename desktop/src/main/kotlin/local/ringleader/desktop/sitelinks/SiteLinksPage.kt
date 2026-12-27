@@ -83,7 +83,7 @@ private fun Health.color(): Color = when (this) {
     Health.Good -> Tech.Green
     Health.Poor, Health.Stale -> Tech.Caution
     Health.Down -> Tech.Red
-    Health.Unknown -> Tech.Muted
+    Health.Unknown, Health.OnlineIdle -> Tech.Muted
 }
 
 private val Health.mark get() = when (this) {
@@ -91,8 +91,11 @@ private val Health.mark get() = when (this) {
     Health.Poor -> "▲"
     Health.Down -> "×"
     Health.Unknown -> "?"
+    Health.OnlineIdle -> "○"
     Health.Stale -> "◷"
 }
+
+private val Health.label get() = if (this == Health.OnlineIdle) "Online and idle" else name
 
 private data class Reading(val source: Source, val report: Report, val link: Link, val assessment: Assessment) {
     val id get() = listOf(source.title, report.topic, link.name, link.route?.group.orEmpty())
@@ -111,7 +114,7 @@ private data class Reading(val source: Source, val report: Report, val link: Lin
         Label(through, Modifier.weight(1.3f).identity(), Tech.Ink)
         Label("→")
         Label(end, Modifier.weight(1.4f).identity(), Tech.Ink)
-        if (state != null) Label("${state.mark} $state", Modifier.weight(1f), state.color())
+        if (state != null) Label("${state.mark} ${state.label}", Modifier.weight(1f), state.color())
         else Label("No reading", Modifier.weight(1f))
     }
 }
@@ -166,7 +169,7 @@ private fun Link.values(now: Instant): String? {
     val link = item.link
     TechPanel(Modifier.fillMaxWidth().semantics { selected = open }, rail = item.state.color(), selected = open, onClick = select) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${item.state.mark} ${item.state}", color = item.state.color(), fontWeight = FontWeight.Bold, fontSize = Tech.Body)
+            Text("${item.state.mark} ${item.state.label}", color = item.state.color(), fontWeight = FontWeight.Bold, fontSize = Tech.Body)
             Text(link.name, Modifier.weight(1f).identity(), color = Tech.Ink, fontWeight = FontWeight.Bold, fontSize = Tech.Body)
             Label(age(item.report.at, now))
         }
