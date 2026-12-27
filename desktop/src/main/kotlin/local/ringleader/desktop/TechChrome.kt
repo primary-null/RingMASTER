@@ -46,7 +46,10 @@ import androidx.compose.ui.input.key.type
 // The desktop component set: square-cut frames, mono labels, amber accents.
 object Tech {
     val Space4 = 4.dp; val Space8 = 8.dp; val Space12 = 12.dp; val Space16 = 12.dp; val Space24 = 16.dp; val Space32 = 32.dp
-    val Title = 18.sp; val Section = 16.sp; val Body = 13.sp; val Label = 11.sp; val Mono = FontFamily.Monospace
+    val Title = 18.sp; val Section = 16.sp; val Body = 13.sp; val Label = 11.sp
+    /** Fonts come from the settings too: [Mono] for labels, numbers and terminals, [Sans] for everything else. */
+    val Mono: FontFamily get() = AppFonts.code(Appearance.fonts.code, Appearance.fonts.thickness)
+    val Sans: FontFamily get() = AppFonts.text(Appearance.fonts.text, Appearance.fonts.thickness)
     // Colours come from the active palette (Appearance), so every screen follows the theme and background settings.
     val Canvas: Color get() = Appearance.palette.canvas
     val Black: Color get() = Appearance.palette.black
@@ -101,7 +104,7 @@ val ringColors: ColorScheme get() = Appearance.palette.let { p ->
         colors = ButtonDefaults.outlinedButtonColors(containerColor = if (active) Tech.AmberWash else Color.Transparent,
             contentColor = if (active) Tech.Amber else Tech.Ink, disabledContentColor = if (Appearance.palette.highContrast) Tech.Disabled else Tech.Ink.copy(alpha = .38f)),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(label.uppercase(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
+        Text(label.uppercase(), fontFamily = Tech.Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
     }
 }
 
@@ -116,8 +119,8 @@ internal object ApartOrWrapped : Arrangement.Horizontal {
 @Composable fun SectionLabel(label: String, modifier: Modifier = Modifier, suffix: String? = null) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(14.dp, 3.dp).background(Tech.Amber))
-        Text(label.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = Tech.Muted)
-        if (suffix != null) Text(suffix, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tech.Ink)
+        Text(label.uppercase(), fontFamily = Tech.Mono, fontSize = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold, color = Tech.Muted)
+        if (suffix != null) Text(suffix, fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Ink)
     }
 }
 
@@ -142,7 +145,7 @@ internal object ApartOrWrapped : Arrangement.Horizontal {
             val alpha = if (!pulsing) 1f else 0.4f + 0.6f * ((phase.pulse.floatValue - 0.15f) / 0.45f).coerceIn(0f, 1f)
             drawRect(if (healthy) Tech.Green.copy(alpha = alpha) else Tech.Muted)
         }
-        Text(label.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (healthy) Tech.Green else Tech.Muted)
+        Text(label.uppercase(), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (healthy) Tech.Green else Tech.Muted)
     }
 }
 
@@ -264,7 +267,7 @@ fun Modifier.focusRing(focused: Boolean, shape: androidx.compose.ui.graphics.Sha
     TextButton(onClick=onClick, enabled=enabled, shape=Tech.Control, contentPadding=PaddingValues(horizontal=if (width != null) 0.dp else 10.dp, vertical=0.dp), interactionSource=interaction,
         modifier=Modifier.heightIn(min = 26.dp).then(if (width != null) Modifier.width(width) else Modifier).focusRing(focused, Tech.Control, gap = 2.dp).border(1.dp, if (enabled) androidx.compose.ui.graphics.lerp(Tech.Edge, Tech.Amber, lit) else Tech.Edge, Tech.Control),
         colors=ButtonDefaults.textButtonColors(contentColor=androidx.compose.ui.graphics.lerp(Tech.Ink, Tech.Amber, lit), disabledContentColor=Tech.Disabled)) {
-        Text(label.uppercase(), fontFamily=FontFamily.Monospace, fontSize=11.sp, fontWeight=FontWeight.Bold, letterSpacing=.5.sp)
+        Text(label.uppercase(), fontFamily=Tech.Mono, fontSize=11.sp, fontWeight=FontWeight.Bold, letterSpacing=.5.sp)
     }
 }
 

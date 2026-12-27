@@ -819,10 +819,10 @@ internal fun gaugePeak(shown: Double?, range: ClosedFloatingPointRange<Double>?)
     BarGauge(fraction, modifier, thresholds = thresholds, color = color, notches = notches)
 
 @Composable fun CompactSearchField(value: String, onValue: (String) -> Unit, placeholder: String = "Search name · node · ID · tag", label: String = "Search guests") {
-    val focus = LocalSearchFocus.current
-    BasicTextField(value, onValue, singleLine = true, textStyle = TextStyle(color = Tech.Ink, fontSize = 13.sp), cursorBrush = SolidColor(Tech.Amber),
+    BasicTextField(value, onValue, singleLine = true, textStyle = TextStyle(color = Tech.Ink, fontSize = 13.sp, fontFamily = Tech.Sans),
+        cursorBrush = SolidColor(Tech.Amber),
         // The placeholder is drawn text, not a label: a screen reader gets the field's name from here.
-        modifier = Modifier.semantics { contentDescription = label }.focusRequester(focus).onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { onValue(""); true } else false }
+        modifier = Modifier.semantics { contentDescription = label }.focusRequester(LocalSearchFocus.current).onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { onValue(""); true } else false }
             .fillMaxWidth().height(30.dp).border(1.dp, Tech.Edge, Tech.Control).background(Tech.Black.copy(alpha = .4f)),
         decorationBox = { inner ->
             Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -962,7 +962,7 @@ internal fun fleetDigest(state: WorkspaceState, total: FleetTotals?): String {
     fun textWidth(base: Dp, cap: Float) = base * fontScale.coerceAtMost(cap)
     val toggleLive: () -> Unit = { val next = !state.live; workspace.setLive(next); prefs.put("live", next) }
     val linkCell: @Composable (Modifier) -> Unit = { modifier ->
-        StripCell("LINK · $host", modifier.width(textWidth(220.dp, 1.08f)), identity = true) {
+        StripCell("LINK · $host", modifier.width(textWidth(if (Appearance.fonts.code.file == null) 220.dp else 240.dp, 1.08f)), identity = true) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LivePill(state, toggleLive)
                 Box(Modifier.weight(1f)) { SyncedAgeText(state.updatedAt) }

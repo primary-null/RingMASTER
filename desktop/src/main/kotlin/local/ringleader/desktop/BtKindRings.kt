@@ -92,8 +92,8 @@ private fun TextMeasurer.counted(text: String, style: TextStyle): TextLayoutResu
     var fieldWidth by remember { mutableIntStateOf(0) }
     val labelMaxPx = (fieldWidth - 8).coerceIn(1, 220)
     val model = remember(devices) { FieldModel(devices) }
-    val label = remember { TextStyle(fontFamily = Tech.Mono, fontSize = 9.sp) }
-    val strong = remember { TextStyle(fontFamily = Tech.Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+    val label = remember(Tech.Mono) { TextStyle(fontFamily = Tech.Mono, fontSize = 9.sp) }
+    val strong = remember(Tech.Mono) { TextStyle(fontFamily = Tech.Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
     val showcase = Appearance.showcase
     // Ripples and reading flashes are motion: under Reduce motion they would freeze and blink with each update instead.
     val pulses = live && !LocalMotion.current.reduced

@@ -28,7 +28,6 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -126,7 +125,7 @@ internal fun planRowSize(row: PlanNetwork): String = when {
                 PlanTag(planSourceTag(row.source))
                 if (row.wider) PlanTag("OFF BY DEFAULT")
             }
-            Text(if (row.sweep != null && row.sweep != row.real && !row.wider) "${row.sweep} · of ${row.real}" else row.real, Modifier.identity(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Tech.Muted)
+            Text(if (row.sweep != null && row.sweep != row.real && !row.wider) "${row.sweep} · of ${row.real}" else row.real, Modifier.identity(), fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted)
             row.note?.let { Text(it.replaceFirstChar(Char::uppercase), Modifier.identity(), fontSize = 11.sp, color = Tech.Muted) }
             if (row.alsoFrom.isNotEmpty()) Text("Also: ${row.alsoFrom.joinToString(", ")}", Modifier.identity(), fontSize = 11.sp, color = Tech.Muted)
             row.reason?.let { Text(it, fontSize = 11.sp, color = if (row.sweepable && !row.on || row.limited) Tech.Caution else Tech.Muted) }
@@ -144,7 +143,7 @@ internal fun planRowSize(row: PlanNetwork): String = when {
 @Composable private fun PlanTag(text: String) {
     // The tag's edge is in the text colour in high contrast, like the other chips on the page.
     val edge = if (Appearance.palette.highContrast) Tech.Ink else Tech.Edge
-    Text(text, Modifier.border(1.dp, edge, Tech.Control).padding(horizontal = 6.dp, vertical = 1.dp), fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = .6.sp, fontWeight = FontWeight.Bold, color = Tech.Muted, maxLines = 1)
+    Text(text, Modifier.border(1.dp, edge, Tech.Control).padding(horizontal = 6.dp, vertical = 1.dp), fontFamily = Tech.Mono, fontSize = 9.sp, letterSpacing = .6.sp, fontWeight = FontWeight.Bold, color = Tech.Muted, maxLines = 1)
 }
 
 /** The tick box of the plan: the same cut-corner square as [TechCheck], without a label, so the whole row can be the label. */

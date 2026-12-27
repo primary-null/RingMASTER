@@ -102,6 +102,7 @@ import local.ringleader.core.connectionKindLabel
 import local.ringleader.core.sessionOpen
 import local.ringleader.core.completeServerAddress
 import local.ringleader.core.canonicalOptionalPin
+import local.ringleader.core.secretPasteWarning
 import local.ringleader.core.ProbedCertificate
 import local.ringleader.core.ProfileDraft
 import local.ringleader.core.forgetCertificateQuestion
@@ -267,8 +268,8 @@ private val ConnectPanelWidth = 520.dp
     Spacer(Modifier.height(8.dp))
     SectionLabel("Quick start")
     val steps = listOf(
-        Triple("01", "SIGN IN", "Password · your Proxmox VE user, for example root@pam, with a two-factor code if the account uses one.\nAPI token · PVE: Datacenter → Permissions → API Tokens → Add. PDM: Configuration → Access Control → API Token.\nThe token ID looks like user@realm!name; copy the secret once, it is shown only at creation."),
-        Triple("02", "GRANT ACCESS", "Read-only fleet view · PVEAuditor on /.\nPower and snapshots · add VM.PowerMgmt and VM.Snapshot where you want them.\nWith privilege separation on, the token needs its own permissions."),
+        Triple("01", "SIGN IN", "Password · your Proxmox VE or PDM user, for example root@pam, with a two-factor code if the account uses one.\nAPI token · PVE: Datacenter → Permissions → API Tokens → Add. PDM: Configuration → Access Control → API Tokens → Add.\nThe token ID looks like user@realm!name; copy the secret once, it is shown only at creation."),
+        Triple("02", "GRANT ACCESS", "Read-only fleet view · PVE: PVEAuditor on /. PDM: Auditor on /resource.\nPower and snapshots · add VM.PowerMgmt and VM.Snapshot where you want them.\nA PDM token, and a PVE token with privilege separation, needs its own permissions."),
         Triple("03", "PIN THE CERTIFICATE", "Self-signed servers · on the node run\nopenssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256\nand paste the fingerprint; the whole output line is fine. Use pveproxy-ssl.pem if a custom certificate is installed."),
     )
     steps.forEach { (n, title, body) ->
@@ -367,8 +368,8 @@ private val ConnectPanelWidth = 520.dp
     Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().bringIntoViewRequester(reveal), verticalArrangement = Arrangement.spacedBy(Tech.Space8)) {
         SectionLabel(if (deskState.profiles.any { it.id == draft.id }) "Edit profile" else "New profile")
         var passwordMode by remember(draft.id) { mutableStateOf(draft.tokenId.isNotEmpty() && !draft.tokenId.contains('!')) }
-        KindChoice(draft.kind) { if (it == PDM_KIND) passwordMode = false; desk.updateDraft(draft.displayName, draft.origin, draft.tokenId, draft.sha256Pin, it) }
-        if (draft.kind == DIRECT_PVE_KIND) AuthChoice(passwordMode) { chosen ->
+        KindChoice(draft.kind) { desk.updateDraft(draft.displayName, draft.origin, draft.tokenId, draft.sha256Pin, it) }
+        AuthChoice(passwordMode) { chosen ->
             passwordMode = chosen
             if (chosen) {
                 val next = passwordUserAfterSwitch(draft.tokenId)
@@ -377,7 +378,7 @@ private val ConnectPanelWidth = 520.dp
         }
         CompactDeskField(draft.displayName, { desk.updateDraft(it, draft.origin, draft.tokenId, draft.sha256Pin) }, "Display name", identity = true)
         CompactDeskField(draft.origin, { desk.updateDraft(draft.displayName, it, draft.tokenId, draft.sha256Pin) }, "Server address", originHint(draft.kind), identity = true)
-        CompactDeskField(draft.tokenId, { desk.updateDraft(draft.displayName, draft.origin, it, draft.sha256Pin) }, if (passwordMode) "User · user@realm, for example root@pam" else "API token ID · user@realm!token", identity = true, passwordUser = passwordMode && draft.kind == DIRECT_PVE_KIND)
+        CompactDeskField(draft.tokenId, { desk.updateDraft(draft.displayName, draft.origin, it, draft.sha256Pin) }, if (passwordMode) userLabel(draft.kind) else "API token ID · user@realm!token", identity = true, passwordUser = passwordMode)
         CompactDeskField(draft.sha256Pin, { desk.updateDraft(draft.displayName, draft.origin, draft.tokenId, it) }, "Trusted certificate SHA-256 · optional")
         EditorCertificateCheck(draft, desk)
         Text("Passwords and token secrets are not part of a profile; you enter them when you connect. Saving a different server, user, token ID, certificate pin, or connection kind on the connection in use disconnects that session.", style = MaterialTheme.typography.bodySmall, color = Tech.Muted)
@@ -388,12 +389,7 @@ private val ConnectPanelWidth = 520.dp
         deskState.formError?.let { Text(it, color = Tech.Red, fontSize = 12.sp, fontFamily = Tech.Mono) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Tech.Space12), verticalArrangement = Arrangement.spacedBy(Tech.Space8)) {
             TechAction("Save profile", active = true) {
-                val login = passwordMode && draft.kind == DIRECT_PVE_KIND
-                if (login) {
-                    val completed = completeLoginUser(draft.tokenId)
-                    if (completed != draft.tokenId) desk.updateDraft(draft.displayName, draft.origin, completed, draft.sha256Pin)
-                }
-                desk.saveDraft(passwordLogin = login)
+                desk.saveDraft(passwordLogin = passwordMode)
             }
             TechAction("Cancel", onClick = desk::cancelEdit)
         }
@@ -645,12 +641,11 @@ private fun rememberHelp(vaultName: String): String = when {
     var address by remember { mutableStateOf(start.address) }
     var tokenId by remember { mutableStateOf(desk.manualForm.tokenId) }
     // The first start keeps API token. Password mode fills the usual user; the choice itself is the only thing remembered.
-    var passwordChoice by remember { mutableStateOf(motion.option(DESK_PASSWORD_MODE, false)) }
-    var user by remember { mutableStateOf(desk.manualForm.user.ifBlank { if (passwordChoice) DEFAULT_PASSWORD_USER else "" }) }
+    var passwordMode by remember { mutableStateOf(motion.option(DESK_PASSWORD_MODE, false)) }
+    var user by remember { mutableStateOf(desk.manualForm.user.ifBlank { if (passwordMode) DEFAULT_PASSWORD_USER else "" }) }
     var otp by remember(deskState.secretGeneration) { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(start.kind) }
-    val passwordMode = passwordChoice && kind == DIRECT_PVE_KIND
     androidx.compose.runtime.SideEffect { desk.manualForm = ManualForm(address, tokenId, user, kind) }
     // An edit permanently invalidates this scan offer, even if the address is later restored, and the window forgets the pick (so
     // leaving the Desk and coming back cannot bring the offer back). Timed from the pick, not from this composition.
@@ -715,21 +710,20 @@ private fun rememberHelp(vaultName: String): String = when {
                 Text(if (anyOpen) "Opens beside the open connection · secrets stay in memory" else "Connect without saving a profile · secrets stay in memory", fontSize = 11.sp, lineHeight = 15.sp, color = Tech.Muted, fontFamily = Tech.Mono)
             }
             KindChoice(kind) { if (kind != it) { scanValid = false; scanOffer.invalidate(); manualOffer = null; fingerprint = ""; onScannedEnded() }; kind = it }
-            if (kind == DIRECT_PVE_KIND) AuthChoice(passwordMode) { chosen ->
-                passwordChoice = chosen
+            AuthChoice(passwordMode) { chosen ->
+                passwordMode = chosen
                 motion.put(DESK_PASSWORD_MODE, chosen)
                 if (chosen) user = passwordUserAfterSwitch(tokenId.ifBlank { user })
             }
-            val login = passwordMode && kind == DIRECT_PVE_KIND
             val canConnect = address.isNotBlank() && (if (passwordMode) user else tokenId).isNotBlank() && deskState.manualSecretPresent
             val connect: (Boolean, Boolean) -> Unit = { approve, normalTls ->
                 if (observed != null && currentOffer.current(address, kind) == null) {
                     scanExpired = true; scanValid = false
                 } else if (canConnect) {
-                    val completed = if (login) completeLoginUser(user) else tokenId
-                    if (login && completed != user) user = completed
-                    val opened = desk.connectManual(address, if (login) completed else tokenId, fingerprint, kind,
-                            otp = if (passwordMode) otp.ifBlank { null } else null, passwordLogin = login,
+                    val completed = if (passwordMode) completeLoginUser(user) else tokenId
+                    if (passwordMode && completed != user) user = completed
+                    val opened = desk.connectManual(address, if (passwordMode) completed else tokenId, fingerprint, kind,
+                            otp = if (passwordMode) otp.ifBlank { null } else null, passwordLogin = passwordMode,
                             observed = if (normalTls) null else observed, approval = if (approve) trust else null)
                     trustRevision++
                     if (opened) { onScannedEnded(); onOpenWorkspace() }
@@ -750,7 +744,7 @@ private fun rememberHelp(vaultName: String): String = when {
                 address = it
             }, "Server address", identity = true)
             if (passwordMode) {
-                CompactDeskField(user, { user = it.trim() }, "User · user@realm, for example root@pam", identity = true, passwordUser = true)
+                CompactDeskField(user, { user = it.trim() }, userLabel(kind), identity = true, passwordUser = true)
                 SecretField(deskState.secretGeneration, "Password", onSubmit = submit, capsLock = true) { desk.setManualSecret(it) }
                 CompactDeskField(otp, { otp = it.filter { c -> !c.isWhitespace() }.take(64) }, "Two-factor code · only if the account uses one", onSubmit = submit)
             } else {
@@ -813,7 +807,7 @@ private fun rememberHelp(vaultName: String): String = when {
     }
 }
 
-/** Direct PVE only: sign in with an API token or with a user name and password. */
+/** Proxmox VE and PDM: sign in with an API token or with a user name and password. */
 @Composable private fun AuthChoice(password: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 28.dp).height(IntrinsicSize.Min).clip(Tech.Control).border(1.dp, Tech.Edge, Tech.Control)) {
         KindSegment("API token", !password, Modifier.weight(1f)) { onChange(false) }
@@ -848,6 +842,8 @@ private fun rememberHelp(vaultName: String): String = when {
         Text(label.uppercase(), Modifier.padding(vertical = 3.dp), fontFamily = Tech.Mono, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.6.sp, color = if (selected) Tech.Amber else Tech.Ink)
     }
 }
+
+private fun userLabel(kind: String) = "User · user@realm, for example root@pam" + if (kind == PDM_KIND) " or name@pdm" else ""
 
 private fun originHint(kind: String) = if (kind == PDM_KIND) "https://pdm.example.test:8443" else "https://pve.example.test:8006"
 
@@ -901,13 +897,15 @@ internal fun submitOnEnter(event: KeyEvent, onSubmit: (() -> Unit)?): Boolean {
                         },
                     singleLine = true,
                     visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
-                    textStyle = TextStyle(color = Tech.Ink, fontSize = 12.sp),
+                    textStyle = TextStyle(color = Tech.Ink, fontSize = 12.sp, fontFamily = Tech.Sans),
                     cursorBrush = SolidColor(Tech.Amber),
                     interactionSource = interaction,
                 )
             }
             if (!showcase) SecretToggle(if (revealed) "Hide" else "Show") { revealed = !revealed }
         }
+        // Only password fields watch Caps Lock, so it also says which kind of secret this is.
+        secretPasteWarning(value, password = capsLock)?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Tech.Caution) }
         if (capsLock && focused && caps) Text("Caps Lock is on", fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Caution)
     }
 }

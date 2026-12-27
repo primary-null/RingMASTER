@@ -91,3 +91,23 @@ serde_json (1.0.157)
   Copyright the serde_json contributors.
   License: MIT OR Apache-2.0.
   https://github.com/serde-rs/json
+
+Fonts (Settings > Appearance > Fonts)
+  Inter. Copyright 2020 The Inter Project Authors.
+    https://github.com/rsms/inter
+  JetBrains Mono. Copyright 2020 The JetBrains Mono Project Authors.
+    https://github.com/JetBrains/JetBrainsMono
+  Manrope. Copyright 2018 The Manrope Project Authors.
+    https://github.com/googlefonts/manrope
+  Roboto. Copyright 2011 The Roboto Project Authors.
+    https://github.com/googlefonts/roboto-classic
+  Fira Code. Copyright 2014-2020 The Fira Code Project Authors.
+    https://github.com/tonsky/FiraCode
+  IBM Plex Sans and IBM Plex Mono. Copyright 2017 IBM Corp. with
+    Reserved Font Name "Plex". Unmodified.
+    https://github.com/IBM/plex
+  License: SIL Open Font License 1.1. The full text for each font is in
+  the fonts folder inside the app's own jar (<font>-OFL.txt).
+  Except for IBM Plex, the files are single weights made from the
+  variable fonts, without ligatures and hinting.
+  https://openfontlicense.org

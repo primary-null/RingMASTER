@@ -286,7 +286,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
                                 Text(name, Modifier.identity(), fontSize=Tech.Body, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 Text(if (name == hit.kind.label) "No page title" else hit.kind.label, fontSize=Tech.Label, color=Tech.Muted)
                             }
-                            Text(if (hit.secure) "TLS" else "HTTP", fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=if (hit.secure) Tech.Green else Tech.Muted, modifier=Modifier.width(40.dp))
+                            Text(if (hit.secure) "TLS" else "HTTP", fontFamily=Tech.Mono, fontSize=Tech.Label, color=if (hit.secure) Tech.Green else Tech.Muted, modifier=Modifier.width(40.dp))
                             ScanAddress(hit, links, web)
                             // The browser belongs to the computer the window is on, so a window shown in a browser has no Open.
                             if (!web) HelpTip("Open ${hit.origin} in your browser", identity=true) { MiniAction("Open") { links.open(hit.origin) } }
@@ -339,7 +339,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
 /** The networks of the last scan as chips: where each came from, the real network when only part of it was swept, and how far it is. */
 @Composable private fun ScanNetworkChips(p: NetworkProgress, running: Boolean) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(Tech.Space8), verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text("NETWORKS", fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Muted, modifier=Modifier.align(androidx.compose.ui.Alignment.CenterVertically))
+        Text("NETWORKS", fontFamily=Tech.Mono, fontSize=Tech.Label, color=Tech.Muted, modifier=Modifier.align(androidx.compose.ui.Alignment.CenterVertically))
         p.plan.networks.forEach { n ->
             val swept = n.cidr != null
             val tally = p.tallies.firstOrNull { it.id == (n.cidr ?: n.source.name) }
@@ -359,8 +359,8 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
                 Column(Modifier.border(1.dp, scanChipEdge(swept, Appearance.palette.highContrast), Tech.Control).semantics(mergeDescendants = true) { contentDescription = if (Appearance.showcase) "Network" else tooltip }) {
                     Row(Modifier.padding(horizontal=10.dp, vertical=4.dp), verticalAlignment=androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         Text(scanInterfaceLabel(n.source.name), Modifier.identity(), fontSize=Tech.Label, color=if (swept) Tech.Ink else Tech.Muted)
-                        Text(if (swept) (if (cut) "${n.cidr} of ${n.realCidr}" else n.cidr.orEmpty()) else n.reason.orEmpty().lowercase(), Modifier.identity(), fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Muted)
-                        progress?.let { Text(it, fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Muted) }
+                        Text(if (swept) (if (cut) "${n.cidr} of ${n.realCidr}" else n.cidr.orEmpty()) else n.reason.orEmpty().lowercase(), Modifier.identity(), fontFamily=Tech.Mono, fontSize=Tech.Label, color=Tech.Muted)
+                        progress?.let { Text(it, fontFamily=Tech.Mono, fontSize=Tech.Label, color=Tech.Muted) }
                     }
                     if (swept && tally != null) {
                         val target = if (done) 1f else if (tally.total == 0) 0f else tally.scanned.toFloat() / tally.total
@@ -385,7 +385,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
 @Composable private fun KindGlyph(kind: ScanKind, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(kind.tint.copy(alpha=.14f), Tech.Control).border(1.dp, kind.tint.copy(alpha=.6f), Tech.Control),
         contentAlignment=androidx.compose.ui.Alignment.Center) {
-        Text(kind.short, fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=if (size < 36.dp) 9.sp else 11.sp,
+        Text(kind.short, fontFamily=Tech.Mono, fontSize=if (size < 36.dp) 9.sp else 11.sp,
             fontWeight=androidx.compose.ui.text.font.FontWeight.Bold, color=kind.tint)
     }
 }
@@ -403,7 +403,7 @@ private val SCAN_ADDRESS_MIN = 148.dp
  */
 @Composable private fun ScanAddress(hit: ScanHit, links: ScanLinkActions, web: Boolean) {
     val address = "${hit.ip}:${hit.port}"
-    val mono = androidx.compose.ui.text.font.FontFamily.Monospace
+    val mono = Tech.Mono
     val ellipsis = androidx.compose.ui.text.style.TextOverflow.Ellipsis
     // The reserved width grows with the text size, so the longest address still fits and the actions stay in line at 150 %.
     val reserved = SCAN_ADDRESS_MIN * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
@@ -445,7 +445,7 @@ private val SCAN_ADDRESS_MIN = 148.dp
             KindGlyph(hit.kind, 40.dp)
             Column(Modifier.weight(1f)) {
                 Text(scanHostname(hit), Modifier.identity(), fontSize=Tech.Section, fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text("${hit.ip}:${hit.port}  ·  ${hit.kind.label}", Modifier.identity(), fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Muted, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("${hit.ip}:${hit.port}  ·  ${hit.kind.label}", Modifier.identity(), fontFamily=Tech.Mono, fontSize=Tech.Label, color=Tech.Muted, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             if (device.saved.saved) HelpTip(savedTagHelp(device.saved), identity=true) { StatusTag("Saved", true) }
         }
@@ -458,7 +458,7 @@ private val SCAN_ADDRESS_MIN = 148.dp
                 HelpTip(if (fp == null) "No certificate was observed on this port." else "Unverified. Compare with the server's own fingerprint (node > System > Certificates) before trusting it.") {
                     Text(if (fp == null) "No certificate" else "SHA-256  " + (if (expanded) fp else fp.take(23) + "…"),
                         Modifier.clickable(enabled=fp != null) { expanded = !expanded }.identity(),
-                        fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace, fontSize=Tech.Label, color=Tech.Ink.dimmed(.85f))
+                        fontFamily=Tech.Mono, fontSize=Tech.Label, color=Tech.Ink.dimmed(.85f))
                 }
                 Text(certificateNote(hit), Modifier.identity(), fontSize=11.sp, color=if ((hit.notAfter ?: Long.MAX_VALUE) < System.currentTimeMillis()) Tech.Caution else Tech.Muted,
                     maxLines=2, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)

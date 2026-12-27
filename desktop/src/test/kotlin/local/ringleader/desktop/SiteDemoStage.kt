@@ -103,7 +103,7 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         Column {
             Row(Modifier.fillMaxWidth().background(Tech.Raised).height(32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                Text("RingMASTER", Modifier.weight(1f), color = Tech.Amber)
+                WordmarkView(Wordmark.HatTip); Spacer(Modifier.weight(1f))
                 WindowControl(WindowGlyph.Minimize) {}; WindowControl(WindowGlyph.Maximize) {}; WindowControl(WindowGlyph.Close) {}
             }
             Row(Modifier.weight(1f)) {

@@ -167,7 +167,7 @@ class ReadmeClipsTest {
                         Surface(Modifier.fillMaxSize(), color = Tech.Canvas, contentColor = Tech.Ink) { Column {
                             Row(Modifier.fillMaxWidth().background(Tech.Raised).height(32.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                Text("RingMASTER", Modifier.weight(1f), color = Tech.Amber)
+                                WordmarkView(Wordmark.HatTip); Spacer(Modifier.weight(1f))
                                 WindowControl("—") {}; WindowControl("□") {}; WindowControl("×") {}
                             }
                             Row(Modifier.weight(1f)) {

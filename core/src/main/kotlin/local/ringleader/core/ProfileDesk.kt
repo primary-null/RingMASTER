@@ -44,12 +44,12 @@ data class DeskState(
 
 /**
  * The Password / API token choice must agree with the id: an API token ID has a '!', a user does not.
- * Returns the message to show when they disagree, or null. Only direct PVE has the choice.
+ * Returns the message to show when they disagree, or null. Proxmox VE and PDM both have the choice.
  */
-fun authChoiceMismatch(passwordLogin: Boolean, identity: String, kind: String): String? {
+fun authChoiceMismatch(passwordLogin: Boolean, identity: String): String? {
     val id = identity.trim()
     return when {
-        kind != DIRECT_PVE_KIND || id.isEmpty() -> null
+        id.isEmpty() -> null
         passwordLogin && '!' in id -> "Password is selected, but this is an API token ID. Enter a user such as root@pam, or choose API token."
         !passwordLogin && '!' !in id -> "API token is selected, but this is a user. Enter a token ID such as root@pam!monitor, or choose Password."
         else -> null
@@ -83,7 +83,7 @@ fun passwordUserAfterSwitch(field: String): String {
 }
 
 /**
- * A direct-PVE password user with no realm signs in on Linux PAM, the Proxmox default.
+ * A password user with no realm signs in on Linux PAM, the Proxmox default.
  * Blank stays blank. A value that contains '!' is left for [authChoiceMismatch].
  * [Connection] rejects a user without '@', so callers complete the name before building one.
  */
@@ -236,7 +236,7 @@ class ProfileDesk(
         onWorkspace(workspace.state.value)
         if (refuseBlocked()) return false
         var draft = mutableState.value.draft
-        if (passwordLogin == true && draft.kind == DIRECT_PVE_KIND) {
+        if (passwordLogin == true) {
             val completed = completeLoginUser(draft.tokenId)
             if (completed != draft.tokenId) {
                 draft = draft.copy(tokenId = completed)
@@ -252,7 +252,7 @@ class ProfileDesk(
             mutableState.update { it.copy(formError = e.message) }
             return false
         }
-        passwordLogin?.let { authChoiceMismatch(it, profile.tokenId, profile.kind) }?.let { message ->
+        passwordLogin?.let { authChoiceMismatch(it, profile.tokenId) }?.let { message ->
             mutableState.update { it.copy(formError = message) }
             return false
         }
@@ -615,8 +615,8 @@ class ProfileDesk(
     fun connectManual(address: String, tokenId: String, pin: String, kind: String = DIRECT_PVE_KIND, otp: String? = null,
                       passwordLogin: Boolean? = null, observed: String? = null, approval: ManualTrust? = null): Boolean {
         onWorkspace(workspace.state.value)
-        val identity = if (passwordLogin == true && kind == DIRECT_PVE_KIND) completeLoginUser(tokenId) else tokenId.trim()
-        passwordLogin?.let { authChoiceMismatch(it, identity, kind) }?.let { message ->
+        val identity = if (passwordLogin == true) completeLoginUser(tokenId) else tokenId.trim()
+        passwordLogin?.let { authChoiceMismatch(it, identity) }?.let { message ->
             mutableState.update { it.copy(formError = message) }; return false
         }
         val chars = manualSecret?.copyOf() ?: CharArray(0)

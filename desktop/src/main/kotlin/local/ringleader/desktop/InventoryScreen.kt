@@ -27,7 +27,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +60,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         border = BorderStroke(1.dp, if (enabled) Tech.Red else Tech.Edge),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Red),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(label.uppercase(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
+        Text(label.uppercase(), fontFamily = Tech.Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
     }
 }
 
@@ -732,7 +731,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                 ActivityStatusTag(guest.status.ifBlank { "unknown" }, guest.status == "running", guest.resource, anchor = TagAnchor(guest.resource))
             }
             Text(listOfNotNull("${guest.kind.uppercase()} ${guest.id}", guest.node.ifBlank { "unknown node" }, guest.scope.takeIf { it.isNotEmpty() }?.let { "PDM remote $it" }).joinToString("  ·  "),
-                Modifier.identity(), fontFamily = FontFamily.Monospace, fontSize = Tech.Label, color = Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Modifier.identity(), fontFamily = Tech.Mono, fontSize = Tech.Label, color = Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // Wraps: with Console the five actions are wider than the panel (340 units, 400 on a wide window), and Close was squeezed to "CL".
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 if (state.kind != PDM_KIND && guest.scope.isEmpty()) MiniAction("Open details", primary = true, onClick = onOpenDetails)
@@ -985,7 +984,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             FactLine("Root filesystem", "${bytes(live.rootUsedBytes)} / ${bytes(live.rootTotalBytes)}")
             FactLine("Uptime", uptime(live.uptimeSeconds))
             live.pveVersion?.let { FactLine("PVE version", it) }
-            Text("UPDATED ${timestamp(state.nodeStatusUpdatedAt)}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Tech.Muted)
+            Text("UPDATED ${timestamp(state.nodeStatusUpdatedAt)}", fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
         }
         HorizontalDivider(color = Tech.Edge)
         NodeToolsPanel(state, workspace, member.name)
@@ -1015,15 +1014,15 @@ private fun guestLockMark(guest: Guest): GuestMark? {
     }
     state.powerNotice?.let { Text(it, color = Tech.Caution, fontSize = Tech.Label) }
     outcome?.let {
-        Text("${powerActionTitle(it.action)} · ${powerPhaseLabel(it)}", fontFamily = FontFamily.Monospace, fontSize = Tech.Label, color = Tech.Ink)
+        Text("${powerActionTitle(it.action)} · ${powerPhaseLabel(it)}", fontFamily = Tech.Mono, fontSize = Tech.Label, color = Tech.Ink)
         if (it.detail != powerPhaseLabel(it)) Text(it.detail, color = Tech.Muted, fontSize = Tech.Label)
         Text("The outcome stays in Activity if you select another guest.", color = Tech.Muted, fontSize = 11.sp)
     }
 }
 
 @Composable private fun MetricValue(label: String, value: String) {
-    Text(label, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Tech.Muted)
-    Text(value, fontFamily = FontFamily.Monospace, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+    Text(label, fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
+    Text(value, fontFamily = Tech.Mono, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /** Dense label/value row for the node inspector. */
@@ -1037,7 +1036,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
 @Composable private fun InspectorLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tech.Space8)) {
         Text(label, modifier = Modifier.width(IntrinsicSize.Max), fontSize = Tech.Label, color = Tech.Muted, softWrap = false)
-        Text(value, modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = Tech.Label,
+        Text(value, modifier = Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = Tech.Label,
             textAlign = TextAlign.End, softWrap = true, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }

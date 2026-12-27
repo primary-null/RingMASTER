@@ -378,7 +378,7 @@ class PdmFleetTest {
         }
         fixture(status = 401) { address, pin, _, _ ->
             Connection(address, token, secret, pin, PDM_KIND).use { connection ->
-                assertFailsWith<SessionExpiredException> { PdmClient().read(connection) }
+                assertEquals(PDM_TOKEN_REFUSED, assertFailsWith<LoginRefusedException> { PdmClient().read(connection) }.message)
             }
         }
         fixture(status = 403) { address, pin, _, _ ->

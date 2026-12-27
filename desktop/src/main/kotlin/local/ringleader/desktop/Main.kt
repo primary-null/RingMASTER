@@ -86,6 +86,8 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
     var reduce by remember { mutableStateOf(preferences.read()) }
     var settings by remember { mutableStateOf(false) }
     var preferenceError by remember { mutableStateOf(false) }
+    // Outside the window: a hidden window draws no frames, and the name changes while it is hidden.
+    val wordmark = rememberWordmark(resident?.windowVisible ?: true)
     Window(onCloseRequest = closeWindow, visible = resident?.windowVisible ?: true, title = WindowTitle.text, icon = AppIcon.large, onPreviewKeyEvent = { desktopShortcuts?.invoke(it) ?: false },
         // Compose's own undecorated resizer is off (zero thickness): WindowResizeFrame below is the only resizer.
         decoration = WindowDecoration.Undecorated(0.dp), resizable = true, state = windowState) {
@@ -173,7 +175,7 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
             close = closeWindow,
             quit = quitApp,
         )) }
-        MaterialTheme(colorScheme = ringColors) { CompositionLocalProvider(LocalResident provides resident, LocalReduceMotion provides reduce, LocalSetReduceMotion provides { value -> preferences.write(value); reduce=value }) { ThemeCrossfade(Modifier.fillMaxSize()) {  // theme changes crossfade the whole window
+        MaterialTheme(colorScheme = ringColors, typography = ringTypography) { CompositionLocalProvider(LocalResident provides resident, LocalReduceMotion provides reduce, LocalSetReduceMotion provides { value -> preferences.write(value); reduce=value }) { ThemeCrossfade(Modifier.fillMaxSize()) {  // theme changes crossfade the whole window
             val base = androidx.compose.ui.platform.LocalDensity.current
             val composeChrome = native == null
             val fitted = native
@@ -227,7 +229,7 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
                             Row(drag, verticalAlignment = Alignment.CenterVertically) {
                                 androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("RingMASTER", color = Tech.Amber)
+                                WordmarkView(wordmark)
                             }
                             Box(Modifier.onGloballyPositioned { minimizeRect = it.frameRect() }) {
                                 WindowControl(WindowGlyph.Minimize) { windowState.isMinimized=true }
@@ -265,11 +267,11 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     val reduceMotion = if (host.web) webReduceMotion else LocalReduceMotion.current
     val setReduceMotion = if (host.web) { value: Boolean -> motionPreferences.write(value); webReduceMotion = value } else LocalSetReduceMotion.current
     CompositionLocalProvider(LocalAppHost provides host, LocalReduceMotion provides reduceMotion, LocalSetReduceMotion provides setReduceMotion, LocalImmersive provides immersiveState, LocalModalStack provides modalStack) { SessionClipboardScope {
-    MaterialTheme(colorScheme = ringColors) {
+    MaterialTheme(colorScheme = ringColors, typography = ringTypography) {
     val base = androidx.compose.ui.platform.LocalDensity.current
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(if(host.web) base.density * Appearance.uiScale else base.density, if (host.web) base.fontScale * Appearance.textScale else base.fontScale)) {
     // The motion system (tier, tokens, operating-system preference, the spark overlay) wraps the desktop app.
-    if (!host.web) ProvideMotionSystem { RingLeader(host, minimized || hidden, focused, hidden) } else ThemeCrossfade(Modifier.fillMaxSize()) { BackdropHost { Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Ink) { Column { if (!immersiveState.active) Row(Modifier.fillMaxWidth().background(Tech.Raised).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text("RingMASTER / Browser", color = Tech.Amber, fontSize = 11.sp) }; Box(Modifier.weight(1f)) { RingLeader(host, minimized, focused) } } } } }
+    if (!host.web) ProvideMotionSystem { RingLeader(host, minimized || hidden, focused, hidden) } else ThemeCrossfade(Modifier.fillMaxSize()) { BackdropHost { Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Ink) { Column { if (!immersiveState.active) Row(Modifier.fillMaxWidth().background(Tech.Raised).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); WordmarkView(rememberWordmark(true), capitals = 9.sp); Text(" / Browser", color = Tech.Muted, fontSize = 11.sp) }; Box(Modifier.weight(1f)) { RingLeader(host, minimized, focused) } } } } }
     } } } }
 }
 

@@ -99,7 +99,7 @@ class ConnectionProfilesTest {
                 profileJson(pin = pin.uppercase()),
                 profileJson(pin = pin.chunked(2).joinToString(":")),
                 profileJson(tokenId = "nope"),
-                profileJson(tokenId = "user@realm", kind = PDM_KIND),
+                profileJson(tokenId = "user", kind = PDM_KIND),
                 profileJson(kind = "other"),
             ).forEach { payload ->
                 Files.writeString(file, payload)

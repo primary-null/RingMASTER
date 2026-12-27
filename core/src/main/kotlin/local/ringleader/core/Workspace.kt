@@ -41,7 +41,7 @@ class Connection(
     init {
         require(kind == DIRECT_PVE_KIND || kind == PDM_KIND) { "Choose a direct Proxmox VE or PDM connection." }
         validateIdentity(tokenId, kind)
-        require(secret.isNotBlank() && secret.none { it == '\r' || it == '\n' }) { if (passwordLogin) "Enter the password." else "Enter the API token secret." }
+        requireSecret(secret, passwordLogin)
         require(this.fingerprint.isEmpty() || this.fingerprint.matches(sha256PinPattern)) { "Use a 64-digit SHA-256 certificate fingerprint." }
     }
     fun <T> withSecret(action: (String) -> T): T {

@@ -278,7 +278,7 @@ private fun MetricInteractivePlot(
     val fontScale = density.fontScale.coerceIn(1f, 1.5f)
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val axisColor = MetricColors.axis
-    val labelStyle = remember(axisColor) { TextStyle(fontSize = 9.sp, fontFamily = Tech.Mono, color = axisColor) }
+    val labelStyle = remember(axisColor, Tech.Mono) { TextStyle(fontSize = 9.sp, fontFamily = Tech.Mono, color = axisColor) }
     val gutterPx = remember(axis, density, labelStyle) {
         measureYAxisGutter(
             axis = axis,

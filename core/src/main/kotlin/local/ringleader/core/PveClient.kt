@@ -105,21 +105,6 @@ fun parseDetails(guest: Guest, body: String): GuestDetails {
 internal val tokenIdPattern = Regex("[^\\s=]+@[^\\s=!]+![^\\s=]+")
 internal val sha256PinPattern = Regex("[0-9a-f]{64}")
 
-/**
- * Authorization value for one connection kind.
- * Direct PVE separates the secret with `=`. PDM separates it with `:` and does not rewrite the secret.
- */
-fun authorizationHeader(kind: String, tokenId: String, secret: String): String {
-    require(kind == DIRECT_PVE_KIND || kind == PDM_KIND) { "Choose a direct Proxmox VE or PDM connection." }
-    require(tokenId.matches(tokenIdPattern)) { "Use a token ID in user@realm!token form." }
-    require(secret.isNotBlank() && secret.none { it == '\r' || it == '\n' }) { "Enter the API token secret." }
-    if (kind == PDM_KIND) require(!tokenId.contains(':')) { "A PDM token ID cannot contain a colon." }
-    return when (kind) {
-        DIRECT_PVE_KIND -> "PVEAPIToken=$tokenId=$secret"
-        else -> "PDMAPIToken=$tokenId:$secret"
-    }
-}
-
 /** Length 2..32, no whitespace, slash, or control character. This is a client bound, not a copy of SAFE_ID_REGEX. */
 fun pdmScopeOrNull(value: String): String? {
     if (value.length !in 2..32) return null
@@ -569,7 +554,16 @@ internal class ProxmoxTransport(
 
     fun pdm(address: String, tokenId: String, secret: String, fingerprint: String, path: String): String {
         require(isAllowedPdmReadPath(path) || isPdmMetricPath(path)) { "A PDM request cannot use a direct Proxmox VE path." }
+        // A user has no secret to send with each read; only the connection below keeps the ticket.
+        require('!' in tokenId) { "Use a token ID in user@realm!token form." }
         return exchange(address, tokenId, secret, fingerprint, path, null, PDM_KIND)
+    }
+
+    /** One PDM read with the connection's own token or ticket. Always a GET. */
+    fun pdm(connection: Connection, path: String): String {
+        requirePdmRequest(connection)
+        require(isAllowedPdmReadPath(path) || isPdmMetricPath(path)) { "A PDM request cannot use a direct Proxmox VE path." }
+        return connection.withSecret { exchange(connection.address, connection.tokenId, it, connection.fingerprint, path, null, PDM_KIND, auth = connection) }
     }
 
     /** Storage-only bounded, one-shot transport. Never replays authorization or follows a redirect. */
@@ -664,7 +658,7 @@ internal class ProxmoxTransport(
             val header = if (auth?.passwordLogin == true) null else authorizationHeader(kind, tokenId, secret)
             val origin = serverOrigin(address)
             validateIdentity(tokenId, DIRECT_PVE_KIND)
-            require(secret.isNotBlank() && secret.none { it == '\r' || it == '\n' }) { if ('!' !in tokenId) "Enter the password." else "Enter the API token secret." }
+            requireSecret(secret, password = '!' !in tokenId)
             pinnedSslContext(fingerprint) // A malformed pin is refused before any login or connection.
             val headers = linkedMapOf<String, String>()
             if (header != null) headers["Authorization"] = header

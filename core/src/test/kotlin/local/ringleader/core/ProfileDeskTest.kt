@@ -115,12 +115,12 @@ class ProfileDeskTest {
         } finally { desk.close(); workspace.close(); deleteParent(file) }
     }
 
-    @Test fun authChoiceOnlyAppliesToDirectPve() {
-        assertNull(authChoiceMismatch(false, "root@pam!t", DIRECT_PVE_KIND))
-        assertNull(authChoiceMismatch(true, "root@pam", DIRECT_PVE_KIND))
-        assertNull(authChoiceMismatch(true, "", DIRECT_PVE_KIND))
-        assertNull(authChoiceMismatch(false, "root@pam", PDM_KIND))
-        assertTrue(authChoiceMismatch(true, " root@pam!t ", DIRECT_PVE_KIND) != null)
+    @Test fun theAuthChoiceMustAgreeWithTheId() {
+        assertNull(authChoiceMismatch(false, "root@pam!t"))
+        assertNull(authChoiceMismatch(true, "root@pam"))
+        assertNull(authChoiceMismatch(true, ""))
+        assertTrue(authChoiceMismatch(false, "root@pam") != null)
+        assertTrue(authChoiceMismatch(true, " root@pam!t ") != null)
     }
 
     @Test fun manualConnectRefusesAPasswordOrTokenChoiceThatDisagreesWithTheId() = runTest {

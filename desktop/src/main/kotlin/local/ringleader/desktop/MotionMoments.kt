@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -382,7 +381,7 @@ internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages
                 }
             }
         }
-        Text(shown.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (inFlight) Tech.Caution else if (healthy) Tech.Green else Tech.Muted)
+        Text(shown.uppercase(), fontFamily = Tech.Mono, fontSize = 11.sp, color = if (inFlight) Tech.Caution else if (healthy) Tech.Green else Tech.Muted)
     }
 }
 

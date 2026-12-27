@@ -40,7 +40,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -145,10 +144,10 @@ import local.ringleader.core.writeOwnerOnlyText
                 Text(taskTypeName(log.task.type), Modifier.weight(1f), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 MiniAction("Close") { workspace.closeTaskLog() }
             }
-            Text("${log.task.subjectId.ifBlank { "—" }} · ${log.task.node}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${taskUserLabel(log.task.user)} · $absolute · $relative", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${log.task.subjectId.ifBlank { "—" }} · ${log.task.node}", fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${taskUserLabel(log.task.user)} · $absolute · $relative", fontFamily = Tech.Mono, fontSize = 11.sp, color = Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(elapsed + (progress?.takeIf { running }?.let { " · ${(it * 100f).toInt()}%" } ?: ""), Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = if (running) Tech.Caution else Tech.Ink, maxLines = 1)
+                Text(elapsed + (progress?.takeIf { running }?.let { " · ${(it * 100f).toInt()}%" } ?: ""), Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = 12.sp, color = if (running) Tech.Caution else Tech.Ink, maxLines = 1)
                 TechLogTag(log.status?.let { taskLogChip(it) } ?: "…", taskLogTint(log.status), Modifier.nudged(nudge))
             }
             Text(if (log.lines.isEmpty()) "" else log.error.orEmpty(), Modifier.height(16.dp), color = Tech.Red, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -165,13 +164,13 @@ import local.ringleader.core.writeOwnerOnlyText
                     },
                     Modifier.padding(12.dp),
                     color = if (log.error != null) Tech.Red else Tech.Muted,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = Tech.Mono,
                     fontSize = 12.sp,
                 )
             } else {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     taskLogDroppedText(log.dropped)?.let { notice ->
-                        item(key = "dropped") { Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = Tech.Caution, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+                        item(key = "dropped") { Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = Tech.Caution, fontFamily = Tech.Mono, fontSize = 11.sp) }
                     }
                     items(log.lines, key = { it.n }) { line -> LogLine(line) }
                     if (more) {
@@ -203,9 +202,9 @@ import local.ringleader.core.writeOwnerOnlyText
 }
 @Composable private fun LogLine(line: TaskLogLine) {
     Row(Modifier.fillMaxWidth().heightIn(min = 18.dp).padding(vertical = 1.dp), verticalAlignment = Alignment.Top) {
-        Text(line.n.toString(), Modifier.width(56.dp).padding(end = 8.dp), color = Tech.Muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.End, maxLines = 1)
+        Text(line.n.toString(), Modifier.width(56.dp).padding(end = 8.dp), color = Tech.Muted, fontFamily = Tech.Mono, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.End, maxLines = 1)
         SelectionContainer(Modifier.weight(1f)) {
-            Text(line.text.ifEmpty { " " }, Modifier.padding(end = 8.dp), color = taskLogLineColor(line.text), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(line.text.ifEmpty { " " }, Modifier.padding(end = 8.dp), color = taskLogLineColor(line.text), fontFamily = Tech.Mono, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
 }

@@ -311,7 +311,7 @@ class PveTicketTest {
             assertFailsWith<IllegalArgumentException> { Connection("https://example.org", id, secret, "", kind) }.message
         assertEquals("Use a user in user@realm form, for example root@pam.", error("bad"))
         assertEquals("Enter the password.", error("root@pam", "\n"))
-        assertEquals("PDM connections use API tokens.", error("root@pam", kind = PDM_KIND))
+        assertEquals("Use a user in user@realm form, for example root@pam or name@pdm.", error("root", kind = PDM_KIND))
         Connection("https://example.org", "root@pam", "password", "", otp = "123456").use {
             assertTrue(it.passwordLogin); assertEquals("Connection(redacted)", it.toString())
         }

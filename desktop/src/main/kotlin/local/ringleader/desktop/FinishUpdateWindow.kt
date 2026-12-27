@@ -81,7 +81,7 @@ internal fun finishUpdateWindow(
             LocalUpdateAnimationVisible provides !windowState.isMinimized,
             LocalDensity provides Density(density.density * Appearance.uiScale, density.fontScale * Appearance.textScale),
         ) {
-            MaterialTheme(colorScheme = ringColors) {
+            MaterialTheme(colorScheme = ringColors, typography = ringTypography) {
                 ProvideMotionSystem {
                     Column(Modifier.fillMaxSize().background(Tech.Canvas).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         UpdateProgressView(installed.version, prepared.offer, status, handingOff = active) {

@@ -258,7 +258,7 @@ fun MetricHeatmap(
     val palette = Appearance.palette
     val measurer = rememberTextMeasurer(cacheSize = 24)
     val axisColor = MetricColors.axis
-    val labelStyle = remember(axisColor) { TextStyle(fontSize = 9.sp, fontFamily = Tech.Mono, color = axisColor) }
+    val labelStyle = remember(axisColor, Tech.Mono) { TextStyle(fontSize = 9.sp, fontFamily = Tech.Mono, color = axisColor) }
 
     val from = view.from
     val to = view.to

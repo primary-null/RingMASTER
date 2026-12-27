@@ -5,7 +5,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,7 +23,7 @@ import local.ringleader.core.Guest
         SectionLabel("Local engine proof")
         Text("${guest.kind.uppercase()} ${guest.id} · ${guest.name.ifBlank { "Guest ${guest.id}" }}", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Text("Route ${guest.node} · ${guest.remote}",
-            fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tech.Muted)
+            fontFamily = Tech.Mono, fontSize = 12.sp, color = Tech.Muted)
         Text("This is a local keyboard echo inside RingMASTER. It is not a live console, shell, or guest display. Nothing is sent to the guest. The engine starts only when you ask, and the first start can download Chromium into your user cache.")
         val current = browser
         if (current == null) {

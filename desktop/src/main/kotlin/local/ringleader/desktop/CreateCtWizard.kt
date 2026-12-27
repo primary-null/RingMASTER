@@ -160,7 +160,7 @@ fun CreateCtWizard(
     }
     val ready = draft.node == session.node && errors.isEmpty() && preview.problem == null && safeFreezeCreate { freezeDraft(draft, context) } is FreezeResult.Ready
 
-    MaterialTheme(colorScheme = ringColors) {
+    MaterialTheme(colorScheme = ringColors, typography = ringTypography) {
         Box(modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalCreatePreviewScroll provides previewScroll) { CreateWizardFrame(
                 kind = NewGuestKind.Container,
