@@ -144,7 +144,7 @@ internal class RouteMemory {
 internal fun classifyFailure(error: String?): TickerFailure = when {
     error == null -> TickerFailure.Other
     error == CERTIFICATE_ERROR -> TickerFailure.Certificate
-    error == LOGIN_REFUSED || error == SESSION_REFUSED -> TickerFailure.SignIn
+    error == LOGIN_REFUSED || error == SESSION_REFUSED || isPdmSignInRefusal(error) -> TickerFailure.SignIn
     "could not be reached" in error -> TickerFailure.Unreachable
     else -> TickerFailure.Other
 }

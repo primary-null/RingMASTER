@@ -41,6 +41,7 @@ import local.ringleader.core.ForgetOnlyVault
 import local.ringleader.core.Guest
 import local.ringleader.core.InventoryGateway
 import local.ringleader.core.Overview
+import local.ringleader.core.PDM_KIND
 import local.ringleader.core.ProfileDesk
 import local.ringleader.core.ProfileStore
 import local.ringleader.core.RememberedProfiles
@@ -131,6 +132,80 @@ class SignInUiTest {
             bench.settle(scene)
             assertEquals("root@pam", field(scene, "User"), "a new profile's Password choice fills root@pam")
         } finally { Appearance.preview(false, showcase = false); scene.close(); bench.close() }
+    }
+
+    @Test fun pdmOffersAPasswordToo() = runBlocking {
+        val bench = Bench()
+        val scene = bench.scene(coroutineContext)
+        try {
+            bench.settle(scene)
+            clickText(scene, "PDM")
+            bench.settle(scene)
+            clickText(scene, "PASSWORD")
+            bench.settle(scene)
+            assertEquals("root@pam", field(scene, "User"))
+            assertNotNull(findExact(scene, "User · user@realm, for example root@pam or name@pdm"))
+            assertNotNull(editableAfter(scene, "Two-factor"))
+            clickText(scene, "NEW PROFILE")
+            bench.settle(scene)
+            bench.desk.updateDraft("Datacenter", "https://pdm.example.test:8443", "", "", PDM_KIND)
+            bench.settle(scene)
+            clickText(scene, "PASSWORD")
+            bench.settle(scene)
+            assertEquals("root@pam", bench.desk.state.value.draft.tokenId)
+            assertTrue(bench.desk.saveDraft(passwordLogin = true), bench.desk.state.value.formError)
+            assertTrue(bench.desk.state.value.profiles.single().passwordLogin)
+        } finally { scene.close(); bench.close() }
+    }
+
+    @Test fun aPastedLineBreakIsNamedUnderTheFieldAndOnTheForm() = runBlocking {
+        val bench = Bench("made-up\n")
+        val scene = bench.scene(coroutineContext)
+        try {
+            bench.settle(scene)
+            clickText(scene, "PASSWORD")
+            bench.settle(scene)
+            // The guide beside the form also has a text that starts with "Password", so the label is matched whole.
+            fun secretField() = nodes(scene).dropWhile { nodeText(it) != "Password" }
+                .first { it.config.getOrNull(SemanticsProperties.EditableText) != null }
+            fun type(text: String) = secretField().config.getOrNull(SemanticsActions.SetText)!!.action!!.invoke(AnnotatedString(text))
+            type("made-up ")
+            bench.settle(scene)
+            assertNotNull(findTextPrefix(scene, "The password ends with a space."))
+            type("")
+            bench.settle(scene)
+            assertNull(findTextPrefix(scene, "The password "))
+            click(scene, secretField())
+            bench.settle(scene)
+            scene.sendKeyEvent(KeyEvent(Key.V, KeyEventType.KeyDown, isCtrlPressed = true))
+            bench.settle(scene)
+            assertNotNull(findTextPrefix(scene, "The password contains a line break."), "the single-line field keeps the break")
+            assertFalse(bench.desk.connectManual(origin, "root@pam", "", passwordLogin = true))
+            assertTrue(bench.desk.state.value.formError.orEmpty().startsWith("The password contains a line break."))
+        } finally { scene.close(); bench.close() }
+    }
+
+    @Test fun aLongPastedPasswordReachesTheConnectionUnchanged() = runBlocking {
+        val symbols = (0x21..0x7e).map { it.toChar() }.joinToString("")
+        val long = "made-up " + symbols + symbols.reversed()
+        val bench = Bench(long)
+        val scene = bench.scene(coroutineContext)
+        try {
+            bench.settle(scene)
+            clickText(scene, "PASSWORD")
+            bench.settle(scene)
+            click(scene, nodes(scene).dropWhile { nodeText(it) != "Password" }
+                .first { it.config.getOrNull(SemanticsProperties.EditableText) != null })
+            bench.settle(scene)
+            scene.sendKeyEvent(KeyEvent(Key.V, KeyEventType.KeyDown, isCtrlPressed = true))
+            bench.settle(scene)
+            assertNull(findTextPrefix(scene, "The password "), "an ordinary password gets no warning")
+            assertTrue(bench.desk.connectManual(origin, "root@pam", "", passwordLogin = true), bench.desk.state.value.formError)
+            bench.settle(scene)
+            var matched = false
+            assertNotNull(bench.seen).withSecret { matched = it == long }
+            assertTrue(matched, "the pasted password is the one used, whole and once")
+        } finally { scene.close(); bench.close() }
     }
 
     @Test fun aSavedProfileFocusesTheSecretAndEnterConnects() = runBlocking {
@@ -320,7 +395,7 @@ class SignInUiTest {
         override suspend fun setClipEntry(clipEntry: ClipEntry?) = Unit
     }
 
-    private inner class Bench : AutoCloseable {
+    private inner class Bench(clipboardText: String = marker) : AutoCloseable {
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         val directory = Files.createTempDirectory("sign-in-ui")
         val motionFile = directory.resolve("motion.txt")
@@ -341,7 +416,7 @@ class SignInUiTest {
                 DeskScreen(state, deskState, desk, motion = motion) {}
             }
         }
-        val clipboard = MemoryClipboard(marker)
+        val clipboard = MemoryClipboard(clipboardText)
         fun scene(context: kotlin.coroutines.CoroutineContext) = ImageComposeScene(1400, 900, Density(1f), coroutineContext = context) {
             MaterialTheme(colorScheme = ringColors) {
                 CompositionLocalProvider(LocalReduceMotion provides true, LocalClipboard provides clipboard) {

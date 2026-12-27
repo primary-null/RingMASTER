@@ -167,7 +167,7 @@ class ReadmeClipsTest {
                         Surface(Modifier.fillMaxSize(), color = Tech.Canvas, contentColor = Tech.Ink) { Column {
                             Row(Modifier.fillMaxWidth().background(Tech.Raised).height(32.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                Text("RingMASTER", Modifier.weight(1f), color = Tech.Amber)
+                                WordmarkView(Wordmark.HatTip); Spacer(Modifier.weight(1f))
                                 WindowControl("—") {}; WindowControl("□") {}; WindowControl("×") {}
                             }
                             Row(Modifier.weight(1f)) {
@@ -261,7 +261,7 @@ class ReadmeClipsTest {
                 repeat(90) { step() }
                 shot(1200.0, keep = true)
                 // Glide onto the inspector's CPU chart, then along it.
-                val start = Offset(1275f, 600f); val end = Offset(1545f, 600f)
+                val start = Offset(1275f, 530f); val end = Offset(1545f, 530f)
                 for (n in 1..24) { move(rest + (start - rest) * ease(n / 24f)); shot() }
                 for (n in 1..90) { move(start + (end - start) * (n / 90f)); shot() }
                 repeat(20) { shot() }

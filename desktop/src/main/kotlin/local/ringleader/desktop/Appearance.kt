@@ -129,6 +129,8 @@ object Appearance {
 
     var textScale by mutableStateOf(1f); private set
     var theme by mutableStateOf(ThemeMode.Dark); private set
+    /** The fonts every screen draws with ([AppFonts]). */
+    var fonts by mutableStateOf(FontChoice()); private set
     var showcase by mutableStateOf(false); private set
     var strength by mutableStateOf(ShowcaseStrength.Strong); private set
     var background by mutableStateOf<String?>(null); private set   // file name inside backgroundDir
@@ -186,6 +188,7 @@ object Appearance {
         // Start-up waits a moment for the OS theme only when it is used; a slow tool never holds the window for long.
         detectSystem(if (followsSystemLight || (linux && followContrast)) 400 else 0)
         textScale = normalizeTextScale(p.getProperty("textScale")?.toFloatOrNull() ?: 1f)
+        fonts = loadFonts(p)
         showcase = p.getProperty("showcase") == "true"
         strength = runCatching { ShowcaseStrength.valueOf(p.getProperty("strength", "Strong")) }.getOrDefault(ShowcaseStrength.Strong)
         background = p.getProperty("background")?.takeIf { it.matches(Regex("[0-9a-f]{16}\\.(jpg|png)")) && Files.isRegularFile(backgroundDir.resolve(it)) }
@@ -214,7 +217,7 @@ object Appearance {
         this.textScale = normalizeTextScale(textScale)
         // The computer running the tests may itself be in high contrast or light, and an earlier preview may have said so; a preview shows the theme it names, on a dark system.
         systemContrast = false; systemColors = null; linuxContrast = false; followContrast = true; systemLight = false
-        accents = AccentColors(); accentDraft = null; recentColors = emptyList()
+        accents = AccentColors(); accentDraft = null; recentColors = emptyList(); fonts = FontChoice()
         loaded = true; this.theme = theme; this.showcase = showcase; background = null; refresh()
         if (!ease) palette = targetPalette
     }
@@ -238,6 +241,7 @@ object Appearance {
     internal fun showPalette(owner: Any, value: TechPalette) { if (transitionOwner === owner) palette = value }
 
     internal fun normalizeTextScale(value: Float): Float = if (!value.isFinite()) 1f else Math.round(value.coerceIn(.85f, 1.5f) * 20) / 20f
+    fun chooseFonts(value: FontChoice) { fonts = value; save() }
     fun chooseTextScale(value: Float) { textScale = normalizeTextScale(value); save() }
 
     private var systemCheckedAt = 0L
@@ -287,6 +291,12 @@ object Appearance {
     const val MAX_SCALE = 2f
     const val MAX_RECENT_COLORS = 8
 
+    /** A name this version does not know (written by a newer one) falls back to the system's font. */
+    private fun loadFonts(p: Properties) = FontChoice(
+        TextFont.entries.firstOrNull { it.name == p.getProperty("font.text") } ?: TextFont.System,
+        CodeFont.entries.firstOrNull { it.name == p.getProperty("font.code") } ?: CodeFont.System,
+        FontThickness.entries.firstOrNull { it.name == p.getProperty("font.thickness") } ?: FontThickness.Normal)
+
     /** `accent.<area>=#RRGGBB`; an unknown area or a value that is not a colour is passed over. */
     private fun loadAccents(p: Properties) = AccentColors(AccentArea.entries.mapNotNull { area ->
         parseHex(p.getProperty("accent.${area.name}"))?.let { area to it }
@@ -309,6 +319,7 @@ object Appearance {
         p.setProperty("textScale", textScale.toString())
         p.setProperty("theme", theme.name); p.setProperty("showcase", showcase.toString()); p.setProperty("strength", strength.name)
         p.setProperty("followContrast", followContrast.toString())
+        p.setProperty("font.text", fonts.text.name); p.setProperty("font.code", fonts.code.name); p.setProperty("font.thickness", fonts.thickness.name)
         background?.let { p.setProperty("background", it) }
         p.setProperty("blur", blur.toString()); p.setProperty("dim", dim.toString()); p.setProperty("vignette", vignette.toString())
         displayScales.forEach { (k, v) -> p.setProperty("uiScale.$k", v.toString()) }

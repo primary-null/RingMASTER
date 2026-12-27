@@ -26,8 +26,12 @@ import androidx.compose.ui.window.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.ringleader.core.*
+import local.ringleader.desktop.backups.BackupsPage
+import local.ringleader.desktop.firewall.FirewallPage
 import local.ringleader.desktop.metrics.MetricHistory
 import local.ringleader.desktop.metrics.pages.FleetMetricsPage
+import local.ringleader.desktop.sitelinks.SiteLinksPage
+import local.ringleader.desktop.sitelinks.rememberSiteLinksSession
 
 fun main(args: Array<String>) {
     if (args.size == 1 && args[0] == "--mcp") {
@@ -86,6 +90,8 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
     var reduce by remember { mutableStateOf(preferences.read()) }
     var settings by remember { mutableStateOf(false) }
     var preferenceError by remember { mutableStateOf(false) }
+    // Outside the window: a hidden window draws no frames, and the name changes while it is hidden.
+    val wordmark = rememberWordmark(resident?.windowVisible ?: true)
     Window(onCloseRequest = closeWindow, visible = resident?.windowVisible ?: true, title = WindowTitle.text, icon = AppIcon.large, onPreviewKeyEvent = { desktopShortcuts?.invoke(it) ?: false },
         // Compose's own undecorated resizer is off (zero thickness): WindowResizeFrame below is the only resizer.
         decoration = WindowDecoration.Undecorated(0.dp), resizable = true, state = windowState) {
@@ -173,7 +179,7 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
             close = closeWindow,
             quit = quitApp,
         )) }
-        MaterialTheme(colorScheme = ringColors) { CompositionLocalProvider(LocalResident provides resident, LocalReduceMotion provides reduce, LocalSetReduceMotion provides { value -> preferences.write(value); reduce=value }) { ThemeCrossfade(Modifier.fillMaxSize()) {  // theme changes crossfade the whole window
+        MaterialTheme(colorScheme = ringColors, typography = ringTypography) { CompositionLocalProvider(LocalResident provides resident, LocalReduceMotion provides reduce, LocalSetReduceMotion provides { value -> preferences.write(value); reduce=value }) { ThemeCrossfade(Modifier.fillMaxSize()) {  // theme changes crossfade the whole window
             val base = androidx.compose.ui.platform.LocalDensity.current
             val composeChrome = native == null
             val fitted = native
@@ -227,7 +233,7 @@ internal fun desktopMain(resident: ResidentRuntime?) = application {
                             Row(drag, verticalAlignment = Alignment.CenterVertically) {
                                 androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("RingMASTER", color = Tech.Amber)
+                                WordmarkView(wordmark)
                             }
                             Box(Modifier.onGloballyPositioned { minimizeRect = it.frameRect() }) {
                                 WindowControl(WindowGlyph.Minimize) { windowState.isMinimized=true }
@@ -265,11 +271,11 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     val reduceMotion = if (host.web) webReduceMotion else LocalReduceMotion.current
     val setReduceMotion = if (host.web) { value: Boolean -> motionPreferences.write(value); webReduceMotion = value } else LocalSetReduceMotion.current
     CompositionLocalProvider(LocalAppHost provides host, LocalReduceMotion provides reduceMotion, LocalSetReduceMotion provides setReduceMotion, LocalImmersive provides immersiveState, LocalModalStack provides modalStack) { SessionClipboardScope {
-    MaterialTheme(colorScheme = ringColors) {
+    MaterialTheme(colorScheme = ringColors, typography = ringTypography) {
     val base = androidx.compose.ui.platform.LocalDensity.current
     CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(if(host.web) base.density * Appearance.uiScale else base.density, if (host.web) base.fontScale * Appearance.textScale else base.fontScale)) {
     // The motion system (tier, tokens, operating-system preference, the spark overlay) wraps the desktop app.
-    if (!host.web) ProvideMotionSystem { RingLeader(host, minimized || hidden, focused, hidden) } else ThemeCrossfade(Modifier.fillMaxSize()) { BackdropHost { Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Ink) { Column { if (!immersiveState.active) Row(Modifier.fillMaxWidth().background(Tech.Raised).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); Text("RingMASTER / Browser", color = Tech.Amber, fontSize = 11.sp) }; Box(Modifier.weight(1f)) { RingLeader(host, minimized, focused) } } } } }
+    if (!host.web) ProvideMotionSystem { RingLeader(host, minimized || hidden, focused, hidden) } else ThemeCrossfade(Modifier.fillMaxSize()) { BackdropHost { Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Ink) { Column { if (!immersiveState.active) Row(Modifier.fillMaxWidth().background(Tech.Raised).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { androidx.compose.foundation.Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(6.dp)); WordmarkView(rememberWordmark(true), capitals = 9.sp); Text(" / Browser", color = Tech.Muted, fontSize = 11.sp) }; Box(Modifier.weight(1f)) { RingLeader(host, minimized, focused) } } } } }
     } } } }
 }
 
@@ -327,6 +333,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     // Read when a diagnostics export starts: every open session, with the route tag's observation where it is for that server.
     val diagnosticSessions = remember(sessions, routeObserver) { { sessions.state.value.open.mapNotNull { it.workspace.diagnostic() }.map { withRoute(it, routeObserver.state.value) } } }
     val toolsSession = remember { ToolsSession(scope) }
+    val siteLinks = rememberSiteLinksSession(desk, host.web)
+    val linkHub = remember { LinkHub() }
     // The live ticker (LiveTicker.kt). Its state lives above the per-connection part of the window, so a pin and a dismissal survive switching.
     val ticker = remember { LiveTickerState() }
     val pageFocus = remember { PageFocus() }
@@ -349,6 +357,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
         configureAlertReads(sessions, minimized, resident?.keepWatching == true,
             taskAlertsEnabled(notificationState?.preferences), page == "Activity")
     }
+    // Datacenter Manager together with direct connections (LinkedView.kt): the state of all open sessions at once.
+    val links = rememberLinkSituations(sessionsState.open, linkHub.store)
     // Everything below belongs to the session in view. The key gives each session its own remembered page state
     // (selection, open guest, search), so nothing from one connection is ever applied to another.
     val session = sessionsState.active
@@ -357,6 +367,11 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     val workspace = session.workspace
     val state by workspace.state.collectAsState()
     val deskState by desk.state.collectAsState()
+    // One reader per signed-in connection; each keeps what it read while other pages are open.
+    val backupReader = remember(workspace, state.connectionEpoch, state.connected) { workspace.backupReader() }
+    val firewallSession = remember(workspace, state.connectionEpoch, state.connected) { workspace.firewallSession() }
+    val nodeNames = state.overview?.members.orEmpty().map { it.name }
+    val sdn = remember(workspace, state.connectionEpoch, state.certificateHold, nodeNames) { workspace.siteLinksSdn(nodeNames) }
     // Radios (RadiosScreen.kt): the feeds for the session in view, and where their links go. Navigation only.
     var radiosRequest by remember { mutableStateOf<RadiosRequest?>(null) }
     val radiosNav = remember(session.id) { RadiosNav(
@@ -436,13 +451,22 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
         }
         if (resident.quitPrompt) QuitPrompt(resident)
     }
-    var search by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("All") }
+    val linked = linkHub.view(links, session.id, sessions, onOpen = { fleetRequest = it; page = "Fleet" }) { server ->
+        serverSignIn(server)?.let { scannedSelection = it; scannedAt = System.nanoTime(); desk.discardSecrets(); page = "Desk" }
+    }
+    // A linked fleet keeps its filters and its place in the list while the server in view changes.
+    val lens = linked?.memory?.lens ?: remember { FleetLens(FleetViewStore()) }
+    val searchState = linked?.memory?.search ?: remember { mutableStateOf("") }
+    val filterState = linked?.memory?.filter ?: remember { mutableStateOf("All") }
+    var search by searchState
+    var filter by filterState
     var seenEpoch by remember { mutableStateOf(state.connectionEpoch) }
     if (seenEpoch != state.connectionEpoch) {
         seenEpoch = state.connectionEpoch
-        search = ""
-        filter = "All"
+        // A new connection starts on the saved view that was last chosen, or on everything.
+        val view = lens.restart()
+        search = view.search
+        filter = view.status
     }
     LaunchedEffect(state.connectionEpoch) { if (!host.web) ConsoleHost.release() }
     LaunchedEffect(page) { if (page != "Desk") desk.leaveDesk() }
@@ -570,11 +594,13 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     val routeContext = when { host.web -> RouteContext.Browser
         state.connected && state.address.isNotBlank() -> RouteContext.Server(session.id, state.connectionEpoch, state.address); else -> RouteContext.None }
     LaunchedEffect(routeContext, page, minimized, consoleImmersive) { routeObserver.update(routeContext, page in sessionPages && !minimized && !consoleImmersive) }
-    CompositionLocalProvider(LocalAlerts provides alerts, LocalPageFocus provides pageFocus, LocalTickerActivity provides tickerActivity, LocalRadios provides radiosHub, LocalEngineHub provides radiosHub.engine) {
+    CompositionLocalProvider(LocalAlerts provides alerts, LocalPageFocus provides pageFocus, LocalTickerActivity provides tickerActivity, LocalRadios provides radiosHub, LocalEngineHub provides radiosHub.engine, LocalLinkHub provides linkHub) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val updateState by DesktopUpdates.checker.state.collectAsState()
         if (!consoleImmersive) NavigationRail(state,page,platform,workspace,railToggle, updateAvailable = !host.web && updateState is UpdateState.Available, onSettings = { settingsOpen = true }, onAbout = { settingsSection = SettingsSection.About; settingsOpen = true }, pins = pins, connectionKey = connectionKey, onPin = ::openPin,
-            sessions = sessionsState.open, activeSession = session.id, profiles = deskState.profiles, onSession = sessions::show,
+            sessions = linkHub.railSessions(links, sessionsState.open, session.id), activeSession = linked?.fleet?.pdm?.id ?: session.id,
+            profiles = deskState.profiles, onSession = { if (linked?.fleet?.pdm?.id == it) page = "Fleet" else sessions.show(it) },
+            sessionNumbers = sessionsState.open.withIndex().associate { (index, open) -> open.id to index + 1 },
             onNotifications = { noticesOpen = true }) { page=it }
         Column(Modifier.weight(1f).fillMaxHeight().padding(if (consoleImmersive) 0.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (consoleImmersive) 0.dp else Tech.Space8)) {
             if (!consoleImmersive) {
@@ -588,6 +614,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                     MiniAction("Dismiss", onClick = SaveStatus::dismiss)
                 }
             }
+            LinkPrompts(linkHub, links, page)
             linkNote?.let { Text(it, fontSize = 12.sp, color = Tech.Muted) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -598,7 +625,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                 // paused for the Keep consoles time, then closed), and nothing on it animates. Sessions and the scheduler stay.
                 if (!hidden) PageTransitionHost(page, Modifier.fillMaxSize(), direction = ::pageDirection) { targetPage ->
                 when (targetPage) {
-                    "Fleet" -> ChartLensHost(state, workspace) { InventoryScreen(state, workspace, activeProfile?.let { "${it.displayName} · ${it.origin}" }, search, { search = it }, filter, { filter = it }, { page = "Desk" }, disconnectInView, pins, connectionKey, fleetRequest) { fleetRequest = null } }
+                    "Fleet" -> ChartLensHost(state, workspace, linked) { InventoryScreen(state, workspace, activeProfile?.let { "${it.displayName} · ${it.origin}" }, search, { search = it }, filter, { filter = it }, { page = "Desk" }, disconnectInView, pins, connectionKey, fleetRequest, lens, linked) { fleetRequest = null } }
                     "Activity" -> ActivityScreen(state, workspace, activeProfile?.let { "${it.displayName} · ${it.origin}" }, { page = "Desk" }, disconnectInView)
                     "Scan" -> ScanScreen(scanSession, deskState.profiles.map { it.origin }, known = scanKnownOf(deskState.profiles, sessionsState.open)) { scannedSelection = it; scannedAt = System.nanoTime(); desk.discardSecrets(); page = "Desk" }
                     "Radios" -> RadiosScreen(radiosHub, bluetoothScanner, radiosRequest) { radiosRequest = null }
@@ -607,6 +634,9 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                     "Under the Hood" -> UnderTheHoodScreen(state)
                     "Updates" -> NodeUpdatesScreen(state, workspace, onConnect = { page = "Desk" })
                     "Storage" -> StoragePage(state, workspace,profileLabel=activeProfile?.displayName ?: "Manual connection")
+                    "Backups" -> BackupsPage(state, backupReader)
+                    "Firewall" -> FirewallPage(state.kind, firewallSession, state.overview?.guests.orEmpty(), nodeNames)
+                    "Site links" -> SiteLinksPage(siteLinks, sdn, visible = !minimized && !hidden)
                     "Metrics" -> FleetMetricsPage(
                         state, workspace,
                         onOpenGuest = { g -> fleetRequest = FleetRequest(g.resource, "Summary", System.nanoTime()); page = "Fleet" },
@@ -650,7 +680,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
 internal const val SERVICE_PIN_DESKTOP_ONLY = "Service pins open from the desktop app. To see this link, open the pin's menu and choose Edit address."
 
 /** Pages that show one connection's data. The heading names the session in view on these when several are open. */
-private val sessionPages = setOf("Fleet", "Storage", "Metrics", "Activity", "Under the Hood", "Updates")
+private val sessionPages = setOf("Fleet", "Storage", "Backups", "Metrics", "Activity", "Firewall", "Under the Hood", "Updates")
 
 /** Short name of a session for the rail and headings: the saved profile's name, else the server's host and port. */
 internal fun sessionLabel(state: WorkspaceState, profile: ConnectionProfile?): String = when {

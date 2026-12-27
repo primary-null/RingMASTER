@@ -14,16 +14,17 @@ class LoginRefusedException(message: String = LOGIN_REFUSED) : IllegalStateExcep
 internal fun validateIdentity(identity: String, kind: String) {
     if ('!' in identity) require(identity.matches(tokenIdPattern)) { "Use a token ID in user@realm!token form." }
     else {
-        require(kind != PDM_KIND) { "PDM connections use API tokens." }
-        require(identity.matches(Regex("[^\\s@!=:]+@[^\\s@!=:]+"))) { "Use a user in user@realm form, for example root@pam." }
+        val example = if (kind == PDM_KIND) "root@pam or name@pdm" else "root@pam"
+        require(identity.matches(Regex("[^\\s@!=:]+@[^\\s@!=:]+"))) { "Use a user in user@realm form, for example $example." }
     }
 }
 
 private const val CLOSED = "This connection is closed."
 
 internal fun formEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
-internal class PveTicket(val ticket: String, val csrf: String, val issued: Instant) {
-    val cookie get() = "PVEAuthCookie=${formEncode(ticket)}"
+/** [cookieName] differs between Proxmox VE and PDM; both percent-decode the value. */
+internal class PveTicket(val ticket: String, val csrf: String, val issued: Instant, private val cookieName: String = PVE_TICKET_COOKIE) {
+    val cookie get() = "$cookieName=${formEncode(ticket)}"
     override fun toString() = "PveTicket(redacted)"
 }
 
@@ -117,9 +118,12 @@ internal class TicketStore(private val clock: () -> Instant = Instant::now) {
         // PVE 8 and 9 declare `new-format` as "now ignored and assumed to be 1" (pve-access-control cfd8636b, 2023-06-05,
         // "drop support for old login API"; same text on stable-bookworm and master), so it changes nothing in their reply.
         // It states the flow this code speaks: a NeedTFA answer whose ticket is the challenge for a second POST here.
-        fields["new-format"] = "1"
+        // PDM has no such field and refuses the whole login over it.
+        val pdm = c.kind == PDM_KIND
+        if (!pdm) fields["new-format"] = "1"
         val body = fields.entries.joinToString("&") { "${formEncode(it.key)}=${formEncode(it.value)}" }.toByteArray(Charsets.UTF_8)
         val http = openPinnedHttps(serverOrigin(c.address).resolve("/api2/json/access/ticket"), c.fingerprint, 10_000, 20_000)
+        var cookies = emptyList<String>()
         val data = try {
             http.requestMethod = "POST"
             http.doOutput = true
@@ -129,14 +133,26 @@ internal class TicketStore(private val clock: () -> Instant = Instant::now) {
             http.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             connectAboveTlsFloor(http)
             http.outputStream.use { it.write(body) }
+            if (pdm) cookies = setCookieLines(http.headerFields)
             when (http.responseCode) {
                 200 -> try { serverJson(http.inputStream.use { readAnswer(it, ANSWER_LIMIT_TICKET) }).jsonObject["data"]!!.jsonObject }
                     catch (e: AnswerRefusedException) { throw e }
                     catch (_: Exception) { error("The server returned an invalid login response.") }
-                401 -> throw LoginRefusedException(if (challenge == null) LOGIN_REFUSED else "The server refused the two-factor code.")
+                401 -> throw LoginRefusedException(when {
+                    challenge == null -> if (pdm) PDM_LOGIN_REFUSED else LOGIN_REFUSED
+                    else -> if (pdm) PDM_CODE_REFUSED else "The server refused the two-factor code."
+                })
                 else -> error("The server refused the login request (HTTP ${http.responseCode}).")
             }
         } finally { body.fill(0); http.disconnect() }
+        if (pdm) {
+            val answer = readPdmLogin(data, cookies) ?: error("The server returned an invalid login response.")
+            // The CSRF token matters only for changes, and a PDM connection makes none.
+            if (answer.ticket != null) return PveTicket(answer.ticket, "", clock(), PDM_TICKET_COOKIE)
+            if (!acceptsTypedCode(answer.challenge!!)) throw LoginRefusedException(PDM_CODE_UNSUPPORTED)
+            if (challenge != null || otp.isNullOrBlank()) throw TwoFactorRequiredException()
+            return request(c, tfaResponse(otp), challenge = answer.challenge)
+        }
         val ticket = data["ticket"]?.jsonPrimitive?.contentOrNull ?: error("The server returned an invalid login response.")
         // NeedTFA arrives as 1 from PVE; true and "1" are read the same. A success has no NeedTFA and may carry cap and clustername.
         if ((data["NeedTFA"] as? JsonPrimitive)?.content in listOf("1", "true")) {

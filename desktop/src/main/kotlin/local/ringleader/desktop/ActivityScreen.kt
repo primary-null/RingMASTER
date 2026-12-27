@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,12 +114,12 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tech.Space12)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(sessionTitle ?: state.address.substringAfter("://").trimEnd('/').ifBlank { "NO ACTIVE CONNECTION" },
-                        fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontFamily = Tech.Mono, fontSize = 13.sp, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(when {
                         state.kind == PDM_KIND -> "PDM TASK FEED IS NOT AVAILABLE"
                         state.tasksStale -> "STALE ACTIVITY · LAST SUCCESS ${activityClock(state.tasksUpdatedAt)}"
                         else -> "SYNCED ${activityClock(state.tasksUpdatedAt)}"
-                    }, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = if (state.tasksStale || state.kind == PDM_KIND) Tech.Caution else Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }, fontFamily = Tech.Mono, fontSize = 10.sp, color = if (state.tasksStale || state.kind == PDM_KIND) Tech.Caution else Tech.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 MiniAction("Sync · F5", primary = true, enabled = state.kind != PDM_KIND && state.connected && !state.tasksLoading, onClick = workspace::refreshTasks)
                 MiniAction("Disconnect", enabled = state.connected, onClick = onDisconnect)
@@ -137,7 +136,7 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
                 item {
                 Column(verticalArrangement = Arrangement.spacedBy(Tech.Space8)) {
                 SectionLabel("Submitted actions", suffix = state.submissions.size.toString())
-                Text(SUBMISSIONS_EXPLANATION, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Tech.Muted)
+                Text(SUBMISSIONS_EXPLANATION, fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
                 unresolvedSubmission(state)?.let { Text(unresolvedActionText(it), color = Tech.Caution, fontSize = Tech.Label) }
                 }
                 }
@@ -234,8 +233,8 @@ private fun statusColor(outcome: TaskOutcome) = when (outcome) {
     OnMoment(null, source) { if (it.kind == MomentKind.Failed && !motion.reduced) nudge.fire(NUDGE_MS) }
     TechPanel(Modifier.fillMaxWidth().clip(Tech.Plate).phosphorRow(null, source), rail = color) {
         Text("$action · $kind $vmid", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("$name · Node $node", fontFamily = FontFamily.Monospace, fontSize = Tech.Label, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(status, Modifier.nudged(nudge), color = color, fontFamily = FontFamily.Monospace, fontSize = Tech.Label)
+        Text("$name · Node $node", fontFamily = Tech.Mono, fontSize = Tech.Label, color = Tech.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(status, Modifier.nudged(nudge), color = color, fontFamily = Tech.Mono, fontSize = Tech.Label)
         if (submission.detail != powerPhaseLabel(submission)) Text(submission.detail, color = Tech.Muted, fontSize = Tech.Label)
         if (submission.checkable) TechAction("Check status", enabled = !submission.checking && !busy) { onCheck(submission.localId) }
     }

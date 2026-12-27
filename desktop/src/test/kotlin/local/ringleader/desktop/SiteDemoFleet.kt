@@ -116,7 +116,7 @@ internal class SiteDemoFleet(val now: Instant) {
             InspectionSection(history(guest, timeframe)), InspectionSection(if (row.running) listOf("192.0.2.${id - 100}") else emptyList()))
     }
 
-    private val tasks = jobs.mapIndexed { n, job ->
+    val tasks = jobs.mapIndexed { n, job ->
         val outcome = when { job.seconds == null -> TaskOutcome.Running; job.failed -> TaskOutcome.Unsuccessful; else -> TaskOutcome.Succeeded }
         val start = now.minusSeconds(job.ago)
         val node = job.id.toIntOrNull()?.let { nodeName(rows[it - 120]) } ?: "demo-node-b"

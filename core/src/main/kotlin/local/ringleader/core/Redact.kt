@@ -8,7 +8,7 @@ object Redact {
     const val MASK = "<redacted>"
     private val sensitive = Regex("(?i)authorization|cookie|csrf|password|passwd|totp|otp|ticket|secret|token|tfa-challenge|private.?key|credential")
     private val headers = Regex("""(?im)(authorization|cookie|set-cookie|csrfpreventiontoken)["']?\s*[:=]\s*[^\r\n]+""")
-    private val assignment = Regex("(?i)([\\\"']?(?:password|passwd|totp|otp|vncticket|ticket|token|secret|PVEAuthCookie|CSRFPreventionToken|tfa-challenge)[\\\"']?\\s*[:=]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s&,;}]+)")
+    private val assignment = Regex("(?i)([\\\"']?(?:password|passwd|totp|otp|vncticket|ticket|token|secret|PVEAuthCookie|PDMAuthCookie|CSRFPreventionToken|tfa-challenge)[\\\"']?\\s*[:=]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s&,;}]+)")
     private val apiToken = Regex("(?i)(PVEAPIToken|PDMAPIToken)=[^\\s,;\\\"']+")
     /**
      * A console or login ticket. `PVE:` and `PDM:` are also the default host names of the products ("connect to pve:8006 failed"), so
@@ -16,6 +16,10 @@ object Redact {
      * ticket prefixes cannot be a host name and are masked whatever follows. Tickets are not found inside a longer word.
      */
     private val ticket = Regex("(?i)(?:PVESPICEPROXY|PVEVNC|PVNC|PTERM):[^\\s&\\\"'<>]+|\\b(?:PVE|PDM):(?=[^\\s:@/&\\\"'<>]{1,64}@)[^\\s&\\\"'<>]+")
+    /** A PDM two-factor challenge carries JSON inside the ticket, so it is masked to the next space, before any other rule cuts it. */
+    private val challenge = Regex("(?i)\\b(?:PVE|PDM)(?::|%3A)(?:!|%21)tfa(?:!|%21)[^\\s<>]+")
+    /** A ticket as it stands in a cookie or a form body, with its colons percent-encoded. */
+    private val encodedTicket = Regex("(?i)\\b(?:PVE|PDM)%3A[^\\s&;\\\"'<>]+")
     /**
      * Query parameters whose values stay readable: Proxmox routing and paging data the API client and consoles send.
      * Every other query value is masked, so a name the secret list does not know (api_key, sig, jwt) is hidden too.
@@ -28,7 +32,7 @@ object Redact {
     private fun decode(name: String) = runCatching { URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)
     private fun readable(rawName: String) = decode(rawName).lowercase() in readableQuery
     fun text(value: String): String {
-        val queries = Regex("([?&])([^=&\\s]+)=([^&\\s]*)").replace(value) { m ->
+        val queries = Regex("([?&])([^=&\\s]+)=([^&\\s]*)").replace(encodedTicket.replace(challenge.replace(value, MASK), MASK)) { m ->
             if(readable(m.groupValues[2])) m.value else "${m.groupValues[1]}${m.groupValues[2]}=$MASK"
         }
         var s = headers.replace(queries) { "${it.groupValues[1]}: $MASK" }

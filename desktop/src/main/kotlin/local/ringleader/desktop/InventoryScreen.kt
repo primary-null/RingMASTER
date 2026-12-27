@@ -27,7 +27,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,23 +60,23 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         border = BorderStroke(1.dp, if (enabled) Tech.Red else Tech.Edge),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = Tech.Red),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(label.uppercase(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
+        Text(label.uppercase(), fontFamily = Tech.Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
     }
 }
 
 /** The fleet screen. Motion: the task triggers and busy-guest map are provided here, once, for the list, the inspector and the detail page. */
-@Composable fun InventoryScreen(
+@Composable internal fun InventoryScreen(
     state: WorkspaceState, workspace: Workspace, sessionTitle: String?, search: String, onSearch: (String) -> Unit,
     filter: String, onFilter: (String) -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit,
     pins: PinStore? = null, connectionKey: String? = null, fleetRequest: FleetRequest? = null,
-    onFleetHandled: () -> Unit = {},
-) = ProvideMotionBook(state) {
+    lens: FleetLens = remember { FleetLens() }, linked: LinkedView? = null, onFleetHandled: () -> Unit = {},
+) = ProvideFleetTags(state, lens) {
     val immersive = LocalImmersive.current?.active == true
     Column(Modifier.fillMaxSize()) {
         if (!immersive) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CreateGuestActions(state, workspace) }
         }
-        Box(Modifier.weight(1f)) { InventoryScreenBody(state, workspace, sessionTitle, search, onSearch, filter, onFilter, onConnect, onDisconnect, pins, connectionKey, fleetRequest, onFleetHandled) }
+        Box(Modifier.weight(1f)) { InventoryScreenBody(state, workspace, sessionTitle, search, onSearch, filter, onFilter, onConnect, onDisconnect, pins, connectionKey, fleetRequest, lens, linked, onFleetHandled) }
     }
 }
 
@@ -85,8 +84,9 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     state: WorkspaceState, workspace: Workspace, sessionTitle: String?, search: String, onSearch: (String) -> Unit,
     filter: String, onFilter: (String) -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit,
     pins: PinStore? = null, connectionKey: String? = null, fleetRequest: FleetRequest? = null,
-    onFleetHandled: () -> Unit = {},
+    lens: FleetLens, linked: LinkedView? = null, onFleetHandled: () -> Unit = {},
 ) {
+    val shown = linked?.shown(state) ?: state
     val motion = LocalMotion.current
     val sparks = LocalSparks.current
     val motionBook = LocalMotionBook.current
@@ -144,7 +144,8 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     }
     // Double-click on a guest row: open the guest. A running guest opens on its console (as the Proxmox web interface
     // does), anything else on its summary. A PDM guest has no page of its own, so it is only selected.
-    val openGuest: (Guest) -> Unit = { guest ->
+    val openGuest: (Guest) -> Unit = open@{ guest ->
+        if (linked?.openElsewhere(guest) == true) return@open
         if (state.selected?.resource != guest.resource) workspace.select(guest)
         if (guestHasPage(state, guest)) {
             detailTab = guestOpenTab(guest)
@@ -166,6 +167,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         workspace.select(guest)
         workspace.inspectGuest()
     }
+    if (linked != null) LinkedFollow(linked, state.selected, detailOpen)
     pendingPower?.let { confirmation ->
         val destructive = powerActionDestructive(confirmation.action)
         val listed = state.overview?.guests?.firstOrNull { it.resource == confirmation.resource }
@@ -222,7 +224,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     // Moving the console to another guest keeps the page (the key stays true), as before.
     PageTransitionHost(detailOpen && state.selected != null, Modifier.fillMaxSize(), direction = { from, to -> if (to && !from) 1 else if (from && !to) -1 else 0 }) { open ->
     if (open && state.selected != null) {
-        GuestDetailPage(state,workspace, { detailOpen = false }, { action, snapshot -> pendingPower = workspace.capturePower(action,profileLabel,snapshot) }, initialTab = detailTab, tabNonce = tabNonce, pins = pins, connectionKey = connectionKey, onSwitchGuest = switchConsole)
+        WithoutTagFilter { GuestDetailPage(state,workspace, { detailOpen = false }, { action, snapshot -> pendingPower = workspace.capturePower(action,profileLabel,snapshot) }, initialTab = detailTab, tabNonce = tabNonce, pins = pins, connectionKey = connectionKey, onSwitchGuest = switchConsole) }
         return@PageTransitionHost
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -235,9 +237,9 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         // A connection that never got its first inventory (refused sign-in, refused certificate, server not reached) has no
         // telemetry to show: the failure card below is the whole page, and the reason is said there, once.
         val failed = connectionFailed(state)
-        if (state.connected && !failed) TelemetryStrip(state, workspace, onDisconnect, short = short)
+        if (state.connected && !failed) { if (linked != null) LinkedBar(linked); TelemetryStrip(shown, workspace, onDisconnect, short = short, linked = linked) }
         if (state.connected && !failed && !short && state.overview != null) RadiosStrip()
-        if (state.loading) TechProgress()
+        if (state.loading) TechProgress() else if (state.connected && !failed) StatusSilenceNotice(shown.overview)
         state.error?.takeIf { !failed && (state.connected || state.overview != null) }?.let { Text(it, color = Tech.Red, fontSize = 13.sp) }
         if (state.connected && state.lostPowerResults.isNotEmpty()) LostPowerResults(state, workspace)
         val overview = state.overview
@@ -294,22 +296,22 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                 }
             }
         } else {
-            val guests = overview.guests.filter { guestVisible(it, filter, search) }
+            val guests = shown.overview!!.guests.filter { guestVisible(it, filter, search) && lens.shows(it) }
             // 960x640 stacks the list above the inspector. 1600x900 shows them side by side.
             BoxWithConstraints((if (compact) Modifier.height(stacked) else Modifier.weight(1f)).fillMaxWidth()) {
                 val alongside = maxWidth >= 900.dp; val wide = maxWidth >= 1600.dp
                 if (alongside) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        GuestList(guests, overview, state.selected, state.selectedNode, search, onSearch, filter, onFilter, workspace::select, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1f).fillMaxHeight(),state.history, openGuest, dense = short)
+                        GuestList(guests, shown.overview!!, state.selected, state.selectedNode, search, onSearch, filter, onFilter, lens, { g -> linked?.select(g) ?: workspace.select(g) }, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1f).fillMaxHeight(), shown.history, openGuest, dense = short, linked = linked)
                         Surface(Modifier.width(if (wide) 400.dp else 340.dp).fillMaxHeight(), color = Tech.Panel, border = BorderStroke(1.dp, Tech.Edge), shape = Tech.Plate) {
-                            GuestDetailsPanel(state, workspace, { detailTab = "Summary"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { detailTab = "Console"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { action -> workspace.capturePower(action, profileLabel)?.let { pendingPower = it } }, pins, connectionKey) { proofResource = it.resource }
+                            GuestDetailsPanel(state, workspace, { detailTab = "Summary"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { detailTab = "Console"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { action -> workspace.capturePower(action, profileLabel)?.let { pendingPower = it } }, pins, connectionKey, shown) { proofResource = it.resource }
                         }
                     }
                 } else {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
-                        GuestList(guests, overview, state.selected, state.selectedNode, search, onSearch, filter, onFilter, workspace::select, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1.15f).fillMaxWidth(),state.history, openGuest, dense = short)
+                        GuestList(guests, shown.overview!!, state.selected, state.selectedNode, search, onSearch, filter, onFilter, lens, { g -> linked?.select(g) ?: workspace.select(g) }, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1.15f).fillMaxWidth(), shown.history, openGuest, dense = short, linked = linked)
                         Surface(Modifier.weight(0.85f).fillMaxWidth(), color = Tech.Panel, border = BorderStroke(1.dp, Tech.Edge), shape = Tech.Plate) {
-                            GuestDetailsPanel(state, workspace, { detailTab = "Summary"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { detailTab = "Console"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { action -> workspace.capturePower(action, profileLabel)?.let { pendingPower = it } }, pins, connectionKey) { proofResource = it.resource }
+                            GuestDetailsPanel(state, workspace, { detailTab = "Summary"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { detailTab = "Console"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { action -> workspace.capturePower(action, profileLabel)?.let { pendingPower = it } }, pins, connectionKey, shown) { proofResource = it.resource }
                         }
                     }
                 }
@@ -323,14 +325,14 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
 
 @Composable private fun GuestList(
     guests: List<Guest>, overview: Overview, selected: Guest?, selectedNode: String?, search: String, onSearch: (String) -> Unit,
-    filter: String, onFilter: (String) -> Unit, onSelectGuest: (Guest) -> Unit, onSelectMember: (String) -> Unit, modifier: Modifier, history: FleetHistory=FleetHistory(),
-    onOpen: (Guest) -> Unit = {}, dense: Boolean = false,
+    filter: String, onFilter: (String) -> Unit, lens: FleetLens, onSelectGuest: (Guest) -> Unit, onSelectMember: (String) -> Unit, modifier: Modifier, history: FleetHistory=FleetHistory(),
+    onOpen: (Guest) -> Unit = {}, dense: Boolean = false, linked: LinkedView? = null,
 ) {
-    var sort by remember { mutableStateOf("ID") }; var descending by remember { mutableStateOf(false) }
+    var sort by lens::sort; var descending by lens::descending
     // One click selects a row; a second click on the same row within the system's double-click time opens the guest.
     // Clicking the row that is already selected reads nothing again: every click used to reload the inspector, so a
     // double-click looked like the panel refreshing over and over. The ↻ button is the way to read it again.
-    val clicks = remember { RowClicks() }
+    val clicks = linked?.memory?.clicks ?: remember { RowClicks() }
     val currentSelection by rememberUpdatedState(selected)
     val onSelect: (Guest) -> Unit = { guest ->
         when (clicks.register(guest.resource, rowClickClock())) {
@@ -339,14 +341,16 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
         }
     }
     val total = overview.guests.size
-    val steadyOrder = remember { SteadyGuestOrder() }
+    val steadyOrder = linked?.memory?.order ?: remember { SteadyGuestOrder() }
     val grouped = guests.groupBy { it.node }.entries.sortedBy { it.key }.map { (node, members) -> node to steadyOrder.order("node:$node", sort, descending, members, history) }
     val textScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     BoxWithConstraints(modifier) { CompositionLocalProvider(LocalCols provides colsFor(maxWidth, textScale)) {
     val TableCols = LocalCols.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (dense) 6.dp else Tech.Space12)) {
 
-        FleetFilterBar(TableCols.narrow && !dense, search, onSearch, fleetSegments(overview.guests, search, filter), filter, onFilter)
+        FleetFilterBar(TableCols.narrow && !dense, search, onSearch, fleetSegments(overview.guests.filter(lens::shows), search, filter), filter, onFilter)
+        val facets = tagFacets(overview.guests.filter { guestVisible(it, filter, search) }, lens.tags)
+        FleetViewBar(lens, facets, search, onSearch, filter, onFilter)
         val onSort: (String) -> Unit = { key -> if (sort == key) descending = !descending else { sort = key; descending = key in listOf("CPU", "Memory", "Net", "Uptime") } }
         Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TableCols.gap)) {
             Spacer(Modifier.width(TableCols.tile))
@@ -359,14 +363,17 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
             if (TableCols.up > 0.dp) SortHeader("UPTIME", "Uptime", sort, descending, Modifier.width(TableCols.up), onSort = onSort)
             Text("STATUS", Modifier.width(TableCols.status), fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono, maxLines = 1)
         }
-        val narrowed = search.isNotBlank() || filter != "All"
-        val remoteGroups = overview.remotes.filter { it.product != "pbs" }.associate { remote ->
-            remote.scope to guests.filter { it.scope == remote.scope }.groupBy { it.node }.entries.sortedBy { it.key }
-                .map { (node, members) -> node to steadyOrder.order("remote:${remote.scope}:$node", sort, descending, members, history) }
-        }
+        val narrowed = search.isNotBlank() || filter != "All" || lens.tags.isNotEmpty()
         if (guests.isEmpty() && (overview.remotes.isEmpty() || narrowed)) Text(if (total == 0) "No guests are visible to this sign-in." else "No guests match these filters.", color = Tech.Muted)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().border(1.dp, Tech.Edge.copy(alpha = .7f), Tech.Plate)) {
-            if (overview.remotes.isEmpty()) {
+        val rows = linked?.memory?.list ?: androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().border(1.dp, Tech.Edge.copy(alpha = .7f), Tech.Plate), rows) {
+            val tagOrder = { tag: String?, members: List<Guest> -> steadyOrder.order("tag:$tag", sort, descending, members, history) }
+            if (lens.byTag) tagGroups(guests, overview.remotes, tagOrder) { guest, index, stale ->
+                GuestRow(guest, selected, stale, onSelect, history.guests[guest.resource], index, rowPlacement())
+            } else if (linked != null) {
+                val order = { key: String, members: List<Guest> -> steadyOrder.order(key, sort, descending, members, history) }
+                linkedGroups(linked, guests, narrowed, selectedNode, order) { guest, server -> LinkedGuestRow(guest, server, selected, onSelect, history) }
+            } else if (overview.remotes.isEmpty()) {
                 // The reveal stagger counts rows from the top of the list, across node groups.
                 var offset = 0
                 grouped.forEach { (node, ordered) ->
@@ -377,29 +384,8 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                     itemsIndexed(ordered, key = { _, it -> it.resource }) { index, guest -> GuestRow(guest, selected, false, onSelect,history.guests[guest.resource], base + index, rowPlacement()) }
                 }
             } else {
-                overview.remotes.forEach { remote ->
-                    val members = guests.filter { it.scope == remote.scope }
-                    val show = members.isNotEmpty() || remote.error != null || remote.stale || (search.isBlank() && filter == "All")
-                    if (!show) return@forEach
-                    item(key = "remote:${remote.scope}") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SectionLabel(if (remote.product == "pbs") "PBS remote" else "PDM remote", suffix = remote.scope)
-                            val remoteError = remote.error
-                            if (remote.stale) Text("Stale. Last good rows kept. ${remoteError.orEmpty()}", color = Tech.Caution, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            else if (remoteError != null) Text(remoteError, color = Tech.Red, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            if (remote.product == "pbs") Text("Listed only. RingMASTER does not connect to this remote.", color = Tech.Muted, fontSize = Tech.Label)
-                            else if (members.isEmpty() && remote.error == null) Text(if (search.isNotBlank() || filter != "All") "No guests match these filters." else "No guests.", color = Tech.Muted, fontSize = Tech.Label)
-                        }
-                    }
-                    if (remote.product != "pbs") {
-                        (remoteGroups[remote.scope] ?: emptyList()).forEach { (node, ordered) ->
-                            item(key = "node:${remote.scope}:$node") {
-                                SectionLabel("Node", suffix = "${node.ifBlank { "Unknown" }} · ${ordered.size}")
-                            }
-                            items(ordered, key = { it.resource }) { guest -> GuestRow(guest, selected, remote.stale, onSelect,history.guests[guest.resource], modifier = rowPlacement()) }
-                        }
-                    }
-                }
+                val order = { key: String, members: List<Guest> -> steadyOrder.order(key, sort, descending, members, history) }
+                remoteGroups(overview, guests, narrowed, order) { guest, stale -> GuestRow(guest, selected, stale, onSelect, history.guests[guest.resource], modifier = rowPlacement()) }
             }
         }
     }
@@ -420,13 +406,6 @@ private fun recordedUsage(cpu: Double?, memory: Long?, maxMemory: Long?): String
         else -> "${bytes(memory)} / ${bytes(maxMemory)}"
     }
     return listOfNotNull(cpuText, memoryText).joinToString(" · ").ifBlank { null }
-}
-
-/** The fleet filter segments with their counts. Counts honour the search, like the list. Other appears while a guest is in it (or it is selected). */
-internal fun fleetSegments(guests: List<Guest>, search: String, filter: String): List<Pair<String, Int>> {
-    fun count(name: String) = guests.count { guestVisible(it, name, search) }
-    val segments = listOf("All", "Running", "Stopped", "Templates").map { it to count(it) }
-    return if (filter == "Other" || guests.any(::guestOtherStatus)) segments + ("Other" to count("Other")) else segments
 }
 
 /** Used and total disk bytes when both are known and positive, else null. Proxmox leaves a VM's used disk at 0 without the guest agent. */
@@ -521,7 +500,7 @@ internal fun shortUptime(seconds: Long?): String = when {
     else -> "${seconds / 60}m"
 }
 
-@Composable private fun NodeHeaderRow(node: String, count: Int, member: RecordedMember?, series: Series?, selected: Boolean, onClick: () -> Unit) {
+@Composable internal fun NodeHeaderRow(node: String, count: Int, member: RecordedMember?, series: Series?, selected: Boolean, onClick: () -> Unit) {
     val TableCols = LocalCols.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -627,10 +606,10 @@ private fun guestLockMark(guest: Guest): GuestMark? {
  * A row that changes place (a list sorted by a live value re-orders as the values move, a filter removes rows) glides
  * there instead of jumping. Rows appear and disappear without a fade; the reveal on first load is the row's own.
  */
-@Composable private fun androidx.compose.foundation.lazy.LazyItemScope.rowPlacement(): Modifier =
+@Composable internal fun androidx.compose.foundation.lazy.LazyItemScope.rowPlacement(): Modifier =
     if (LocalReduceMotion.current) Modifier else Modifier.animateItem(fadeInSpec = null, placementSpec = tween(SPARK_SETTLE_MS, easing = FastOutSlowInEasing), fadeOutSpec = null)
 
-@Composable private fun GuestRow(guest: Guest, selected: Guest?, stale: Boolean, onSelect: (Guest) -> Unit, series:Series?=null, rowIndex:Int=99, modifier: Modifier = Modifier) {
+@Composable internal fun GuestRow(guest: Guest, selected: Guest?, stale: Boolean, onSelect: (Guest) -> Unit, series:Series?=null, rowIndex:Int=99, modifier: Modifier = Modifier, via: Boolean = false) {
     val TableCols = LocalCols.current
     val reduced = LocalReduceMotion.current
     var entered by remember(guest.resource) { mutableStateOf(reduced || rowIndex >= 14) }
@@ -664,7 +643,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                         Text(guest.name.ifBlank { "Guest ${guest.id}" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = if (TableCols.narrow) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.identity())
                     }
                 }
-                if (stale) Text("STALE", fontSize = 9.sp, fontFamily = Tech.Mono, color = Tech.Caution)
+                if (stale) Text("STALE", fontSize = 9.sp, fontFamily = Tech.Mono, color = Tech.Caution) else if (via && !TableCols.narrow) Text(VIA_DATACENTER, fontSize = 9.sp, fontFamily = Tech.Mono, color = Tech.Muted, maxLines = 1)
                 if (!TableCols.narrow) GuestRowMarks(guest, TableCols.chips)
             }
             Row(Modifier.width(TableCols.cpu), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -705,7 +684,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
     }
 }
 
-@Composable private fun GuestDetailsPanel(state: WorkspaceState, workspace: Workspace, onOpenDetails: () -> Unit, onOpenConsole: () -> Unit, onPower: (PowerAction) -> Unit, pins: PinStore? = null, connectionKey: String? = null, onEngineProof: (Guest) -> Unit) {
+@Composable private fun GuestDetailsPanel(state: WorkspaceState, workspace: Workspace, onOpenDetails: () -> Unit, onOpenConsole: () -> Unit, onPower: (PowerAction) -> Unit, pins: PinStore? = null, connectionKey: String? = null, fleet: WorkspaceState = state, onEngineProof: (Guest) -> Unit) {
     val guest = state.selected
     val member = selectedRecordedMember(state)
     // The body scrolls; the power actions of a guest are pinned under it, so they are in reach at any window height.
@@ -719,7 +698,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
         if (member != null && guest == null) {
             NodeInspector(state, member, workspace)
         } else if (guest == null) {
-            ClusterOverview(state)
+            ClusterOverview(fleet)
             Text("Select a guest or node for details", fontSize = 11.sp, color = Tech.Muted)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tech.Space12)) {
@@ -732,13 +711,13 @@ private fun guestLockMark(guest: Guest): GuestMark? {
                 ActivityStatusTag(guest.status.ifBlank { "unknown" }, guest.status == "running", guest.resource, anchor = TagAnchor(guest.resource))
             }
             Text(listOfNotNull("${guest.kind.uppercase()} ${guest.id}", guest.node.ifBlank { "unknown node" }, guest.scope.takeIf { it.isNotEmpty() }?.let { "PDM remote $it" }).joinToString("  ·  "),
-                Modifier.identity(), fontFamily = FontFamily.Monospace, fontSize = Tech.Label, color = Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Modifier.identity(), fontFamily = Tech.Mono, fontSize = Tech.Label, color = Tech.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // Wraps: with Console the five actions are wider than the panel (340 units, 400 on a wide window), and Close was squeezed to "CL".
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 if (state.kind != PDM_KIND && guest.scope.isEmpty()) MiniAction("Open details", primary = true, onClick = onOpenDetails)
                 // Open details is the one amber action here. Console lights up when a guest is selected, then settles.
                 if (guest.kind == "VM" && state.kind != PDM_KIND && guest.scope.isEmpty()) ArrivalAction("Console", guest.resource, onClick = onOpenConsole)
-                HelpTip("Refresh details") { MiniAction("↻", enabled = !state.detailsLoading, width = 30.dp) { workspace.select(guest) } }
+                HelpTip("Refresh details") { MiniAction("↻", enabled = !state.detailsLoading, width = 30.dp) { workspace.select(guest); workspace.inspectGuest() } }
                 if (pins != null && connectionKey != null) PinGuestButton(pins, connectionKey, guest)
                 WatchGuestButton(guest.resource, guest.name)
                 Spacer(Modifier.weight(1f))
@@ -747,71 +726,17 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             SpiceConsoleMessage(guest)
             ConsoleStillSlot(state, workspace, guest, androidx.compose.ui.unit.Dp.Unspecified, compact = true)
             HorizontalDivider(color=Tech.Edge)
-            val live = state.history.guests[guest.resource]
-            val sample = live?.samples?.lastOrNull()
-            val running = guest.status == "running" && !guest.template
-            val cpuNow = if (running) latestCpu(live, guest.metrics?.cpuFraction) else null
-            val memNow = if (running) latestMemory(live, guest.metrics?.memoryBytes) else null
-            val memMax = sample?.memMax ?: guest.metrics?.memoryLimitBytes
-            val vcpus = guest.metrics?.maxCpu?.toInt() ?: state.details?.cpus
-            if (running) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                ArcGauge(cpuNow, "CPU", vcpus?.let { "$it vCPU" }, modifier = Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }, series = live, metric = { it.cpu })
-                ArcGauge(memoryFraction(memNow, memMax), "Memory", if (memMax != null && memMax > 0L) "${gib(memNow)} / ${gib(memMax)} GiB" else null, modifier = Modifier.opensLens { guestLens(guest, LiveMetric.Memory) }, series = live, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
-            }
-            // Off or template: empty gauges say nothing, so show what the guest is allocated instead.
-            else Row(Modifier.fillMaxWidth().border(1.dp, Tech.Edge, Tech.Control).background(Tech.Black.copy(alpha = .35f)).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (guest.template) "TEMPLATE" else "POWERED OFF", fontSize = 9.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono)
-                    Text("Allocated", fontSize = 11.sp, color = Tech.Muted, fontFamily = Tech.Mono)
-                }
-                listOf("CPU" to (vcpus?.let { "$it vCPU" } ?: "—"), "MEMORY" to (memMax?.takeIf { it > 0L }?.let { "${gib(it)} GiB" } ?: "—")).forEach { (label, value) ->
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(label, fontSize = 9.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono)
-                        Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = Tech.Mono, color = Tech.Ink.dimmed(.8f))
-                    }
-                }
-            }
-            if (running && live != null && live.samples.size > 1) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row { Text("CPU · LAST ${live.samples.size} SAMPLES", fontSize = 9.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono, modifier = Modifier.weight(1f)); Text(percent(cpuNow), fontSize = 9.sp, color = Tech.Muted, fontFamily = Tech.Mono) }
-                    Sparkline(live, Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }.fillMaxWidth().height(48.dp).background(Tech.Black.copy(alpha = .35f)),
-                        scaleKind = AxisKind.Fraction, guides = listOf(MetricThresholds.Load.attention, MetricThresholds.Load.critical), peak = true, stale = state.stale)
-                }
-                MiniHeading("MEMORY", percent(memoryFraction(memNow, memMax)))
-                Sparkline(live, Modifier.opensLens { guestLens(guest, LiveMetric.Memory) }.fillMaxWidth().height(32.dp).background(Tech.Black.copy(alpha = .35f)), floor = .1, pulse = false, ease = true, readout = SparkReadout.Memory, scaleKind = AxisKind.Fraction, stale = state.stale,
-                    color = MetricThresholds.Capacity.tone(memoryFraction(memNow, memMax)).color, guides = listOf(MetricThresholds.Capacity.attention, MetricThresholds.Capacity.critical)) { memoryFraction(it.mem, it.memMax) }
-                MetricHeading("NETWORK", listOf(LegendEntry("IN", MetricColors.secondary), LegendEntry("OUT", MetricColors.primary)))
-                NetSparkline(live, Modifier.opensLens { guestLens(guest, LiveMetric.Network) }.fillMaxWidth().height(32.dp).background(Tech.Black.copy(alpha = .35f)), pulse = false, ease = true, scaleLabel = true, stale = state.stale)
-                // Each fact is as wide as its value and the row wraps: equal thirds split "77.9 KiB/s" before its "s" at large text.
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("NET IN" to formatRate(sample?.netInRate), "NET OUT" to formatRate(sample?.netOutRate), "UPTIME" to shortUptime(guest.metrics?.uptimeSeconds)).forEach { (label, value) ->
-                        Column { Text(label, fontSize = 9.sp, color = Tech.Muted, fontFamily = Tech.Mono, maxLines = 1, softWrap = false); Text(value, fontSize = 12.sp, fontFamily = Tech.Mono, maxLines = 1, softWrap = false) }
-                    }
-                }
-            }
+            GuestLive(state, guest)
             state.overview?.remotes?.firstOrNull { it.scope == guest.scope && it.stale }?.let { remote ->
                 Text("Stale remote data. ${remote.error.orEmpty()}", color=Tech.Caution, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             if (state.stale) Text("Inventory is stale. Sync to confirm the current location.", color = Tech.Caution, fontSize = Tech.Label)
             if (state.detailsLoading) TechProgress()
             state.detailsError?.let { Text(it, color = Tech.Red, fontSize = 13.sp) }
-            val details = state.details
-            val diskLimit = details?.diskLimitBytes ?: guest.metrics?.diskLimitBytes
-            // Used space comes from the details read, or from the list row when the details do not carry it. No extra request.
-            val disk = if (running) guestDiskUsage(details?.diskBytes?.takeIf { it > 0L } ?: guest.metrics?.diskBytes, diskLimit) else null
-            val facts = listOf(Triple(if (disk != null) "Disk" else "Disk size", if (disk != null) "${bytes(disk.first)} / ${bytes(disk.second)}" else diskLimit?.takeIf { it > 0L }?.let(::bytes) ?: "—", disk?.let { memoryFraction(it.first, it.second) }),
-                Triple("Node", guest.node, null), Triple("Template", if (guest.template) "Yes" else "No", null))
-            // Each fact is as wide as its value and the row wraps: three equal thirds cut "6.4 GiB / 64.0 GiB" to "6.4 GiB / 64.0".
-            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                facts.forEach { (label, value, fraction) -> Column(Modifier.widthIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(label.uppercase(), fontSize = 9.sp, lineHeight = 11.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono)
-                    HelpTip(value, identity = label == "Node") { Text(value, fontSize = 11.sp, lineHeight = 14.sp, fontFamily = Tech.Mono, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (label == "Node") Modifier.identity() else Modifier) }
-                    if (fraction != null) UsageBar(fraction, Modifier.fillMaxWidth(), thresholds = MetricThresholds.Capacity)
-                } }
-            }
+            ReadGuestReport(state, workspace)
+            InspectorFacts(guestFacts(state, guest))
             if (guest.tags.isNotEmpty()) { MiniHeading("TAGS", "${guest.tags.size}"); FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { guest.tags.forEach { PveTag(it) } } }
-            details?.provenance?.let { Text(it, fontSize = 11.sp, color = Tech.Muted); if (guest.kind == "VM") Text(PDM_DISK_NOTE, fontSize = 11.sp, color = Tech.Muted) }
+            state.details?.provenance?.let { Text(it, fontSize = 11.sp, color = Tech.Muted); if (guest.kind == "VM") Text(PDM_DISK_NOTE, fontSize = 11.sp, color = Tech.Muted) }
 
         }
     }
@@ -826,33 +751,12 @@ private fun guestLockMark(guest: Guest): GuestMark? {
     }
 }
 
-@Composable private fun MiniHeading(label: String, trailing: String? = null) = Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(label, Modifier.weight(1f), fontSize = 9.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono, maxLines = 1)
-    trailing?.let { Text(it, fontSize = 9.sp, color = Tech.Muted, fontFamily = Tech.Mono, maxLines = 1) }
-}
-
-/** Nothing selected: cluster gauges, live CPU and network trends, busiest guests by CPU and by memory. */
+/** Nothing selected: live cluster tiles and network, busiest guests by CPU and by memory. */
 @Composable private fun ClusterOverview(state: WorkspaceState) {
     val overview = state.overview ?: return
     val total = fleetTotals(overview)
-    val cluster = state.history.cluster
-    val last = cluster.samples.lastOrNull()
     SectionLabel("Cluster overview")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        ArcGauge(total.cpuFraction, "CPU", "${total.nodes} ${if (total.nodes == 1) "node" else "nodes"}", modifier = Modifier.opensLens { clusterLens(LiveMetric.Cpu) }, series = cluster, metric = { it.cpu })
-        ArcGauge(memoryFraction(total.memoryBytes, total.memoryLimitBytes), "Memory",
-            if ((total.memoryLimitBytes ?: 0L) > 0L) "${gib(total.memoryBytes)} / ${gib(total.memoryLimitBytes)} GiB" else null,
-            modifier = Modifier.opensLens { clusterLens(LiveMetric.Memory) }, series = cluster, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
-    }
-    MiniHeading("CPU · LAST ${cluster.samples.size} SAMPLES", percent(total.cpuFraction))
-    Sparkline(cluster, Modifier.opensLens { clusterLens(LiveMetric.Cpu) }.fillMaxWidth().height(56.dp).background(Tech.Black.copy(alpha = .35f)),
-        scaleKind = AxisKind.Fraction, guides = listOf(MetricThresholds.Load.attention, MetricThresholds.Load.critical), peak = true, stale = state.stale)
-    MetricHeading("GUEST NETWORK", listOf(LegendEntry("IN", MetricColors.secondary), LegendEntry("OUT", MetricColors.primary)))
-    NetSparkline(cluster, Modifier.opensLens { clusterLens(LiveMetric.Network) }.fillMaxWidth().height(40.dp).background(Tech.Black.copy(alpha = .35f)), scaleLabel = true, stale = state.stale)
-    Row(Modifier.fillMaxWidth()) {
-        Box(Modifier.weight(1f)) { RateLine("IN", last?.netInRate, MetricColors.secondary, 11.sp) }
-        Box(Modifier.weight(1f)) { RateLine("OUT", last?.netOutRate, MetricColors.primary, 11.sp) }
-    }
+    ClusterLive(state, total)
     val running = overview.guests.filter { it.status == "running" && !it.template }
     // Ranked by the last minute, and a row only moves up when it clearly leads: the lists used to re-sort on every
     // reading, so rows swapped places every few seconds.
@@ -918,15 +822,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
         NodeSshNote(state, member.name)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { CreateGuestActions(state, workspace, member.name) }
         HorizontalDivider(color = Tech.Edge)
-        val nodeSeries = state.history.nodes[member.name]
-        val sample = nodeSeries?.samples?.lastOrNull()
-        val used = latestMemory(nodeSeries, member.memoryBytes)
-        val capacity = sample?.memMax ?: member.maxMemoryBytes
-        val cpuNow = cpuShare(latestCpu(nodeSeries, member.cpuFraction))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            ArcGauge(cpuNow, "CPU", member.maxCpu?.let { "${it.toInt()} cores" }, modifier = Modifier.opensLens { nodeLens(member.name, LiveMetric.Cpu) }, series = nodeSeries, metric = { it.cpu })
-            ArcGauge(memoryFraction(used, capacity), "Memory", if ((capacity ?: 0L) > 0L) "${gib(used)} / ${gib(capacity)} GiB" else null, modifier = Modifier.opensLens { nodeLens(member.name, LiveMetric.Memory) }, series = nodeSeries, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
-        }
+        NodeLive(state, member)
         NodeRadiosPanel(member.name)
         local.ringleader.desktop.metrics.pages.NodeMetrics(state, workspace, member)
         LaunchedEffect(member.name, state.connectionEpoch) { workspace.loadNodeNetwork(member.name) }
@@ -985,45 +881,11 @@ private fun guestLockMark(guest: Guest): GuestMark? {
             FactLine("Root filesystem", "${bytes(live.rootUsedBytes)} / ${bytes(live.rootTotalBytes)}")
             FactLine("Uptime", uptime(live.uptimeSeconds))
             live.pveVersion?.let { FactLine("PVE version", it) }
-            Text("UPDATED ${timestamp(state.nodeStatusUpdatedAt)}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Tech.Muted)
+            Text("UPDATED ${timestamp(state.nodeStatusUpdatedAt)}", fontFamily = Tech.Mono, fontSize = 10.sp, color = Tech.Muted)
         }
         HorizontalDivider(color = Tech.Edge)
         NodeToolsPanel(state, workspace, member.name)
     }
-}
-
-@Composable private fun PowerControls(state: WorkspaceState, guest: Guest, onPower: (PowerAction) -> Unit) {
-    if (state.kind == PDM_KIND || guest.scope.isNotEmpty()) {
-        Text("Power actions are not available for a PDM guest.", color = Tech.Muted, fontSize = Tech.Label)
-        return
-    }
-    val actionsAvailable = liveActionsAvailable(state)
-    val outcome = state.submissions.firstOrNull { it.remote == guest.remote && it.vmid == guest.id && it.kind == guest.kind }
-    when {
-        guest.template -> Text("Templates have no power action.", color = Tech.Muted, fontSize = Tech.Label)
-        state.stale -> Text("Inventory is stale. Sync before sending an action.", color = Tech.Caution, fontSize = Tech.Label)
-        unresolvedSubmission(state) != null -> Text(unresolvedActionText(unresolvedSubmission(state)!!), color = Tech.Caution, fontSize = Tech.Label)
-        state.loading -> Text("Inventory is still loading. Power actions are unavailable.", color = Tech.Muted, fontSize = Tech.Label)
-        !actionsAvailable -> Text("Power actions are unavailable for this session.", color = Tech.Muted, fontSize = Tech.Label)
-        !actionMatches(guest, PowerAction.Start) && !actionMatches(guest, PowerAction.Shutdown) ->
-            Text("This state has no start, shutdown, or hard stop action.", color = Tech.Muted, fontSize = Tech.Label)
-        else -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (actionMatches(guest, PowerAction.Start)) MiniAction("Start", primary = true, enabled = !state.powerBusy) { onPower(PowerAction.Start) }
-            if (actionMatches(guest, PowerAction.Shutdown)) MiniAction("Shut down", enabled = !state.powerBusy) { onPower(PowerAction.Shutdown) }
-            if (actionMatches(guest, PowerAction.HardStop)) MiniAction("Hard stop", enabled = !state.powerBusy) { onPower(PowerAction.HardStop) }
-        }
-    }
-    state.powerNotice?.let { Text(it, color = Tech.Caution, fontSize = Tech.Label) }
-    outcome?.let {
-        Text("${powerActionTitle(it.action)} · ${powerPhaseLabel(it)}", fontFamily = FontFamily.Monospace, fontSize = Tech.Label, color = Tech.Ink)
-        if (it.detail != powerPhaseLabel(it)) Text(it.detail, color = Tech.Muted, fontSize = Tech.Label)
-        Text("The outcome stays in Activity if you select another guest.", color = Tech.Muted, fontSize = 11.sp)
-    }
-}
-
-@Composable private fun MetricValue(label: String, value: String) {
-    Text(label, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Tech.Muted)
-    Text(value, fontFamily = FontFamily.Monospace, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /** Dense label/value row for the node inspector. */
@@ -1037,7 +899,7 @@ private fun guestLockMark(guest: Guest): GuestMark? {
 @Composable private fun InspectorLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tech.Space8)) {
         Text(label, modifier = Modifier.width(IntrinsicSize.Max), fontSize = Tech.Label, color = Tech.Muted, softWrap = false)
-        Text(value, modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = Tech.Label,
+        Text(value, modifier = Modifier.weight(1f), fontFamily = Tech.Mono, fontSize = Tech.Label,
             textAlign = TextAlign.End, softWrap = true, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }

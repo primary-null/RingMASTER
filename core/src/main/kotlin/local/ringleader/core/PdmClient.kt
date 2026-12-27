@@ -1,5 +1,6 @@
 package local.ringleader.core
 
+import java.net.SocketTimeoutException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -8,6 +9,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import local.ringleader.core.linked.RemoteEndpoint
+import local.ringleader.core.linked.parseRemoteEndpoints
 
 const val PDM_LIST_PROVENANCE = "From the PDM resource list. No guest status request was sent."
 const val PDM_DISK_NOTE = "Reported disk is not guest filesystem usage."
@@ -15,7 +18,7 @@ const val PDM_ACTIVITY_EXPLANATION =
     "This PDM connection does not include a task feed. RingMASTER does not call the direct cluster task list."
 const val PDM_REQUEST_REFUSAL = "A direct connection cannot use the PDM resource list."
 
-data class PdmRemoteRecord(val id: String, val product: String, val error: String? = null)
+data class PdmRemoteRecord(val id: String, val product: String, val error: String? = null, val endpoints: List<RemoteEndpoint> = emptyList())
 
 data class PdmResourceGroup(val scope: String, val error: String?, val guests: List<Guest>, val nodes: List<String> = emptyList(),
     val resources: PdmResources = PdmResources.None)
@@ -27,7 +30,7 @@ data class PdmFleetDocument(
     val remotes: List<PdmRemoteRecord>,
     val groups: List<PdmResourceGroup>,
 ) {
-    val serverLabel: String get() = "$version $release ($repoid)"
+    val serverLabel: String get() = listOf(version, release, if (repoid.isBlank()) "" else "($repoid)").filter { it.isNotBlank() }.joinToString(" ")
 }
 
 fun requirePdmRequest(connection: Connection) {
@@ -40,42 +43,64 @@ class PdmClient(
 ) {
     private val http = ProxmoxTransport(connectTimeoutMs, readTimeoutMs)
 
-    private fun tracedPdm(address: String, tokenId: String, secret: String, pin: String, path: String): String {
-        val span=Trace.begin(TraceSource.PdmApi, "GET $path", mapOf("url" to Redact.url(address + path)))
+    private fun tracedPdm(connection: Connection, path: String): String {
+        val span=Trace.begin(TraceSource.PdmApi, "GET $path", mapOf("url" to Redact.url(connection.address + path)))
         try {
-            return http.pdm(address, tokenId, secret, pin, path).also { span.end(status=200,bytesIn=it.toByteArray(Charsets.UTF_8).size.toLong()) }
+            return http.pdm(connection, path).also { span.end(status=200,bytesIn=it.toByteArray(Charsets.UTF_8).size.toLong()) }
         } catch(t: Throwable) { span.end(error=t); throw t }
     }
 
     /** One GET for charts and the overview. The transport's allow-list decides what [path] may be. */
     internal fun metricRead(connection: Connection, path: String): String {
         requirePdmRequest(connection)
-        return connection.withSecret { tracedPdm(connection.address, connection.tokenId, it, connection.fingerprint, path) }
+        return tracedPdm(connection, path)
     }
 
     fun read(connection: Connection): PdmFleetDocument {
         requirePdmRequest(connection)
-        return connection.withSecret { secret ->
-            val address = connection.address
-            val tokenId = connection.tokenId
-            val pin = connection.fingerprint
-            val version = parsePdmVersion(tracedPdm(address, tokenId, secret, pin, "/api2/json/version"))
-            val remotes = parsePdmRemotes(tracedPdm(address, tokenId, secret, pin, "/api2/json/remotes/remote"))
-            val groups = parsePdmResources(
-                tracedPdm(address, tokenId, secret, pin, "/api2/json/resources/list?max-age=0"),
-                connection.remoteKey,
-            )
-            PdmFleetDocument(version.first, version.second, version.third, remotes, groups)
+        try { return readFleet(connection) }
+        catch (e: SessionExpiredException) { throw if (connection.passwordLogin) e else LoginRefusedException(PDM_TOKEN_REFUSED) }
+    }
+
+    private fun readFleet(connection: Connection): PdmFleetDocument {
+        val (version, release, repoid) = parsePdmVersion(tracedPdm(connection, "/api2/json/version"))
+        val remotes = parsePdmRemotes(tracedPdm(connection, "/api2/json/remotes/remote"))
+        val list = try {
+            tracedPdm(connection, "/api2/json/resources/list?max-age=0")
+        } catch (e: GuestPermissionException) {
+            // PDM's answer when the account may see no resource at all (server/src/api/resources.rs, "user has no access to resources").
+            throw PdmPermissionException(connection.passwordLogin).apply { addSuppressed(e) }
+        } catch (e: SocketTimeoutException) {
+            // Before 1.1.14, PDM waited up to a minute for one offline server. The sign-in itself worked; say which rows are not current.
+            if (remotes.isEmpty()) throw e
+            return PdmFleetDocument(version, release, repoid, remotes.map { it.copy(error = it.error ?: PDM_READ_TIMEOUT) }, emptyList())
         }
+        val groups = parsePdmResources(list, connection.remoteKey)
+        if (groups.isEmpty()) requireResourceAccess(connection)
+        return PdmFleetDocument(version, release, repoid, remotes, groups)
+    }
+
+    /**
+     * An empty list is either a PDM without servers or an account that may not see them: PDM leaves out what the account cannot see
+     * and still answers 200. Its own permission list tells the two apart. root@pam always sees everything.
+     */
+    private fun requireResourceAccess(connection: Connection) {
+        if (connection.passwordLogin && connection.tokenId == "root@pam") return
+        val permissions = try { parsePermissions(tracedPdm(connection, PERMISSIONS_PATH)) }
+            catch (e: SessionExpiredException) { throw e }
+            catch (e: LoginRefusedException) { throw e }
+            catch (_: IllegalStateException) { return } // Without the list the empty fleet stands as PDM sent it.
+        if (!seesPdmResources(permissions)) throw PdmPermissionException(connection.passwordLogin)
     }
 }
 
+/** Version, release and repository id. Only the version is needed; the other two are shown when PDM sends them. */
 fun parsePdmVersion(body: String): Triple<String, String, String> {
     val data = objectData(body, "The server returned no version.")
-    return Triple(requiredString(data, "version"), requiredString(data, "release"), requiredString(data, "repoid"))
+    return Triple(requiredString(data, "version"), stringField(data, "release").orEmpty(), stringField(data, "repoid").orEmpty())
 }
 
-/** Keeps id and type only. Token, authid, nodes, fingerprints, and web-url are not copied. */
+/** Keeps id, type and where the server is reached with which certificate. Token, authid and web-url are not copied. */
 fun parsePdmRemotes(body: String): List<PdmRemoteRecord> {
     val rows = arrayData(body, "The server returned an invalid remote list.")
     val records = rows.mapNotNull { element ->
@@ -83,7 +108,7 @@ fun parsePdmRemotes(body: String): List<PdmRemoteRecord> {
         val id = stringField(row, "id")?.let(::pdmScopeOrNull) ?: return@mapNotNull null
         val product = stringField(row, "type")
         if (product != "pve" && product != "pbs") return@mapNotNull PdmRemoteRecord(id, "pve", "This remote returned invalid metadata.")
-        PdmRemoteRecord(id, product)
+        PdmRemoteRecord(id, product, endpoints = parseRemoteEndpoints(row["nodes"]))
     }
     if (records.map { it.id }.distinct().size != records.size) error("The server returned duplicate remote identities.")
     return records
@@ -140,6 +165,7 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
     val remotes = mutableListOf<FleetRemote>()
     for (scope in scopes) {
         val record = remoteById[scope]
+        val endpoints = record?.endpoints?.ifEmpty { null } ?: previousRemotes[scope]?.endpoints.orEmpty()
         val group = groupById[scope]
         val product = record?.product ?: previousRemotes[scope]?.product ?: "pve"
         when {
@@ -147,13 +173,13 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
                 guests += previousGuests[scope].orEmpty()
                 val before = previousRemotes[scope]
                 val why = group?.error ?: record?.error
-                remotes += FleetRemote(scope, product, true, why, before?.nodes.orEmpty(), before?.resources ?: PdmResources.None)
+                remotes += FleetRemote(scope, product, true, why, before?.nodes.orEmpty(), before?.resources ?: PdmResources.None, endpoints)
             }
             group != null -> {
                 guests += group.guests
-                remotes += FleetRemote(scope, product, nodes = group.nodes, resources = group.resources)
+                remotes += FleetRemote(scope, product, nodes = group.nodes, resources = group.resources, endpoints = endpoints)
             }
-            record != null -> remotes += FleetRemote(scope, record.product, stale = false, error = null)
+            record != null -> remotes += FleetRemote(scope, record.product, stale = false, error = null, endpoints = endpoints)
         }
     }
     val overview = Overview(
@@ -216,7 +242,13 @@ private fun parsePdmGuest(element: JsonElement, origin: String, scope: String): 
     val name = stringField(row, "name")?.let { pdmText(it) }.orEmpty()
     val node = stringField(row, "node").orEmpty().let { if (pdmText(it) == it) it else "" }
     val status = stringField(row, "status").orEmpty()
-    return Guest(origin, vmid.toInt(), name, node, kind, status, template, scope, listMetrics(row), parseResourceTags(row["tags"]))
+    return Guest(origin, vmid.toInt(), name, node, kind, status, template, scope, listMetrics(row), pdmTags(row["tags"]))
+}
+
+/** PDM sends tags as a list of strings, unlike the one string of Proxmox VE (pdm-api-types, src/resource.rs). */
+private fun pdmTags(value: JsonElement?): List<String> {
+    if (value !is JsonArray) return parseResourceTags(value)
+    return parseResourceTags(value.mapNotNull { tag -> (tag as? JsonPrimitive)?.takeIf { it.isString }?.content }.joinToString(";"))
 }
 
 /** Resource-list metrics (cpu, mem, disk, uptime, netin/netout counters). Shared by PDM and direct PVE `cluster/resources` rows. */

@@ -1,6 +1,8 @@
 package local.ringleader.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -10,13 +12,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import local.ringleader.core.TagColor
+import local.ringleader.core.automaticTagColor
 
 /**
  * Shared status tags. [TechTag] is the small cut-corner chip. [TechTypeTag] is the fixed-width
@@ -56,11 +64,37 @@ import androidx.compose.ui.unit.sp
 
 internal fun compactTag(tag: String) = if (tag.length > 14) tag.take(13) + "…" else tag
 
-/** A Proxmox guest tag. Not uppercased; a long name is shortened and the full name is the tooltip. */
-@Composable fun PveTag(tag: String, modifier: Modifier = Modifier) {
-    HelpTip(tag) {
-        Box(modifier.height(18.dp).border(1.dp, Tech.Amber.copy(alpha = .35f), CutCornerShape(4.dp)).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            Text(compactTag(tag), fontSize = 9.sp, lineHeight = 11.sp, color = Tech.Amber, fontFamily = Tech.Mono, maxLines = 1, softWrap = false)
+/** Black or white, whichever reads better on [fill]. */
+internal fun readableOn(fill: Color): Color = if (contrastRatio(fill, Color.Black) >= contrastRatio(fill, Color.White)) Color.Black else Color.White
+
+/** The text on a coloured tag: the colour set in Proxmox, unless it could not be read on that background. */
+internal fun tagInk(color: TagColor): Color {
+    val fill = Color(0xFF000000L or color.fill.toLong())
+    val asked = color.text?.let { Color(0xFF000000L or it.toLong()) }
+    return asked?.takeIf { contrastRatio(fill, it) >= 3f } ?: readableOn(fill)
+}
+
+/**
+ * A Proxmox guest tag in the colour the datacenter gives it, or in a steady one of its own when it has none. Not uppercased; a long name is
+ * shortened and the full name is the tooltip. Where a list can be filtered ([LocalTagLook]) a click chooses the tag. [count] is
+ * how many guests have it.
+ */
+@Composable internal fun PveTag(tag: String, modifier: Modifier = Modifier, count: Int? = null) {
+    val look = LocalTagLook.current
+    val color = look.style.colorOf(tag) ?: remember(tag) { automaticTagColor(tag) }
+    val chosen = tag in look.chosen
+    val shape = CutCornerShape(4.dp)
+    val fill = Color(0xFF000000L or color.fill.toLong())
+    val edge = if (chosen) Tech.Ink else Color.Transparent
+    val toggle = look.onToggle
+    val click = if (toggle == null) Modifier
+        else Modifier.semantics { selected = chosen }.clickable(onClickLabel = "Filter by $tag", role = Role.Button) { toggle(tag) }
+    HelpTip(if (toggle == null) tag else if (chosen) "$tag · click to stop filtering" else "$tag · click to filter") {
+        Box(modifier.height(if (count == null) 18.dp else 22.dp).background(fill, shape).border(1.dp, edge, shape).then(click)
+            .padding(horizontal = if (count == null) 4.dp else 7.dp), contentAlignment = Alignment.Center) {
+            val label = compactTag(tag) + if (count == null) "" else "  $count"
+            Text(label, fontSize = if (count == null) 9.sp else 10.sp, lineHeight = 12.sp, color = tagInk(color),
+                fontFamily = Tech.Mono, maxLines = 1, softWrap = false)
         }
     }
 }

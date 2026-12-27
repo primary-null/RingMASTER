@@ -31,7 +31,7 @@ import kotlin.math.sin
 /**
  * Opt-in: renders the README pictures from the app's own screens with invented sample data.
  * Set RINGMASTER_README_SHOTS to an output folder. Never connects to a server; every name and address is made up.
- * Writes fleet, metrics, guest-summary, activity, radios, chart-lens, settings, colour-picker, update, ai-apps, network-tools, sign-in, console and under-the-hood PNGs,
+ * Writes fleet, linked-fleet, metrics, guest-summary, backups, site-links, firewall, activity, radios, chart-lens, settings, colour-picker, update, ai-apps, network-tools, sign-in, console and under-the-hood PNGs,
  * plus scan-clip/NNN.png frames (15 per second) for the animated scan.
  */
 class ReadmeShotsTest {
@@ -190,7 +190,7 @@ class ReadmeShotsTest {
                         Row(Modifier.fillMaxWidth().background(Tech.Raised).height(32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 Image(AppIcon.small, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                Text("RingMASTER", color = Tech.Amber)
+                                WordmarkView(Wordmark.HatTip)
                             }
                             WindowControl(WindowGlyph.Minimize) {}; WindowControl(WindowGlyph.Maximize) {}; WindowControl(WindowGlyph.Close) {}
                         }
@@ -243,7 +243,11 @@ class ReadmeShotsTest {
                 }
                 open("metrics", "Metrics")
                 open("guest-summary", "Fleet", "build-runner", "Open details")
+                open("backups", "Backups")
+                open("site-links", "Site links")
+                open("firewall", "Firewall")
             }
+            ReadmeLinkedScene(now).save(File(dir, "linked-fleet.png"), Files.createDirectories(sandbox.resolve("linked")), context)
             still("activity", 1600, 800, "Activity", state) { ActivityScreen(state, workspace, null, {}, {}) }
 
             // The Radios map: this computer and two nodes, their adapters, and the guests that hold them. Invented adapters.

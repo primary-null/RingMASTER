@@ -30,7 +30,7 @@ class Connection(
     val remoteKey: String get() = address // Canonical HTTPS origin, stable for this server. Node routing and PDM remote id are not part of it.
     val fingerprint = canonicalOptionalPin(fingerprint).orEmpty() // Canonical, so a pasted openssl line or spaced pin is the same pin.
     val passwordLogin: Boolean get() = '!' !in tokenId
-    internal val tickets = TicketStore()
+    internal val tickets = TicketStore(); internal val tagStyles = TagStyleCache()
     internal var hiddenFromAi: Set<AiHiddenItem> = emptySet()
     val hasAiHiddenItems: Boolean get() = hiddenFromAi.isNotEmpty()
     private var code: CharArray? = otp?.toCharArray()
@@ -41,7 +41,7 @@ class Connection(
     init {
         require(kind == DIRECT_PVE_KIND || kind == PDM_KIND) { "Choose a direct Proxmox VE or PDM connection." }
         validateIdentity(tokenId, kind)
-        require(secret.isNotBlank() && secret.none { it == '\r' || it == '\n' }) { if (passwordLogin) "Enter the password." else "Enter the API token secret." }
+        requireSecret(secret, passwordLogin)
         require(this.fingerprint.isEmpty() || this.fingerprint.matches(sha256PinPattern)) { "Use a 64-digit SHA-256 certificate fingerprint." }
     }
     fun <T> withSecret(action: (String) -> T): T {
@@ -74,7 +74,7 @@ class LiveNodeStatusGateway(private val client: PveClient = PveClient()) : NodeS
 class LiveInventoryGateway(private val client: PveClient = PveClient()) : InventoryGateway {
     override suspend fun overview(connection: Connection): Overview {
         requireDirectRequest(connection)
-        return runInterruptible(Dispatchers.IO) { client.overview(connection) }
+        return runInterruptible(Dispatchers.IO) { client.overview(connection).withServerTagStyle(connection) }
     }
     override suspend fun details(connection: Connection, guest: Guest): GuestDetails {
         requireDirectRequest(connection, guest)
@@ -306,7 +306,7 @@ class Workspace(
             consoleKeepMinutesField = next
             if (next == 0) consoleKeeper.closeAll() else consoleKeeper.wake()
         }
-    @Volatile private var connection: Connection? = null
+    @Volatile internal var connection: Connection? = null; private set
     private var generation = 0L
     private var inventoryOrder = 0L
     private var detailGeneration = 0L

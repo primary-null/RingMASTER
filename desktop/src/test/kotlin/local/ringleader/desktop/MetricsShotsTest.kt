@@ -193,7 +193,7 @@ class MetricsShotsTest {
     private fun sandboxPins() = Files.createTempDirectory("metrics-pins").resolve("pins.json")
 }
 
-/** Gauges, bars, numbers and sparklines, each with the cases that are hard to draw. */
+/** Live tiles, bars, numbers and sparklines, each with the cases that are hard to draw. */
 @Composable internal fun MetricSheetLive(state: WorkspaceState) {
     val guests = state.overview!!.guests
     fun series(name: String) = state.history.guests[guests.first { it.name == name }.resource] ?: Series()
@@ -202,17 +202,16 @@ class MetricsShotsTest {
     val hover = remember { SparkHover().apply { x = 150f } }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionLabel("Gauges")
+            SectionLabel("Live tiles")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ArcGauge(null, "CPU", "no sample", series = Series())
-                ArcGauge(.03, "CPU", "idle", series = quiet)
-                ArcGauge(.42, "CPU", "4 vCPU", series = hot)
-                ArcGauge(.72, "Memory", "11.5 / 16 GiB", series = hot, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
+                LiveTile(null, "CPU", "no sample", Series(), Modifier.weight(1f))
+                LiveTile(.03, "CPU", "idle", quiet, Modifier.weight(1f))
+                LiveTile(.42, "CPU", "4 vCPU", hot, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ArcGauge(.88, "Memory", "14.1 / 16 GiB", series = hot, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
-                ArcGauge(.97, "CPU", "8 vCPU", series = hot)
-                ArcGauge(1.0, "CPU", "pinned", series = hot)
+                MemoryTile(88, 100, "14.1 / 16 GiB", hot, Modifier.weight(1f), false)
+                LiveTile(.97, "CPU", "8 vCPU", hot, Modifier.weight(1f))
+                LiveTile(1.0, "CPU", "pinned", hot, Modifier.weight(1f), stale = true)
             }
             SectionLabel("Bars")
             for (f in listOf(null, .12, .55, .82, .96)) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

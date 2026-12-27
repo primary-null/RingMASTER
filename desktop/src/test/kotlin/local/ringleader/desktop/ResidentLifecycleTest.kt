@@ -158,6 +158,9 @@ class ResidentLifecycleTest {
         val channel = InstanceChannel.serve(dir) { seen += it }
         assertNotNull(channel, "local sockets are available on this platform")
         assertTrue(InstanceChannel.signal(dir, "SHOW-SCHEDULES"))
+        // The owner answers before it acts, so give the request a moment to arrive.
+        val limit = System.nanoTime() + 5_000_000_000L
+        while (seen.isEmpty() && System.nanoTime() < limit) Thread.sleep(5)
         assertEquals(listOf("SHOW-SCHEDULES"), seen)
         // A client without the token is ignored.
         java.nio.channels.SocketChannel.open(java.net.StandardProtocolFamily.UNIX).use { c ->

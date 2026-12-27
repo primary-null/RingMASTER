@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
     HorizontalDivider(color = Tech.Edge)
     AccentSettingsSection()
     HorizontalDivider(color = Tech.Edge)
+    FontSettingsSection()
+    HorizontalDivider(color = Tech.Edge)
     ShowcaseSection()
     HorizontalDivider(color = Tech.Edge)
     BackgroundSection()

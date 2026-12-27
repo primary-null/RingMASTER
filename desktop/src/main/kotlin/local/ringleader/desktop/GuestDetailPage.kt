@@ -203,9 +203,10 @@ internal var guestHeaderProbe: (() -> Unit)? = null
                 if (runningGuest && guest.kind == "VM") LaunchedEffect(guest.resource) { autoCaptureConsoleStill(state, workspace, guest) }
                 val still = runningGuest && guest.kind == "VM" && state.kind != PDM_KIND
                 val meters: @Composable RowScope.() -> Unit = {
-                    ArcGauge(cpuNow, "CPU", state.details?.cpus?.let { "$it vCPU" }, modifier = Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }, series = live, metric = { it.cpu })
-                    ArcGauge(if (runningGuest) memoryFraction(mem, cap) else null, "Memory", "${iec(mem?.toDouble())} / ${iec(cap?.toDouble())}", modifier = Modifier.opensLens { guestLens(guest, LiveMetric.Memory) }, series = live, metric = { memoryFraction(it.mem, it.memMax) }, thresholds = MetricThresholds.Capacity)
-                    Sparkline(live, Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }.weight(1f).height(56.dp), scaleKind = AxisKind.Fraction, guides = listOf(MetricThresholds.Load.attention, MetricThresholds.Load.critical), peak = true, stale = state.stale)
+                    LiveTile(cpuNow, "CPU", state.details?.cpus?.let { "$it vCPU" }, live,
+                        Modifier.opensLens { guestLens(guest, LiveMetric.Cpu) }.weight(1f), stale = state.stale)
+                    MemoryTile(mem, cap, "${iec(mem?.toDouble())} / ${iec(cap?.toDouble())}", live,
+                        Modifier.opensLens { guestLens(guest, LiveMetric.Memory) }.weight(1f), state.stale)
                 }
                 val centered = androidx.compose.ui.Alignment.CenterVertically
                 if (runningGuest) ByWidth(620.dp, narrow = {
