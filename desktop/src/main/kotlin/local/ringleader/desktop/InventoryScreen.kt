@@ -65,18 +65,18 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
 }
 
 /** The fleet screen. Motion: the task triggers and busy-guest map are provided here, once, for the list, the inspector and the detail page. */
-@Composable fun InventoryScreen(
+@Composable internal fun InventoryScreen(
     state: WorkspaceState, workspace: Workspace, sessionTitle: String?, search: String, onSearch: (String) -> Unit,
     filter: String, onFilter: (String) -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit,
     pins: PinStore? = null, connectionKey: String? = null, fleetRequest: FleetRequest? = null,
-    onFleetHandled: () -> Unit = {},
-) = ProvideMotionBook(state) {
+    lens: FleetLens = remember { FleetLens() }, onFleetHandled: () -> Unit = {},
+) = ProvideFleetTags(state, lens) {
     val immersive = LocalImmersive.current?.active == true
     Column(Modifier.fillMaxSize()) {
         if (!immersive) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CreateGuestActions(state, workspace) }
         }
-        Box(Modifier.weight(1f)) { InventoryScreenBody(state, workspace, sessionTitle, search, onSearch, filter, onFilter, onConnect, onDisconnect, pins, connectionKey, fleetRequest, onFleetHandled) }
+        Box(Modifier.weight(1f)) { InventoryScreenBody(state, workspace, sessionTitle, search, onSearch, filter, onFilter, onConnect, onDisconnect, pins, connectionKey, fleetRequest, lens, onFleetHandled) }
     }
 }
 
@@ -84,7 +84,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     state: WorkspaceState, workspace: Workspace, sessionTitle: String?, search: String, onSearch: (String) -> Unit,
     filter: String, onFilter: (String) -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit,
     pins: PinStore? = null, connectionKey: String? = null, fleetRequest: FleetRequest? = null,
-    onFleetHandled: () -> Unit = {},
+    lens: FleetLens, onFleetHandled: () -> Unit = {},
 ) {
     val motion = LocalMotion.current
     val sparks = LocalSparks.current
@@ -221,7 +221,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     // Moving the console to another guest keeps the page (the key stays true), as before.
     PageTransitionHost(detailOpen && state.selected != null, Modifier.fillMaxSize(), direction = { from, to -> if (to && !from) 1 else if (from && !to) -1 else 0 }) { open ->
     if (open && state.selected != null) {
-        GuestDetailPage(state,workspace, { detailOpen = false }, { action, snapshot -> pendingPower = workspace.capturePower(action,profileLabel,snapshot) }, initialTab = detailTab, tabNonce = tabNonce, pins = pins, connectionKey = connectionKey, onSwitchGuest = switchConsole)
+        WithoutTagFilter { GuestDetailPage(state,workspace, { detailOpen = false }, { action, snapshot -> pendingPower = workspace.capturePower(action,profileLabel,snapshot) }, initialTab = detailTab, tabNonce = tabNonce, pins = pins, connectionKey = connectionKey, onSwitchGuest = switchConsole) }
         return@PageTransitionHost
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -293,20 +293,20 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                 }
             }
         } else {
-            val guests = overview.guests.filter { guestVisible(it, filter, search) }
+            val guests = overview.guests.filter { guestVisible(it, filter, search) && lens.shows(it) }
             // 960x640 stacks the list above the inspector. 1600x900 shows them side by side.
             BoxWithConstraints((if (compact) Modifier.height(stacked) else Modifier.weight(1f)).fillMaxWidth()) {
                 val alongside = maxWidth >= 900.dp; val wide = maxWidth >= 1600.dp
                 if (alongside) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        GuestList(guests, overview, state.selected, state.selectedNode, search, onSearch, filter, onFilter, workspace::select, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1f).fillMaxHeight(),state.history, openGuest, dense = short)
+                        GuestList(guests, overview, state.selected, state.selectedNode, search, onSearch, filter, onFilter, lens, workspace::select, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1f).fillMaxHeight(),state.history, openGuest, dense = short)
                         Surface(Modifier.width(if (wide) 400.dp else 340.dp).fillMaxHeight(), color = Tech.Panel, border = BorderStroke(1.dp, Tech.Edge), shape = Tech.Plate) {
                             GuestDetailsPanel(state, workspace, { detailTab = "Summary"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { detailTab = "Console"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { action -> workspace.capturePower(action, profileLabel)?.let { pendingPower = it } }, pins, connectionKey) { proofResource = it.resource }
                         }
                     }
                 } else {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
-                        GuestList(guests, overview, state.selected, state.selectedNode, search, onSearch, filter, onFilter, workspace::select, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1.15f).fillMaxWidth(),state.history, openGuest, dense = short)
+                        GuestList(guests, overview, state.selected, state.selectedNode, search, onSearch, filter, onFilter, lens, workspace::select, { name -> proofResource = null; workspace.selectMember(name) }, Modifier.weight(1.15f).fillMaxWidth(),state.history, openGuest, dense = short)
                         Surface(Modifier.weight(0.85f).fillMaxWidth(), color = Tech.Panel, border = BorderStroke(1.dp, Tech.Edge), shape = Tech.Plate) {
                             GuestDetailsPanel(state, workspace, { detailTab = "Summary"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { detailTab = "Console"; detailResource = state.selected?.resource; detailOpen = true; workspace.inspectGuest() }, { action -> workspace.capturePower(action, profileLabel)?.let { pendingPower = it } }, pins, connectionKey) { proofResource = it.resource }
                         }
@@ -322,10 +322,10 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
 
 @Composable private fun GuestList(
     guests: List<Guest>, overview: Overview, selected: Guest?, selectedNode: String?, search: String, onSearch: (String) -> Unit,
-    filter: String, onFilter: (String) -> Unit, onSelectGuest: (Guest) -> Unit, onSelectMember: (String) -> Unit, modifier: Modifier, history: FleetHistory=FleetHistory(),
+    filter: String, onFilter: (String) -> Unit, lens: FleetLens, onSelectGuest: (Guest) -> Unit, onSelectMember: (String) -> Unit, modifier: Modifier, history: FleetHistory=FleetHistory(),
     onOpen: (Guest) -> Unit = {}, dense: Boolean = false,
 ) {
-    var sort by remember { mutableStateOf("ID") }; var descending by remember { mutableStateOf(false) }
+    var sort by lens::sort; var descending by lens::descending
     // One click selects a row; a second click on the same row within the system's double-click time opens the guest.
     // Clicking the row that is already selected reads nothing again: every click used to reload the inspector, so a
     // double-click looked like the panel refreshing over and over. The ↻ button is the way to read it again.
@@ -345,7 +345,9 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
     val TableCols = LocalCols.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (dense) 6.dp else Tech.Space12)) {
 
-        FleetFilterBar(TableCols.narrow && !dense, search, onSearch, fleetSegments(overview.guests, search, filter), filter, onFilter)
+        FleetFilterBar(TableCols.narrow && !dense, search, onSearch, fleetSegments(overview.guests.filter(lens::shows), search, filter), filter, onFilter)
+        val facets = tagFacets(overview.guests.filter { guestVisible(it, filter, search) }, lens.tags)
+        FleetViewBar(lens, facets, search, onSearch, filter, onFilter)
         val onSort: (String) -> Unit = { key -> if (sort == key) descending = !descending else { sort = key; descending = key in listOf("CPU", "Memory", "Net", "Uptime") } }
         Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TableCols.gap)) {
             Spacer(Modifier.width(TableCols.tile))
@@ -358,14 +360,17 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
             if (TableCols.up > 0.dp) SortHeader("UPTIME", "Uptime", sort, descending, Modifier.width(TableCols.up), onSort = onSort)
             Text("STATUS", Modifier.width(TableCols.status), fontSize = 10.sp, letterSpacing = 1.sp, color = Tech.Muted, fontFamily = Tech.Mono, maxLines = 1)
         }
-        val narrowed = search.isNotBlank() || filter != "All"
+        val narrowed = search.isNotBlank() || filter != "All" || lens.tags.isNotEmpty()
         val remoteGroups = overview.remotes.filter { it.product != "pbs" }.associate { remote ->
             remote.scope to guests.filter { it.scope == remote.scope }.groupBy { it.node }.entries.sortedBy { it.key }
                 .map { (node, members) -> node to steadyOrder.order("remote:${remote.scope}:$node", sort, descending, members, history) }
         }
         if (guests.isEmpty() && (overview.remotes.isEmpty() || narrowed)) Text(if (total == 0) "No guests are visible to this sign-in." else "No guests match these filters.", color = Tech.Muted)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().border(1.dp, Tech.Edge.copy(alpha = .7f), Tech.Plate)) {
-            if (overview.remotes.isEmpty()) {
+            val tagOrder = { tag: String?, members: List<Guest> -> steadyOrder.order("tag:$tag", sort, descending, members, history) }
+            if (lens.byTag) tagGroups(guests, overview.remotes, tagOrder) { guest, index, stale ->
+                GuestRow(guest, selected, stale, onSelect, history.guests[guest.resource], index, rowPlacement())
+            } else if (overview.remotes.isEmpty()) {
                 // The reveal stagger counts rows from the top of the list, across node groups.
                 var offset = 0
                 grouped.forEach { (node, ordered) ->
@@ -378,7 +383,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
             } else {
                 overview.remotes.forEach { remote ->
                     val members = guests.filter { it.scope == remote.scope }
-                    val show = members.isNotEmpty() || remote.error != null || remote.stale || (search.isBlank() && filter == "All")
+                    val show = members.isNotEmpty() || remote.error != null || remote.stale || !narrowed
                     if (!show) return@forEach
                     item(key = "remote:${remote.scope}") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -387,7 +392,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                             if (remote.stale) Text("Stale. Last good rows kept. ${remoteError.orEmpty()}", color = Tech.Caution, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             else if (remoteError != null) Text(remoteError, color = Tech.Red, fontSize = Tech.Label, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             if (remote.product == "pbs") Text("Listed only. RingMASTER does not connect to this remote.", color = Tech.Muted, fontSize = Tech.Label)
-                            else if (members.isEmpty() && remote.error == null) Text(if (search.isNotBlank() || filter != "All") "No guests match these filters." else "No guests.", color = Tech.Muted, fontSize = Tech.Label)
+                            else if (members.isEmpty() && remote.error == null) Text(if (narrowed) "No guests match these filters." else "No guests.", color = Tech.Muted, fontSize = Tech.Label)
                         }
                     }
                     if (remote.product != "pbs") {
@@ -419,13 +424,6 @@ private fun recordedUsage(cpu: Double?, memory: Long?, maxMemory: Long?): String
         else -> "${bytes(memory)} / ${bytes(maxMemory)}"
     }
     return listOfNotNull(cpuText, memoryText).joinToString(" · ").ifBlank { null }
-}
-
-/** The fleet filter segments with their counts. Counts honour the search, like the list. Other appears while a guest is in it (or it is selected). */
-internal fun fleetSegments(guests: List<Guest>, search: String, filter: String): List<Pair<String, Int>> {
-    fun count(name: String) = guests.count { guestVisible(it, name, search) }
-    val segments = listOf("All", "Running", "Stopped", "Templates").map { it to count(it) }
-    return if (filter == "Other" || guests.any(::guestOtherStatus)) segments + ("Other" to count("Other")) else segments
 }
 
 /** Used and total disk bytes when both are known and positive, else null. Proxmox leaves a VM's used disk at 0 without the guest agent. */

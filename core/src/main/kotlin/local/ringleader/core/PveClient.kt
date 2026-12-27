@@ -67,7 +67,7 @@ data class Overview(
     val members: List<RecordedMember> = emptyList(),
     val storage: List<RecordedStorage> = emptyList(),
     val indexStale: Boolean = false,
-    val indexError: String? = null,
+    val indexError: String? = null, val tagStyle: TagStyle = TagStyle.Default,
 )
 
 data class GuestDetails(

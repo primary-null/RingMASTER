@@ -438,13 +438,16 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
         }
         if (resident.quitPrompt) QuitPrompt(resident)
     }
+    val lens = remember { FleetLens(FleetViewStore()) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
     var seenEpoch by remember { mutableStateOf(state.connectionEpoch) }
     if (seenEpoch != state.connectionEpoch) {
         seenEpoch = state.connectionEpoch
-        search = ""
-        filter = "All"
+        // A new connection starts on the saved view that was last chosen, or on everything.
+        val view = lens.restart()
+        search = view.search
+        filter = view.status
     }
     LaunchedEffect(state.connectionEpoch) { if (!host.web) ConsoleHost.release() }
     LaunchedEffect(page) { if (page != "Desk") desk.leaveDesk() }
@@ -600,7 +603,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
                 // paused for the Keep consoles time, then closed), and nothing on it animates. Sessions and the scheduler stay.
                 if (!hidden) PageTransitionHost(page, Modifier.fillMaxSize(), direction = ::pageDirection) { targetPage ->
                 when (targetPage) {
-                    "Fleet" -> ChartLensHost(state, workspace) { InventoryScreen(state, workspace, activeProfile?.let { "${it.displayName} · ${it.origin}" }, search, { search = it }, filter, { filter = it }, { page = "Desk" }, disconnectInView, pins, connectionKey, fleetRequest) { fleetRequest = null } }
+                    "Fleet" -> ChartLensHost(state, workspace) { InventoryScreen(state, workspace, activeProfile?.let { "${it.displayName} · ${it.origin}" }, search, { search = it }, filter, { filter = it }, { page = "Desk" }, disconnectInView, pins, connectionKey, fleetRequest, lens) { fleetRequest = null } }
                     "Activity" -> ActivityScreen(state, workspace, activeProfile?.let { "${it.displayName} · ${it.origin}" }, { page = "Desk" }, disconnectInView)
                     "Scan" -> ScanScreen(scanSession, deskState.profiles.map { it.origin }, known = scanKnownOf(deskState.profiles, sessionsState.open)) { scannedSelection = it; scannedAt = System.nanoTime(); desk.discardSecrets(); page = "Desk" }
                     "Radios" -> RadiosScreen(radiosHub, bluetoothScanner, radiosRequest) { radiosRequest = null }

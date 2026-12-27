@@ -30,7 +30,7 @@ class Connection(
     val remoteKey: String get() = address // Canonical HTTPS origin, stable for this server. Node routing and PDM remote id are not part of it.
     val fingerprint = canonicalOptionalPin(fingerprint).orEmpty() // Canonical, so a pasted openssl line or spaced pin is the same pin.
     val passwordLogin: Boolean get() = '!' !in tokenId
-    internal val tickets = TicketStore()
+    internal val tickets = TicketStore(); internal val tagStyles = TagStyleCache()
     internal var hiddenFromAi: Set<AiHiddenItem> = emptySet()
     val hasAiHiddenItems: Boolean get() = hiddenFromAi.isNotEmpty()
     private var code: CharArray? = otp?.toCharArray()
@@ -74,7 +74,7 @@ class LiveNodeStatusGateway(private val client: PveClient = PveClient()) : NodeS
 class LiveInventoryGateway(private val client: PveClient = PveClient()) : InventoryGateway {
     override suspend fun overview(connection: Connection): Overview {
         requireDirectRequest(connection)
-        return runInterruptible(Dispatchers.IO) { client.overview(connection) }
+        return runInterruptible(Dispatchers.IO) { client.overview(connection).withServerTagStyle(connection) }
     }
     override suspend fun details(connection: Connection, guest: Guest): GuestDetails {
         requireDirectRequest(connection, guest)
