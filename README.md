@@ -52,11 +52,23 @@ On Windows, run `Get-FileHash <file>` in PowerShell and compare the result with 
 - Browse storage, upload ISO images and templates, and manage backup notes and protection.
 - Follow cluster tasks and their logs, and check node services.
 - Review and install Proxmox updates node by node, and move running guests to other nodes before a restart.
+- Filter and group guests by tag, and save the views you use often.
 - Keep up to six connections open at once, and pin the guests you use most.
+- Link Datacenter Manager with the servers you are signed in to, and see them as one fleet.
 
 Hover any live chart to read it, or click to enlarge it.
 
 ![Reading a CPU chart and opening it large](docs/images/chart-lens.gif)
+
+In a linked fleet, every guest is listed once. Guests on servers you are signed in to keep their consoles and power buttons, and the others are view only.
+
+![Two servers and Datacenter Manager shown as one linked fleet](docs/images/linked-fleet.png)
+
+### Backups
+
+See which guests are protected, which are at risk and which have no backup job, with the reason for each. Check the backup storage to confirm that the copies are really there.
+
+![The Backups page listing each guest with its backup state and the reason](docs/images/backups.png)
 
 ### Metrics
 
@@ -68,7 +80,7 @@ Hover any live chart to read it, or click to enlarge it.
 
 ![The Metrics page: a heat map of CPU by guest above a chart comparing three guests](docs/images/metrics.png)
 
-![A virtual machine's summary with its gauges and its CPU and memory charts](docs/images/guest-summary.png)
+![A virtual machine's summary with its live readings and its CPU and memory charts](docs/images/guest-summary.png)
 
 RingMASTER keeps the readings it has seen for up to 90 days, on your computer only. You can turn this off in Settings.
 
@@ -93,10 +105,16 @@ For containers and other Linux guests that the QEMU guest agent cannot reach, th
 - Find Proxmox servers and other services on your network.
 - Run ping, traceroute, port, DNS, HTTP/TLS, iPerf3 and WireGuard checks, or [add your own tools](docs/plugins/README.md).
 - See and control Tailscale and WireGuard connections.
+- Follow the links between your sites: Tailscale, Proxmox site networks, and the uplinks, WireGuard peers and probes of a MikroTik router.
+- Read the Proxmox firewall in plain words: which guests are filtered, by which rules, and what is left open. RingMASTER does not change it.
 
 ![A network scan finding Proxmox servers and other services](docs/images/scan.gif)
 
 ![Ping results with a latency chart](docs/images/network-tools.png)
+
+![The Site links page with a router's uplinks, WireGuard sites and Tailscale devices](docs/images/site-links.png)
+
+![The Firewall page with the switches for the datacenter and nodes, and the state of each guest](docs/images/firewall.png)
 
 ### AI apps
 
@@ -112,7 +130,7 @@ Start or shut down guests on a schedule, and get a notification when a guest cha
 
 ### Appearance
 
-Dark, Pitch Black, Light and High Contrast themes, with your own colours for highlights, the sidebar, charts and motion.
+Dark, Pitch Black, Light and High Contrast themes, with your own colours for highlights, the sidebar, charts and motion, and a choice of fonts.
 
 ![The Fleet page changing from Dark to a custom colour, then to Light](docs/images/theme.gif)
 

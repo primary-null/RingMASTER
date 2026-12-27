@@ -72,6 +72,9 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
     private val vpn = VpnSession(scope, VpnScreenScenesTest.FakeVpn(VpnScreenScenesTest.snapshot()
         .copy(tailscaleCli = "C:\\Program Files\\Tailscale\\tailscale.exe")), hostActions = true, readLocalNetworks = { emptyList() })
     private val schedules = SchedulerFixture()
+    private val backups = SiteDemoBackups(fleet)
+    private val firewall = SiteDemoFirewall()
+    private val links = siteDemoLinks(fleet.now)
     private val modals = ModalStack()
     private val metricSets = FleetSetStore(dir.resolve("metric-sets.json"))
 
@@ -127,6 +130,9 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
         "Storage" -> StoragePage(state, workspace, profileLabel = "Home lab")
         "Metrics" -> FleetMetricsPageContent(state, { true }, fleet.metrics.data, metricSets, onOpenGuest = { openGuest(it.resource, "Summary") },
             onOpenNode = { workspace.selectMember(it); page = "Fleet" }, clockMs = { fleet.now.toEpochMilli() })
+        "Backups" -> local.ringleader.desktop.backups.BackupsView(backups.overview, backups.copies, fleet.now, false, false, null, {}, {}, {})
+        "Site links" -> local.ringleader.desktop.sitelinks.SiteLinksContent(links, fleet.now) {}
+        "Firewall" -> local.ringleader.desktop.firewall.FirewallPage(state.kind, firewall, fleet.guests, state.overview?.members.orEmpty().map { it.name })
         "Activity" -> ActivityScreen(state, workspace, null, {}, {})
         "Scan" -> ScanScreen(scan, emptyList()) {}
         "Radios" -> RadiosScreen(radios, null, radiosRequest) { radiosRequest = null }
@@ -186,12 +192,16 @@ internal class SiteDemoStage(private val fleet: SiteDemoFleet, val shape: DemoSh
     /** Lets the click land and its reads finish. Every read is answered at once, so a few frames are enough. */
     private suspend fun quiet() {
         repeat(5) { frame(); if (it % 2 == 0) delay(2) }
-        repeat(100) {
+        var idle = 0
+        repeat(400) {
             val s = workspace.state.value
             val reading = s.loading || s.inspectionLoading || s.chartHistoryLoading || s.detailsLoading || s.nodeStatusLoading
             val nodes = workspace.nodeMaintenance.updates.overview.value.nodes.values
             val listing = nodes.any { it.updates.loading || it.versions.loading || it.security?.done == false }
-            if (!reading && !listing && s.consoleStillBusy.isEmpty()) return
+            // Metrics reads once for the page and again for the guests it then compares, so it has to be done twice in a row.
+            val metrics = page == "Metrics" && modals.top == null && "Reading\u2026" in words()
+            idle = if (!reading && !listing && !metrics && s.consoleStillBusy.isEmpty()) idle + 1 else 0
+            if (idle > (if (page == "Metrics") 3 else 0)) return
             frame(); delay(10)
         }
     }

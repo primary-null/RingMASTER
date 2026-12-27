@@ -85,6 +85,16 @@ class SiteDemoTest {
         for (page in listOf("Storage", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules")) {
             add(Stop(page.lowercase().replace(' ', '-'), if (page == "Tools") "Network tools" else page, "rail:$page"))
         }
+        add(Stop("backups", "Backups", "rail:Backups"))
+        add(Stop("backups-guest", "Backups: database", "rail:Backups", "database"))
+        add(Stop("backups-jobs", "Backups: Jobs", "rail:Backups", "Jobs"))
+        add(Stop("site-links", "Site links", "rail:Site links"))
+        add(Stop("site-links-probe", "Site links: a slow link", "rail:Site links", "workshop.example.test"))
+        add(Stop("firewall", "Firewall", "rail:Firewall"))
+        add(Stop("firewall-guest", "Firewall: database", "rail:Firewall", "database"))
+        for (view in listOf("Security groups", "IP sets", "Aliases")) {
+            add(Stop("firewall-${view.lowercase().replace(' ', '-')}", "Firewall: $view", "rail:Firewall", view))
+        }
         add(Stop("updates", "Node updates", "rail:Updates"))
         add(Stop("updates-node-a", "demo-node-a: updates", "rail:Updates", "Review#0"))
         add(Stop("updates-node-b", "demo-node-b: updates", "rail:Updates", "Review#1"))
@@ -186,7 +196,8 @@ class SiteDemoTest {
         val stops = known.values.toList()
         val names = stage.workspace.state.value.overview!!.guests.map { it.name }.toSet()
         val steps = stops.flatMap { it.path.toList() }.map { it.substringAfter(':').substringBefore('#') }.toSet() +
-            setOf("Appearance", "Map", "Done", "Summary", "Open console", "\u2039 Fleet", "\u2190 All nodes", "\u2715")
+            setOf("Appearance", "Map", "Done", "Summary", "Open console", "\u2039 Fleet", "\u2190 All nodes", "\u2715",
+                "Close details", "Guests", "Back to guests")
         // The same control on sister screens (the side bar, the guest list, the console list) is worked once.
         val worked = HashMap<String, Stop?>()
         suspend fun once(key: String, work: suspend () -> Stop?): Stop? = if (key in worked) worked[key] else work().also { worked[key] = it }
