@@ -95,7 +95,7 @@ class UiScreenshotsTest {
         screens["bluetooth-empty"] = { BluetoothScreen(null) }
         screens["bluetooth-results"] = { BtScanView(btScan, scanning = false, platform = "Windows") }
         screens["bluetooth-note"] = { BtScanView(BtScan(BtSource.Local, emptyList(), emptyList(), btAt, BT_NO_ADAPTER), scanning = false, platform = "Windows") }
-        screens["components"] = { Column { Row { listOf(.04,.62,.93).forEach { ArcGauge(it,"CPU") } }; Sparkline(Series(base.history.cluster.samples + Sample(now,null,null,null,null,null) + base.history.cluster.samples),Modifier.fillMaxWidth().height(80.dp)) } }
+        screens["components"] = { Column { Row { listOf(.04,.62,.93).forEach { LiveTile(it,"CPU",null,null,Modifier.weight(1f)) } }; Sparkline(Series(base.history.cluster.samples + Sample(now,null,null,null,null,null) + base.history.cluster.samples),Modifier.fillMaxWidth().height(80.dp)) } }
         val pages = SampleMetricPages()
         fun metricScreen(content: @Composable () -> Unit): @Composable () -> Unit = {
             CompositionLocalProvider(LocalMetricPageSource provides remember { pages.source() }) { Column(Modifier.verticalScroll(rememberScrollState())) { content() } }

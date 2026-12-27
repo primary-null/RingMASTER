@@ -226,9 +226,9 @@ class SparkLauncher {
 
 val LocalSparks = staticCompositionLocalOf { SparkLauncher() }
 
-/** Collapsed rail: the Activity icon centre, from the rail's own metrics (60 dp wide, 20 dp inset, 40 dp rows from 8 dp). */
-internal const val RAIL_ITEM_HEIGHT_DP = 40
-internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + ringPages.indexOf("Activity").coerceAtLeast(0) * RAIL_ITEM_HEIGHT_DP + RAIL_ITEM_HEIGHT_DP / 2f)
+/** Collapsed rail: the Activity icon centre, from the rail's own metrics (60 dp wide, 20 dp inset, rows from 8 dp). */
+internal object RailMetrics { @Volatile var itemHeight = 40 }
+internal fun railActivityCentreDp(): Pair<Float, Float> = 30f to (8f + (ringPages.indexOf("Activity").coerceAtLeast(0) + .5f) * RailMetrics.itemHeight)
 
 @Composable internal fun SparkOverlay(launcher: SparkLauncher, anchors: MotionAnchors, motion: RmMotion) {
     val origin = remember { floatArrayOf(0f, 0f) }

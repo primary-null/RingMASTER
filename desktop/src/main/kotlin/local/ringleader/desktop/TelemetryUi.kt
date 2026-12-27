@@ -699,32 +699,6 @@ internal fun shortRate(value: Double?): String = when {
     Text(formatRate(value), fontSize = fontSize, lineHeight = fontSize * 1.2f, fontFamily = Tech.Mono, color = Tech.Ink.dimmed(.85f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }
 
-/**
- * 240° gauge that eases to new values without overshoot, number in the centre, caption and detail below. Hover names the exact value.
- *
- * Threshold bands sit just outside the track (attention, then critical, from [thresholds]) and each threshold cuts a
- * notch in the track, so the zone a value is in reads by position as well as by colour. With a [series] the gauge also
- * shows the range of the live window as a faint arc under the value, and its peak as a bright mark when the peak is
- * above the current value.
- */
-@Composable fun ArcGauge(value: Double?, caption: String, detail: String? = null, size: Dp = 84.dp, modifier: Modifier = Modifier, series: Series? = null, metric: (Sample) -> Double? = { it.cpu },
-    thresholds: MetricThresholds = MetricThresholds.Load) {
-    var hovered by remember { mutableStateOf(false) }
-    val setHovered = remember<(Boolean) -> Unit> { { hovered = it } }
-    val samples = series?.samples
-    // Range and peak of the live window, remembered per sample list: a hover or a recomposition does not walk the series.
-    val range = remember(samples) { samples?.let { s -> gaugeRange(s.map(metric)) } }
-    Column(modifier.onPointerEvent(PointerEventType.Enter) { setHovered(true) }
-        .onPointerEvent(PointerEventType.Exit) { setHovered(false) },
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(Modifier.size(size)) {
-            ArcGaugeFace(value, caption, size, thresholds, range)
-            GaugeTip(hovered, value, detail, series, metric)
-        }
-        detail?.let { Text(it, fontSize = 10.sp, lineHeight = 12.sp, color = Tech.Ink.dimmed(.8f), fontFamily = Tech.Mono, maxLines = 1) }
-    }
-}
-
 /** Lowest and highest finite, non-negative value, clamped to 0..1, or null when there is none. */
 internal fun gaugeRange(values: List<Double?>): ClosedFloatingPointRange<Double>? {
     var lo = Double.POSITIVE_INFINITY; var hi = Double.NEGATIVE_INFINITY
@@ -732,64 +706,8 @@ internal fun gaugeRange(values: List<Double?>): ClosedFloatingPointRange<Double>
     return if (hi < lo) null else lo.coerceIn(0.0, 1.0)..hi.coerceIn(0.0, 1.0)
 }
 
-/** The window's peak when it is worth a mark of its own: more than two points above the value the gauge shows now. */
-internal fun gaugePeak(shown: Double?, range: ClosedFloatingPointRange<Double>?): Double? =
-    range?.endInclusive?.takeIf { shown != null && shown.isFinite() && it - shown > .02 }
-
-/** The arc, the number and the caption. Hover is not a parameter, so the face is left alone when the pointer enters. */
-@Composable private fun ArcGaugeFace(value: Double?, caption: String, size: Dp, thresholds: MetricThresholds = MetricThresholds.Load, range: ClosedFloatingPointRange<Double>? = null) {
-    val reduce = LocalReduceMotion.current
-    val shown = value?.takeIf { it.isFinite() && it >= 0.0 }
-    // It used to spring with a bounce, so the needle overshot and came back on every reading.
-    val v by animateFloatAsState((shown ?: 0.0).toFloat().coerceIn(0f, 1f), if (reduce) snap() else tween(SPARK_SETTLE_MS, easing = FastOutSlowInEasing))
-    val tint by animateColorAsState(thresholds.tone(shown ?: 0.0).color, tween(if (reduce) 0 else 300))
-    val attention = Tech.Caution; val critical = Tech.Red; val track = MetricColors.track; val ink = Tech.Ink; val gap = Tech.Panel
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxSize().drawWithCache {
-            val w = 6.dp.toPx(); val band = 2.dp.toPx(); val inset = w / 2 + band + 3.dp.toPx()
-            val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
-            val bandInset = inset - w / 2 - band / 2 - 1.5.dp.toPx()
-            val bandSize = Size(this.size.width - bandInset * 2, this.size.height - bandInset * 2)
-            val trackStroke = Stroke(w, cap = StrokeCap.Round); val glow = Stroke(w * 2.2f, cap = StrokeCap.Round)
-            val bandStroke = Stroke(band, cap = StrokeCap.Butt); val rangeStroke = Stroke(w, cap = StrokeCap.Butt)
-            val radius = this.size.minDimension / 2 - inset
-            val r1 = radius - w; val r2 = r1 - 3.dp.toPx()
-            val mid = Offset(this.size.width / 2, this.size.height / 2)
-            fun at(fraction: Double, r: Float): Offset {
-                val a = Math.toRadians(150.0 + 240.0 * fraction)
-                return mid + Offset((r * Math.cos(a)).toFloat(), (r * Math.sin(a)).toFloat())
-            }
-            val minor = (0..10).map { at(it / 10.0, r1) to at(it / 10.0, r2) }
-            // Thresholds cut the track, the same notch the bars and rings carry, so nothing floats beside the number.
-            val notches = listOf(thresholds.attention, thresholds.critical).map { at(it, radius - w / 2 - 1f) to at(it, radius + w / 2 + 1f) }
-            val notchWidth = 1.5.dp.toPx()
-            // The window's peak, only when it stands clear of the current value: a short mark across the track, out to the band.
-            val peakMark = gaugePeak(shown, range)?.let { at(it, radius - w / 2 - 1.dp.toPx()) to at(it, radius + w / 2 + band + 2.5.dp.toPx()) }
-            val a0 = 150f + 240f * thresholds.attention.toFloat(); val a1 = 150f + 240f * thresholds.critical.toFloat()
-            val minorColor = Tech.Edge.copy(alpha = .7f)
-            onDrawBehind {
-                drawArc(track, 150f, 240f, false, Offset(inset, inset), arcSize, style = trackStroke)
-                // Threshold bands: amber from attention to critical, red from critical to full.
-                drawArc(attention.copy(alpha = .55f), a0, a1 - a0, false, Offset(bandInset, bandInset), bandSize, style = bandStroke)
-                drawArc(critical.copy(alpha = .75f), a1, 390f - a1, false, Offset(bandInset, bandInset), bandSize, style = bandStroke)
-                minor.forEach { (p, q) -> drawLine(minorColor, p, q, 1f) }
-                if (shown != null) {
-                    range?.let { r -> if (r.endInclusive > r.start) drawArc(tint.copy(alpha = .22f), 150f + 240f * r.start.toFloat(), 240f * (r.endInclusive - r.start).toFloat(), false, Offset(inset, inset), arcSize, style = rangeStroke) }
-                    drawArc(tint.copy(alpha = .16f), 150f, 240f * v, false, Offset(inset, inset), arcSize, style = glow)
-                    drawArc(tint, 150f, 240f * v, false, Offset(inset, inset), arcSize, style = trackStroke)
-                }
-                notches.forEach { (p, q) -> drawLine(gap, p, q, notchWidth) }
-                peakMark?.let { (p, q) -> drawLine(ink, p, q, notchWidth, cap = StrokeCap.Round) }
-            }
-        })
-        if (shown == null) Text("—", color = Tech.Muted, fontFamily = Tech.Mono) else AnimatedNumber(shown, fontSize = 16.sp, align = TextAlign.Center, thresholds = thresholds)
-        // Caption sits in the open bottom of the arc.
-        Text(caption.uppercase(), Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), fontSize = 9.sp, lineHeight = 11.sp, color = Tech.Muted, fontFamily = Tech.Mono, letterSpacing = 1.sp, maxLines = 1)
-    }
-}
-
-/** Immediate readout, above the gauge. HelpTip waits 450 ms, which is too slow for a value under the pointer. */
-@Composable private fun GaugeTip(hovered: Boolean, value: Double?, detail: String?, series: Series?, metric: (Sample) -> Double?) {
+/** Immediate readout, above the number. HelpTip waits 450 ms, which is too slow for a value under the pointer. */
+@Composable internal fun GaugeTip(hovered: Boolean, value: Double?, detail: String?, series: Series?, metric: (Sample) -> Double?) {
     if (!hovered) return
     HoverReadoutPopup(pointerX = 0f, center = true) {
         Text(gaugeHoverText(value, detail, series, metric), Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -949,18 +867,18 @@ internal fun fleetDigest(state: WorkspaceState, total: FleetTotals?): String {
  * at the edge or hidden behind a scroller. In a [short] page (a laptop at a large interface size) the strip folds to
  * one digest line with a Details control, so the inventory below stays in view; Details shows every cell and action.
  */
-@Composable fun TelemetryStrip(state: WorkspaceState, workspace: Workspace, onDisconnect: () -> Unit, short: Boolean = false) {
-    val total = state.overview?.let(::fleetTotals)
-    val prefs = remember { MotionPreferences() }
-    val reduce = LocalReduceMotion.current
-    val phase = LocalMotionPhase.current
+@Composable internal fun TelemetryStrip(
+    state: WorkspaceState, workspace: Workspace, onDisconnect: () -> Unit, short: Boolean = false, linked: LinkedView? = null,
+) {
+    val total = state.overview?.let(::fleetTotals); val prefs = remember { MotionPreferences() }
+    val reduce = LocalReduceMotion.current; val phase = LocalMotionPhase.current
     val spinning = !reduce && phase.active.value && state.loading
     var details by remember { mutableStateOf(false) }
-    val host = state.address.substringAfter("://").trimEnd('/')
+    val host = linked?.label ?: state.address.substringAfter("://").trimEnd('/')
     // sp grows with the accessibility text size; dp does not. Widen the tight cells, and stop before the 960 and 1920 strips gain a line.
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     fun textWidth(base: Dp, cap: Float) = base * fontScale.coerceAtMost(cap)
-    val toggleLive: () -> Unit = { val next = !state.live; workspace.setLive(next); prefs.put("live", next) }
+    val toggleLive: () -> Unit = { val next = !state.live; linked?.setLive(next) ?: workspace.setLive(next); prefs.put("live", next) }
     val linkCell: @Composable (Modifier) -> Unit = { modifier ->
         StripCell("LINK · $host", modifier.width(textWidth(if (Appearance.fonts.code.file == null) 220.dp else 240.dp, 1.08f)), identity = true) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1058,7 +976,7 @@ internal fun fleetDigest(state: WorkspaceState, total: FleetTotals?): String {
     val actions: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HelpTip("Sync now (F5)") {
-                Box(Modifier.size(28.dp).border(1.dp, Tech.Edge, Tech.Control).clickable(enabled = state.connected, onClick = { workspace.refresh(force = true) }), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).border(1.dp, Tech.Edge, Tech.Control).clickable(enabled = state.connected, onClick = { linked?.refresh() ?: workspace.refresh(force = true) }), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.size(14.dp)) {
                         val spin = if (spinning) phase.spin.floatValue else 0f
                         val st = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
@@ -1073,7 +991,7 @@ internal fun fleetDigest(state: WorkspaceState, total: FleetTotals?): String {
             if (permissions) TechDialog("Permissions", { permissions = false }, width = 860.dp, subtitle = "Effective privileges of the signed-in identity, read from the server", dismiss = Dismiss.Light, actions = {
                 TechAction("Done", active = true) { permissions = false }
             }) { PermissionsPanel(state, workspace, framed = false) }
-            MiniAction("Disconnect", enabled = state.connected, onClick = onDisconnect)
+            if (linked == null) MiniAction("Disconnect", enabled = state.connected, onClick = onDisconnect)
             if (short) HelpTip("Fold the summary to one line so the inventory stays in view") { MiniAction("Hide details") { details = false } }
         }
     }

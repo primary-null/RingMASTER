@@ -30,6 +30,9 @@ internal fun DrawScope.railIcon(kind: String, c: Color) {
         "Fleet" -> g.drawFleet()
         "Storage" -> g.drawStorage()
         "Metrics" -> g.drawMetrics()
+        "Backups" -> g.drawBackups()
+        "Site links" -> g.drawSiteLinks()
+        "Firewall" -> g.drawFirewall()
         "Activity" -> g.drawActivity()
         "Scan" -> g.drawScan()
         "Radios" -> g.drawRadios()
@@ -141,6 +144,36 @@ private fun RailGrid.drawStorage() {
     dot(12.0f, 9.6f, 1.55f)
     line(7.8f, 18.0f, 13.2f, 18.0f, thin)
     dot(16.2f, 18.0f, 1.05f)
+}
+
+/** Backups: an archive box with a lid and an arrow going in. */
+private fun RailGrid.drawBackups() {
+    roundBox(2.6f, 3.0f, 18.8f, 5.0f, 1.4f)
+    scope.drawPath(path { move(4.4f, 8.0f); line(4.4f, 19.4f); quad(4.4f, 21.0f, 6.0f, 21.0f)
+        line(18.0f, 21.0f); quad(19.6f, 21.0f, 19.6f, 19.4f); line(19.6f, 8.0f) }, c, style = stroke)
+    line(12.0f, 11.0f, 12.0f, 17.4f)
+    scope.drawPath(path { move(9.2f, 14.8f); line(12.0f, 17.6f); line(14.8f, 14.8f) }, c, style = stroke)
+}
+
+/** Site links: three sites joined to one another. */
+private fun RailGrid.drawSiteLinks() {
+    roundBox(8.6f, 2.6f, 6.8f, 5.6f, 1.2f)
+    roundBox(2.4f, 15.4f, 6.8f, 5.6f, 1.2f)
+    roundBox(14.8f, 15.4f, 6.8f, 5.6f, 1.2f)
+    line(9.8f, 8.4f, 6.6f, 15.0f, thin)
+    line(14.2f, 8.4f, 17.4f, 15.0f, thin)
+    line(9.6f, 18.2f, 14.4f, 18.2f, thin)
+}
+
+/** Firewall: a brick wall with staggered courses. */
+private fun RailGrid.drawFirewall() {
+    roundBox(2.6f, 4.0f, 18.8f, 16.0f, 1.6f)
+    line(2.6f, 9.3f, 21.4f, 9.3f, thin)
+    line(2.6f, 14.7f, 21.4f, 14.7f, thin)
+    line(12.0f, 4.0f, 12.0f, 9.3f, thin)
+    line(7.4f, 9.3f, 7.4f, 14.7f, thin)
+    line(16.6f, 9.3f, 16.6f, 14.7f, thin)
+    line(12.0f, 14.7f, 12.0f, 20.0f, thin)
 }
 
 /** Metrics: three rising chart bars inside an L-axis frame. */

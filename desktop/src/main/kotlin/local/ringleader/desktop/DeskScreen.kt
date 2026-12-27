@@ -206,11 +206,11 @@ private val ConnectPanelWidth = 520.dp
             Text(
                 sessionText(workspaceState, active),
                 Modifier.weight(1f).identity(),
-                fontFamily = Tech.Mono,
-                fontSize = 12.sp,
+                fontFamily = Tech.Mono, fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            LinkSettingsAction(workspaceState)
             if (inView == true) NeutralTag("In view", help = "The pages show this connection. Open another one to switch.")
             MiniAction("Open workspace", primary = inView != false, onClick = onOpenWorkspace)
             MiniAction("Disconnect", onClick = onDisconnect)

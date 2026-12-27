@@ -55,8 +55,8 @@ data class Guest(
 data class FleetRemote(
     val scope: String,
     val product: String,
-    val stale: Boolean = false,
-    val error: String? = null, val nodes: List<String> = emptyList(), val resources: PdmResources = PdmResources.None,
+    val stale: Boolean = false, val error: String? = null, val nodes: List<String> = emptyList(),
+    val resources: PdmResources = PdmResources.None, val endpoints: List<local.ringleader.core.linked.RemoteEndpoint> = emptyList(),
 )
 
 data class Overview(

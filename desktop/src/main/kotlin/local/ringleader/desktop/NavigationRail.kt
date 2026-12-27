@@ -39,6 +39,12 @@ import androidx.compose.ui.unit.*
 import local.ringleader.core.*
 
 private const val ITEM_HEIGHT = 40
+/** In a short window the page rows close up this far, so pins and Settings stay in reach. */
+private const val ITEM_HEIGHT_SHORT = 32
+
+/** The height of one page row for a rail [available] units high, of which [others] belong to everything below the pages. */
+internal fun railItemHeight(available: Float, pages: Int, others: Int): Int =
+    ((available - 8 - others) / pages.coerceAtLeast(1)).toInt().coerceIn(ITEM_HEIGHT_SHORT, ITEM_HEIGHT)
 private const val PIN_ROW = 28
 private const val PIN_MORE = 28
 private const val PIN_HEAD = 18
@@ -47,10 +53,13 @@ private const val SESSION_ROW = 28
 private const val SESSION_HEAD = 18
 
 /** Rail order. [shortcutPage] gives the number keys their pages; Metrics has Ctrl+M. */
-internal val ringPages = listOf("Desk", "Fleet", "Storage", "Metrics", "Activity", "Scan", "Radios", "VPN", "Tools", "Under the Hood", "Schedules", "Updates")
+internal val ringPages = listOf(
+    "Desk", "Fleet", "Storage", "Backups", "Metrics", "Activity", "Scan", "Radios", "VPN", "Site links", "Firewall",
+    "Tools", "Under the Hood", "Schedules", "Updates",
+)
 
-/** Metrics came later and has Ctrl+M, so every older page keeps the number people know. */
-private val numberedPages = ringPages - "Metrics"
+/** These came later (Metrics has Ctrl+M), so every older page keeps the number people know. */
+private val numberedPages = ringPages - setOf("Metrics", "Backups", "Site links", "Firewall")
 /** Ctrl+1 to Ctrl+9 only; pages after the ninth (Schedules) have no number shortcut. */
 internal fun shortcutPage(number: Int) = if (number in 1..9) numberedPages.getOrNull(number - 1) else null
 internal fun shortcutNumber(page: String): Int = numberedPages.indexOf(page) + 1
@@ -66,7 +75,7 @@ internal fun pagesFor(host: AppHost): List<String> = if (host.traceView) ringPag
 /** The rail's pages: [pagesFor], then the Watcher when the parent provides one. It has no Ctrl number, so 1-9 keep their pages. */
 internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pagesFor(host) + if (watcher) listOf(WATCHER_PAGE) else emptyList()
 
-@Composable private fun RailRow(icon: String, label: String, expanded: Boolean, active: Boolean = false, hint: String? = null, badge: Int = 0, tooltip: String = label, onClick: () -> Unit) {
+@Composable private fun RailRow(icon: String, label: String, expanded: Boolean, active: Boolean = false, hint: String? = null, badge: Int = 0, tooltip: String = label, height: Int = ITEM_HEIGHT, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -77,7 +86,7 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
     // The page you are on carries an amber edge; it grows in from the middle. Keyboard focus draws an amber outline.
     val edge by animateFloatAsState(if (active) 1f else if (hovered) .35f else 0f, if (motion.reduced) snap() else motion.productive(MotionDur.Short))
     val row = @Composable {
-        Row(Modifier.fillMaxWidth().heightIn(min = ITEM_HEIGHT.dp).background(bg)
+        Row(Modifier.fillMaxWidth().heightIn(min = height.dp).background(bg)
             .drawBehind {
                 if (edge > 0f) { val h = size.height * .64f * edge; drawRect(if (active) Tech.Rail else Tech.Edge, Offset(0f, (size.height - h) / 2), androidx.compose.ui.geometry.Size(3.dp.toPx(), h)) }
                 if (focused) drawRect(Tech.Rail, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
@@ -109,6 +118,8 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
     sessions: List<OpenSession> = emptyList(), activeSession: Long = 0, profiles: List<ConnectionProfile> = emptyList(), onSession: (Long) -> Unit = {},
     /** Opens the notification center; the bell shows only when the parent provides notifications. */
     onNotifications: (() -> Unit)? = null,
+    /** Session numbers when some sessions are left out of [sessions], so they match the Desk's. */
+    sessionNumbers: Map<Long, Int> = emptyMap(),
     onPage: (String) -> Unit,
 ) {
     val prefs = remember { MotionPreferences() }
@@ -126,7 +137,6 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
     val width by animateDpAsState(if (expanded) 208.dp * labelScale else 60.dp, motion.spatial(MotionSpring.SpatialDefault))
     val pages = railPagesFor(LocalAppHost.current, alerts?.watcher != null)
     val index = pages.indexOf(page)
-    val offset by animateDpAsState(((index.coerceAtLeast(0)) * ITEM_HEIGHT + 8).dp, motion.spatial(MotionSpring.SpatialFast))
     val running = state.tasks.orEmpty().count { it.outcome == TaskOutcome.Running }
     val backoff = state.liveBackoffSeconds
     val beacon = when { !state.connected -> Tech.Muted; backoff != null || state.stale -> Tech.Caution; state.live -> Tech.Green; else -> Tech.Muted }
@@ -138,7 +148,11 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
         val rule = if (entries.isNotEmpty()) PIN_RULE else 0
         // Open sessions are listed above Settings once there is more than one; pins get the room that is left.
         val sessionBlock = if (sessions.size > 1) 1 + (if (expanded) SESSION_HEAD else 4) + sessions.size * SESSION_ROW + 4 else 0
-        val room = (maxHeight.value - (8 + pages.size * ITEM_HEIGHT) - (1 + ITEM_HEIGHT + 48 + ITEM_HEIGHT + 24) - (if (bell) ITEM_HEIGHT else 0) - head - rule - 4 - sessionBlock).toInt()
+        val below = 1 + ITEM_HEIGHT + 48 + ITEM_HEIGHT + 24 + (if (bell) ITEM_HEIGHT else 0) + head + rule + 4 + sessionBlock
+        val itemHeight = railItemHeight(maxHeight.value, pages.size, below + entries.size.coerceAtMost(3) * PIN_ROW)
+        SideEffect { RailMetrics.itemHeight = itemHeight }
+        val offset by animateDpAsState((index.coerceAtLeast(0) * itemHeight + (itemHeight - 24) / 2).dp, motion.spatial(MotionSpring.SpatialFast))
+        val room = (maxHeight.value - 8 - pages.size * itemHeight - below).toInt()
         val shown = visiblePinCount(entries.size, room, PIN_ROW, PIN_MORE)
         val hidden = (entries.size - shown).coerceAtLeast(0)
         val railScroll = rememberScrollState()
@@ -149,7 +163,7 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
                     val label = when (item) { "Tools" -> "Network tools"; "Updates" -> "Node updates"; else -> item }
                     val keys = shortcutHint(item)
                     RailRow(item, label, expanded, active = page == item, hint = keys, badge = if (item == "Activity") running else 0,
-                        tooltip = label + (keys?.let { "  ·  $it" } ?: "") + if (item == "Activity" && running > 0) "  ·  $running running" else "") { onPage(item) }
+                        tooltip = label + (keys?.let { "  ·  $it" } ?: "") + if (item == "Activity" && running > 0) "  ·  $running running" else "", height = itemHeight) { onPage(item) }
                 } }
                 if (index >= 0) Box(Modifier.offset(y = offset).size(3.dp, 24.dp).background(Tech.Rail))
             }
@@ -169,7 +183,7 @@ internal fun railPagesFor(host: AppHost, watcher: Boolean): List<String> = pages
                 if (expanded) Text("SESSIONS", Modifier.padding(start = 20.dp, top = 2.dp).heightIn(min = 16.dp), fontSize = 9.sp, letterSpacing = 1.2.sp, color = Tech.Muted, fontFamily = Tech.Mono)
                 else Spacer(Modifier.height(4.dp))
                 sessions.forEachIndexed { index, open ->
-                    key(open.id) { SessionRailRow(open, index + 1, open.id == activeSession, expanded, profiles.find { it.id == open.profileId }) { onSession(open.id) } }
+                    key(open.id) { SessionRailRow(open, sessionNumbers[open.id] ?: (index + 1), open.id == activeSession, expanded, profiles.find { it.id == open.profileId }) { onSession(open.id) } }
                 }
                 Spacer(Modifier.height(4.dp))
             }

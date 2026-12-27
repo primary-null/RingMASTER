@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import local.ringleader.core.linked.RemoteEndpoint
+import local.ringleader.core.linked.parseRemoteEndpoints
 
 const val PDM_LIST_PROVENANCE = "From the PDM resource list. No guest status request was sent."
 const val PDM_DISK_NOTE = "Reported disk is not guest filesystem usage."
@@ -16,7 +18,7 @@ const val PDM_ACTIVITY_EXPLANATION =
     "This PDM connection does not include a task feed. RingMASTER does not call the direct cluster task list."
 const val PDM_REQUEST_REFUSAL = "A direct connection cannot use the PDM resource list."
 
-data class PdmRemoteRecord(val id: String, val product: String, val error: String? = null)
+data class PdmRemoteRecord(val id: String, val product: String, val error: String? = null, val endpoints: List<RemoteEndpoint> = emptyList())
 
 data class PdmResourceGroup(val scope: String, val error: String?, val guests: List<Guest>, val nodes: List<String> = emptyList(),
     val resources: PdmResources = PdmResources.None)
@@ -98,7 +100,7 @@ fun parsePdmVersion(body: String): Triple<String, String, String> {
     return Triple(requiredString(data, "version"), stringField(data, "release").orEmpty(), stringField(data, "repoid").orEmpty())
 }
 
-/** Keeps id and type only. Token, authid, nodes, fingerprints, and web-url are not copied. */
+/** Keeps id, type and where the server is reached with which certificate. Token, authid and web-url are not copied. */
 fun parsePdmRemotes(body: String): List<PdmRemoteRecord> {
     val rows = arrayData(body, "The server returned an invalid remote list.")
     val records = rows.mapNotNull { element ->
@@ -106,7 +108,7 @@ fun parsePdmRemotes(body: String): List<PdmRemoteRecord> {
         val id = stringField(row, "id")?.let(::pdmScopeOrNull) ?: return@mapNotNull null
         val product = stringField(row, "type")
         if (product != "pve" && product != "pbs") return@mapNotNull PdmRemoteRecord(id, "pve", "This remote returned invalid metadata.")
-        PdmRemoteRecord(id, product)
+        PdmRemoteRecord(id, product, endpoints = parseRemoteEndpoints(row["nodes"]))
     }
     if (records.map { it.id }.distinct().size != records.size) error("The server returned duplicate remote identities.")
     return records
@@ -163,6 +165,7 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
     val remotes = mutableListOf<FleetRemote>()
     for (scope in scopes) {
         val record = remoteById[scope]
+        val endpoints = record?.endpoints?.ifEmpty { null } ?: previousRemotes[scope]?.endpoints.orEmpty()
         val group = groupById[scope]
         val product = record?.product ?: previousRemotes[scope]?.product ?: "pve"
         when {
@@ -170,13 +173,13 @@ fun mergePdmFleet(previous: Overview?, origin: String, document: PdmFleetDocumen
                 guests += previousGuests[scope].orEmpty()
                 val before = previousRemotes[scope]
                 val why = group?.error ?: record?.error
-                remotes += FleetRemote(scope, product, true, why, before?.nodes.orEmpty(), before?.resources ?: PdmResources.None)
+                remotes += FleetRemote(scope, product, true, why, before?.nodes.orEmpty(), before?.resources ?: PdmResources.None, endpoints)
             }
             group != null -> {
                 guests += group.guests
-                remotes += FleetRemote(scope, product, nodes = group.nodes, resources = group.resources)
+                remotes += FleetRemote(scope, product, nodes = group.nodes, resources = group.resources, endpoints = endpoints)
             }
-            record != null -> remotes += FleetRemote(scope, record.product, stale = false, error = null)
+            record != null -> remotes += FleetRemote(scope, record.product, stale = false, error = null, endpoints = endpoints)
         }
     }
     val overview = Overview(

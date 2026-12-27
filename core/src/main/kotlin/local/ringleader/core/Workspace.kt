@@ -306,7 +306,7 @@ class Workspace(
             consoleKeepMinutesField = next
             if (next == 0) consoleKeeper.closeAll() else consoleKeeper.wake()
         }
-    @Volatile private var connection: Connection? = null
+    @Volatile internal var connection: Connection? = null; private set
     private var generation = 0L
     private var inventoryOrder = 0L
     private var detailGeneration = 0L

@@ -147,10 +147,10 @@ class MetricKitTest {
         Appearance.preview(ThemeMode.Dark)
     }
 
-    @Test fun gaugePeakIsMarkedOnlyClearOfTheValue() {
-        assertEquals(.72, gaugePeak(.61, .26..(.72)))
-        assertNull(gaugePeak(.83, .80..(.84)), "a peak at the needle is the needle")
-        assertNull(gaugePeak(1.0, .5..1.0)); assertNull(gaugePeak(null, .1..(.9))); assertNull(gaugePeak(.5, null))
+    @Test fun aTileNamesItsPeakUnlessTheWindowHardlyMoved() {
+        assertEquals("peak 72%", tileTrend(listOf(.26, null, .72, .61)))
+        assertEquals("steady", tileTrend(listOf(.40, .41, .43)))
+        assertNull(tileTrend(listOf(.4, null)), "one reading is not a trend"); assertNull(tileTrend(listOf(null, Double.NaN)))
     }
 
     @Test fun tonesFollowTheTwoThresholdSets() {

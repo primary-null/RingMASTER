@@ -158,13 +158,16 @@ fun Modifier.opensLens(request: () -> LensRequest): Modifier = composed {
         }
 }
 
+/** In a linked fleet, the connection a guest's history is read from. Null: the one in view. */
+private val LocalLensOwner = staticCompositionLocalOf<(ResourceId) -> Workspace?> { { null } }
+
 /** Wraps a page. The lens draws over that page, inside the page area. */
-@Composable fun ChartLensHost(state: WorkspaceState, workspace: Workspace, content: @Composable () -> Unit) {
+@Composable internal fun ChartLensHost(state: WorkspaceState, workspace: Workspace, linked: LinkedView? = null, content: @Composable () -> Unit) {
     val lens = remember { ChartLensState() }
-    CompositionLocalProvider(LocalChartLens provides lens) {
+    CompositionLocalProvider(LocalChartLens provides lens, LocalLensOwner provides { linked?.workspaceOf(it) }) {
         Box(Modifier.fillMaxSize()) {
             content()
-            ChartLensLayer(lens, state, workspace)
+            ChartLensLayer(lens, linked?.shown(state) ?: state, workspace)
         }
     }
 }
@@ -264,7 +267,8 @@ private fun lerpRect(a: Rect, b: Rect, t: Float) = Rect(
 @Composable private fun ColumnScope.LensBody(request: LensRequest, state: WorkspaceState, workspace: Workspace, onClose: () -> Unit) {
     val subject = request.subject
     val guest = (subject as? LensSubject.GuestSubject)?.let { wanted -> state.overview?.guests?.firstOrNull { it.resource == wanted.resource } }
-    val server = lensServerRanges(state, subject, guest)
+    val owner = guest?.let { LocalLensOwner.current(it.resource) } ?: workspace
+    val server = lensServerRanges(if (owner === workspace) state else owner.state.value, subject, guest)
     val note = lensRangeNote(subject, guest, server)
     var timeframe by remember(request) { mutableStateOf(if (request.timeframe == "live" && request.chart.live == null) "hour" else request.timeframe) }
     var cf by remember(request) { mutableStateOf(request.cf) }
@@ -302,7 +306,7 @@ private fun lerpRect(a: Rect, b: Rect, t: Float) = Rect(
     LaunchedEffect(subject, timeframe, cf, server, state.connectionEpoch) {
         if (timeframe == "live" || !server) { loading = false; error = null; return@LaunchedEffect }
         loading = true
-        val section = try { if(subject is LensSubject.StorageSubject) workspace.readStorageHistory(subject.node,subject.storage,timeframe,cf) else workspace.readHistory(if (nodeName != null) null else guest, nodeName, timeframe, cf) }
+        val section = try { if(subject is LensSubject.StorageSubject) workspace.readStorageHistory(subject.node,subject.storage,timeframe,cf) else owner.readHistory(if (nodeName != null) null else guest, nodeName, timeframe, cf) }
         catch (e: CancellationException) { throw e }
         loading = false
         val value = section.value

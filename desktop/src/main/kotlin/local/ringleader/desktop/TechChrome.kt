@@ -255,9 +255,9 @@ fun Modifier.focusRing(focused: Boolean, shape: androidx.compose.ui.graphics.Sha
 
 /**
  * Compact 28dp desktop action for toolbars and cards. [glow] (0 to 1) blends the plain style towards the amber one;
- * it is for an action that lights up for a moment and then settles (see [ArrivalAction]).
+ * it is for an action that lights up for a moment and then settles (see [ArrivalAction]). [danger] writes it in red.
  */
-@Composable fun MiniAction(label: String, primary: Boolean = false, enabled: Boolean = true, width: androidx.compose.ui.unit.Dp? = null, glow: Float = 0f, onClick: () -> Unit) =
+@Composable fun MiniAction(label: String, primary: Boolean = false, enabled: Boolean = true, width: androidx.compose.ui.unit.Dp? = null, glow: Float = 0f, danger: Boolean = false, onClick: () -> Unit) =
     // Desktop pointer target: drop Material's 48dp touch minimum so the button stays 28dp tall.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified) {
     val lit = if (primary) 1f else glow.coerceIn(0f, 1f)
@@ -266,7 +266,8 @@ fun Modifier.focusRing(focused: Boolean, shape: androidx.compose.ui.graphics.Sha
     val focused by interaction.collectIsFocusedAsState()
     TextButton(onClick=onClick, enabled=enabled, shape=Tech.Control, contentPadding=PaddingValues(horizontal=if (width != null) 0.dp else 10.dp, vertical=0.dp), interactionSource=interaction,
         modifier=Modifier.heightIn(min = 26.dp).then(if (width != null) Modifier.width(width) else Modifier).focusRing(focused, Tech.Control, gap = 2.dp).border(1.dp, if (enabled) androidx.compose.ui.graphics.lerp(Tech.Edge, Tech.Amber, lit) else Tech.Edge, Tech.Control),
-        colors=ButtonDefaults.textButtonColors(contentColor=androidx.compose.ui.graphics.lerp(Tech.Ink, Tech.Amber, lit), disabledContentColor=Tech.Disabled)) {
+        colors=ButtonDefaults.textButtonColors(contentColor=if (danger) Tech.Red else androidx.compose.ui.graphics.lerp(Tech.Ink, Tech.Amber, lit),
+            disabledContentColor=Tech.Disabled)) {
         Text(label.uppercase(), fontFamily=Tech.Mono, fontSize=11.sp, fontWeight=FontWeight.Bold, letterSpacing=.5.sp)
     }
 }
