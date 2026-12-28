@@ -20,10 +20,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -165,16 +162,8 @@ internal fun pageInAlpha(progress: Float): Float { val left = 1f - progress.coer
 internal fun pageCoverage(progress: Float): Float { val inA = pageInAlpha(progress); val outA = 1f - progress.coerceIn(0f, 1f); return inA + outA * (1f - inA) }
 
 /** What the host shows now as one picture: its last frame, with an older picture still fading on top. */
-private suspend fun freezePage(layer: GraphicsLayer, fade: PageFade): ImageBitmap? {
+private fun freezePage(layer: GraphicsLayer, fade: PageFade): ImageBitmap? {
     if (layer.size.width <= 0 || layer.size.height <= 0) return null
-    val base = try { layer.toImageBitmap() }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) { return null }
-    val older = fade.picture?.takeIf { fade.progress < 1f } ?: return base
-    return ImageBitmap(base.width, base.height).also { out ->
-        Canvas(out).apply {
-            drawImage(base, Offset.Zero, Paint())
-            drawImage(older, Offset.Zero, Paint().apply { alpha = 1f - fade.progress })
-        }
-    }
+    val older = fade.picture?.takeIf { fade.progress < 1f }
+    return try { layerPicture(layer, older, 1f - fade.progress) } catch (_: Exception) { null }
 }

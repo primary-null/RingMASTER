@@ -17,10 +17,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -91,14 +88,8 @@ fun paletteFadeMillis(tier: MotionTier): Int = when (tier) {
 }
 
 /** What this surface shows now, as a picture: its last frame, with any older picture still fading on top. */
-private suspend fun freeze(layer: GraphicsLayer, fade: ThemeFade): ImageBitmap? {
+private fun freeze(layer: GraphicsLayer, fade: ThemeFade): ImageBitmap? {
     if (layer.size.width <= 0 || layer.size.height <= 0) return null
-    val base = runCatching { layer.toImageBitmap() }.getOrNull() ?: return null
-    val older = fade.picture?.takeIf { fade.alpha > 0f } ?: return base
-    return ImageBitmap(base.width, base.height).also { out ->
-        Canvas(out).apply {
-            drawImage(base, Offset.Zero, Paint())
-            drawImage(older, Offset.Zero, Paint().apply { alpha = fade.alpha })
-        }
-    }
+    val older = fade.picture?.takeIf { fade.alpha > 0f }
+    return runCatching { layerPicture(layer, older, fade.alpha) }.getOrNull()
 }
