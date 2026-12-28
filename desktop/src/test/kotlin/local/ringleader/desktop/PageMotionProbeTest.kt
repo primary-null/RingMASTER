@@ -26,8 +26,8 @@ import org.junit.jupiter.api.Test
  * Opt-in timed render probe of page changes on the real screens (RINGMASTER_MOTION_PROBE=1, or with RINGMASTER_SCREENSHOTS=1).
  * A rail plus Desk, Fleet, Activity and the Watcher, at 1600x900 in an offscreen scene (Skia on the CPU, the cost class of
  * the Lite tier), stepped in 16 ms frames. For each change it records the time each frame took to render and how many
- * pages were alive, and writes a strip of frames. Run with the previous AnimatedContent ("old") and the picture crossfade
- * ("new"), on Full, Lite and Reduced. Output: artifacts/ui/<phase>/motion/ (frames-*.png and motion-metrics.md).
+ * pages were alive, and writes a strip of frames. Run with the original AnimatedContent and the current page host on
+ * Full, Lite and Reduced. Output: artifacts/ui/<phase>/motion/ (frames-*.png and motion-metrics.md).
  */
 class PageMotionProbeTest {
     @Test fun probe() {
@@ -64,7 +64,7 @@ class PageMotionProbeTest {
                                         }
                                     }
                                     if (old) {
-                                        val ms = if (tier == MotionTier.Reduced) 0 else PAGE_TRANSITION_MS
+                                        val ms = if (tier == MotionTier.Reduced) 0 else 180
                                         val slide = if (tier == MotionTier.Full) 12 else 0
                                         AnimatedContent(page.value, transitionSpec = { (fadeIn(tween(ms, easing = MotionEase.Standard)) + slideInHorizontally(tween(ms, easing = MotionEase.Standard)) { if (ringPages.indexOf(targetState) > ringPages.indexOf(initialState)) slide else -slide }) togetherWith fadeOut(tween(ms)) }) { body(it) }
                                     } else PageTransitionHost(page.value, Modifier.fillMaxSize(), direction = ::pageDirection) { body(it) }
@@ -109,10 +109,10 @@ class PageMotionProbeTest {
                 for (old in listOf(true, false)) {
                     val r = runs.getValue(old)
                     fun med(f: (Result) -> Double) = r.map(f).sorted()[r.size / 2]
-                    report.append("| $from → $to | $tier | ${if (old) "AnimatedContent (old)" else "picture crossfade (new)"} | ${"%.1f".format(med { it.first })} | ${"%.1f".format(med { it.median })} | ${"%.1f".format(r.maxOf { it.worst })} | ${"%.1f".format(r.map { it.slow }.average())} | ${r.maxOf { it.maxAlive }} | ${r.maxOf { it.blank }} |\n")
+                    report.append("| $from → $to | $tier | ${if (old) "AnimatedContent" else "Current page host"} | ${"%.1f".format(med { it.first })} | ${"%.1f".format(med { it.median })} | ${"%.1f".format(r.maxOf { it.worst })} | ${"%.1f".format(r.map { it.slow }.average())} | ${r.maxOf { it.maxAlive }} | ${r.maxOf { it.blank }} |\n")
                 }
             }
-            report.append("\nFirst frame includes composing the incoming page for the old host; the new host composes it one frame later (after it took its picture), so compare the worst frame too. \"live pages max\" counts page compositions alive at once during the change. CPU raster in a test JVM: compare rows with each other, not with a GPU window.\n")
+            report.append("\nThe first frame includes composing the incoming page. \"live pages max\" counts page compositions alive at once. CPU raster in a test JVM: compare the two hosts under the same conditions.\n")
             File(out, "motion-metrics.md").writeText(report.toString(), Charsets.UTF_8)
             println(report)
         } finally { workspace.close(); scope.cancel() }

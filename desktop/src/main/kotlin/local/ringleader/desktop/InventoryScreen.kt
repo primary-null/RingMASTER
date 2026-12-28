@@ -219,8 +219,8 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
             if (powerActionUsesHa(listed, confirmation.action)) Text(HA_ROUTING_NOTE, color = Tech.Caution, fontSize = 13.sp, lineHeight = 20.sp)
         }
     }
-    // The guest page and the list share one transition host: opening a guest crossfades in from the right, going back from
-    // the left. Only one of them is ever composed (the other is a fading picture), so the console and its keys are never doubled.
+    // The guest page and the list share one transition host. Full motion slides the destination in from the side.
+    // Only the current page and its console can receive input.
     // Moving the console to another guest keeps the page (the key stays true), as before.
     PageTransitionHost(detailOpen && state.selected != null, Modifier.fillMaxSize(), direction = { from, to -> if (to && !from) 1 else if (from && !to) -1 else 0 }) { open ->
     if (open && state.selected != null) {

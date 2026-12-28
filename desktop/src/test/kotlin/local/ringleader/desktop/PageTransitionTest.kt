@@ -114,40 +114,27 @@ class PageTransitionTest {
         }
     }
 
-    @Test fun theFirstFrameStillShowsTheOldPageAndNoFrameIsBlank() {
+    @Test fun theNewPageIsVisibleFromTheFirstFrame() {
         val target = mutableStateOf("A"); val life = Life()
         host(target, life) {
             target.value = "B"
-            val trace = (0 until 20).map { sample() }
-            val first = trace.first()
-            assertTrue(first[0] > .9f && first[2] < .1f && first[3] > .95f, "first frame after the change is still page A: ${first.toList()}")
-            trace.forEachIndexed { i, c -> assertTrue(c[3] >= .8f, "frame $i covers ${c[3]}: never a blank or see-through frame") }
-            // Red goes down and blue goes up without a step back.
-            trace.zipWithNext().forEach { (a, b) -> assertTrue(b[0] <= a[0] + .02f && b[2] >= a[2] - .02f, "monotonic: ${a.toList()} -> ${b.toList()}") }
-            val last = trace.last()
-            assertTrue(last[2] > .95f && last[0] < .05f, "ends on page B: ${last.toList()}")
+            repeat(12) {
+                val pixel = sample()
+                assertTrue(pixel[2] > .95f && pixel[0] < .05f && pixel[3] > .95f, "page B is fully visible: ${pixel.toList()}")
+            }
         }
-        // The analytic curve agrees: the two layers never cover less than 85 %.
-        (0..100).forEach { assertTrue(pageCoverage(it / 100f) >= .85f, "coverage at ${it}%: ${pageCoverage(it / 100f)}") }
     }
 
-    @Test fun aChangeDuringAFadeContinuesFromWhatIsOnScreen() {
+    @Test fun aChangeDuringASlideShowsTheLatestPageImmediately() {
         val target = mutableStateOf("A"); val life = Life()
         host(target, life) {
             target.value = "B"
-            repeat(4 + PAGE_WARM_FRAMES) { sample() }
-            val before = sample()
+            frame(); frame()
             target.value = "C"
-            val after = sample()
-            val next = sample()
-            // The frames after the interruption continue the A/B mix (the old fade may advance one frame before the new
-            // change takes its picture), never a jump to C or to nothing.
-            for (c in listOf(after, next)) assertTrue(kotlin.math.abs(before[0] - c[0]) < .22f && kotlin.math.abs(before[2] - c[2]) < .22f && c[1] < .15f && c[3] > .8f,
-                "continuous: ${before.toList()} -> ${c.toList()}")
-            val trace = (0 until 20).map { sample() }
-            trace.forEach { assertTrue(it[3] >= .8f) }
-            val last = trace.last()
-            assertTrue(last[1] > .45f && last[0] < .05f && last[2] < .05f, "ends on C: ${last.toList()}")
+            repeat(12) {
+                val pixel = sample()
+                assertTrue(pixel[1] > .95f && pixel[0] < .05f && pixel[2] < .05f && pixel[3] > .95f, "shows page C: ${pixel.toList()}")
+            }
             assertEquals(1, life.alive)
             assertEquals(1, life.maxAlive)
         }
@@ -164,7 +151,7 @@ class PageTransitionTest {
         }
     }
 
-    @Test fun clicksAndKeysDuringTheFadeReachOnlyTheNewPage() {
+    @Test fun clicksAndKeysDuringTheSlideReachOnlyTheNewPage() {
         val target = mutableStateOf("A"); val life = Life(); val focusA = FocusRequester()
         host(target, life, focusA = focusA) {
             repeat(3) { frame() }
@@ -172,7 +159,7 @@ class PageTransitionTest {
             assertEquals(1, life.keys["A"], "A had the keyboard before the change")
             target.value = "B"
             frame(); frame()
-            // Mid-fade: the old page is a picture. A click at its centre and a key both miss it.
+            // Send input while the new page is still moving.
             scene.sendPointerEvent(PointerEventType.Press, Offset(100f, 50f)); scene.sendPointerEvent(PointerEventType.Release, Offset(100f, 50f))
             scene.sendKeyEvent(KeyEvent(Key.Spacebar, KeyEventType.KeyDown))
             frame()
@@ -192,7 +179,7 @@ class PageTransitionTest {
         }
     }
 
-    /** Page B with a 4 px green stripe at x = 40 on nothing; where is the stripe in the fade's first visible frames? */
+    /** Page B has a 4 px green stripe at x = 40. Locate it in the first frame after the change. */
     private fun stripeAt(tier: MotionTier): Int {
         var found = -1
         val target = mutableStateOf("A")
@@ -209,7 +196,6 @@ class PageTransitionTest {
             try {
                 val run = Run(scene); repeat(3) { run.frame() }
                 target.value = "B"
-                repeat(2 + PAGE_WARM_FRAMES) { run.frame() }
                 run.clock += 16_000_000L
                 val image = scene.render(run.clock)
                 val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
@@ -220,15 +206,13 @@ class PageTransitionTest {
         return found
     }
 
-    @Test fun fullSlidesInTheNavigationDirectionLiteOnlyFades() {
+    @Test fun fullSlidesInTheNavigationDirectionAndLiteCutsAtOnce() {
         val full = stripeAt(MotionTier.Full)
         val lite = stripeAt(MotionTier.Lite)
         assertTrue(full in 44..52, "Full: the new page comes in from the right, a few dp from home (was at $full)")
-        assertTrue(lite in 40..43, "Lite: no slide, a fade only (was at $lite)")
-        assertEquals(0, pageFadeMillis(true, RmMotion(MotionTier.Full)))
-        assertEquals(0, pageFadeMillis(false, RmMotion(MotionTier.Reduced)))
-        assertEquals(PAGE_TRANSITION_MS, pageFadeMillis(false, RmMotion(MotionTier.Full)))
-        assertTrue(pageFadeMillis(false, RmMotion(MotionTier.Lite)) < PAGE_TRANSITION_MS)
+        assertTrue(lite in 40..43, "Lite: the stripe is in place immediately (was at $lite)")
+        assertEquals(0f, pageSlideDp(true, RmMotion(MotionTier.Full)))
+        assertEquals(0f, pageSlideDp(false, RmMotion(MotionTier.Reduced)))
     }
 
     @Test fun everyPageHasAStableDirection() {

@@ -3,6 +3,7 @@ package local.ringleader.desktop
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -24,8 +25,8 @@ import local.ringleader.core.*
  * ticking the network it names, or typing the one it suggests, changes the answer at once.
  */
 @Composable internal fun ScanWhyPanel(session: ScanSession) {
-    var typed by remember { mutableStateOf("") }
-    var asked by remember { mutableStateOf("") }
+    var typed by rememberSaveable { mutableStateOf("") }
+    var asked by rememberSaveable { mutableStateOf("") }
     val answer = remember(asked, session.plan, session.progress) { if (asked.isBlank()) null else ScanExplain.explain(asked, session.plan, session.progress) }
     val check = { asked = typed.trim() }
     TechPanel(Modifier.fillMaxWidth()) {

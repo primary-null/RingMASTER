@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.ClipboardManager
@@ -193,13 +194,15 @@ class ScanLinksSceneTest {
         val opened = CopyOnWriteArrayList<String>()
         val used = mutableListOf<ScanHit>()
         val clipboard = MemoryClipboard()
+        val tickerFocus = PageFocus()
         @Volatile var launch = BrowserLaunch.Accepted
         private val job = SupervisorJob()
         val session = quietSession(CoroutineScope(Dispatchers.Unconfined + job))
         private var time = 0L
         val scene = ImageComposeScene(width, height, Density(1f, fontScale), coroutineContext = context) {
             MaterialTheme(colorScheme = ringColors) {
-                CompositionLocalProvider(LocalReduceMotion provides true, LocalAppHost provides AppHost(web), LocalClipboardManager provides clipboard) {
+                CompositionLocalProvider(LocalReduceMotion provides true, LocalAppHost provides AppHost(web), LocalClipboardManager provides clipboard,
+                    LocalPageFocus provides tickerFocus) {
                     Surface(Modifier.fillMaxSize(), color = Tech.Canvas, contentColor = Tech.Ink) {
                         Box(Modifier.fillMaxSize().padding(16.dp)) { ScanScreen(session, emptyList(), initialScroll, opener = { opened += it; launch }) { used += it } }
                     }
@@ -231,6 +234,15 @@ class ScanLinksSceneTest {
             scene.sendPointerEvent(PointerEventType.Move, at); scene.sendPointerEvent(PointerEventType.Press, at); scene.sendPointerEvent(PointerEventType.Release, at)
             frames(3)
         }
+        suspend fun clickDot(ip: String) {
+            val grid = nodes().single { it.config.getOrNull(SemanticsProperties.TestTag) == "scan-discovery-grid" }
+            val bounds = grid.boundsInWindow
+            val cell = ScanGridLayout(PLAN).cell(ip)
+            val dot = Offset(bounds.left + (cell.first + .5f) * bounds.width / 64f, bounds.top + (cell.second + .5f) * bounds.height / 4f)
+            scene.sendPointerEvent(PointerEventType.Press, dot)
+            scene.sendPointerEvent(PointerEventType.Release, dot)
+            frames()
+        }
         suspend fun click(label: String) = click(labelled(label).single())
         suspend fun key(k: Key) { scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyDown)); scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyUp)); frames(3) }
         fun focused(): SemanticsNode? = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }
@@ -252,6 +264,49 @@ class ScanLinksSceneTest {
 
     private suspend fun CoroutineScope.bench(hits: List<ScanHit>, web: Boolean = false, w: Int = width, h: Int = tall, scroll: Int = 0, fontScale: Float = 1f) =
         Bench(this.coroutineContext, w, h, hits, web, scroll, fontScale).also { it.frames() }
+
+    @Test fun aDiscoveryDotRevealsAServiceOutsideTheViewport() = runSceneTest {
+        val hits = (1..180).map { ScanHit("192.0.2.$it", 80, false, ScanKind.WEB, "Service %03d".format(it)) }
+        val target = hits.last()
+        bench(hits, h = 620).use { b ->
+            assertTrue(b.labelled("${target.ip}:${target.port}").isEmpty(), "the offscreen result has not been composed")
+            b.clickDot(target.ip)
+            assertTrue(b.address("${target.ip}:${target.port}").boundsInWindow.bottom > 0f)
+        }
+    }
+
+    @Test fun aDiscoveryDotDoesNotScrollAnAlreadyVisibleService() = runSceneTest {
+        val hits = (1..40).map { ScanHit("192.0.2.$it", 80, false, ScanKind.WEB, "Service %03d".format(it)) }
+        bench(hits, h = 720).use { b ->
+            val address = "192.0.2.1:80"
+            val before = b.address(address).boundsInWindow
+            b.clickDot(hits.first().ip)
+            assertEquals(before, b.address(address).boundsInWindow)
+        }
+    }
+
+    @Test fun theTickerRevealsScanProgressFromFarDownTheResults() = runSceneTest {
+        val hits = (1..100).map { ScanHit("192.0.2.$it", 80, false, ScanKind.WEB, "Service %03d".format(it)) }
+        bench(hits, h = 620, scroll = 2400).use { b ->
+            assertTrue(b.labelled("All 100").isEmpty())
+            b.tickerFocus.request(TickerTarget.Scan)
+            b.frames()
+            assertTrue(b.labelled("All 100").single().boundsInWindow.bottom > 0f)
+            assertNull(b.tickerFocus.pending)
+        }
+    }
+
+    @Test fun aTickerRequestOnArrivalKeepsAlreadyVisibleControlsInPlace() = runSceneTest {
+        val hits = (1..40).map { ScanHit("192.0.2.$it", 80, false, ScanKind.WEB, "Service %03d".format(it)) }
+        Bench(coroutineContext, width, 720, hits).use { b ->
+            b.tickerFocus.request(TickerTarget.Scan)
+            b.frames()
+            val controls = b.labelled("Discover devices on your private networks").single()
+            assertTrue(controls.boundsInWindow.height > 0f)
+            assertTrue(b.labelled("All 40").single().boundsInWindow.height > 0f)
+            assertNull(b.tickerFocus.pending)
+        }
+    }
 
     @Test fun everyServiceRowOffersOpenAndCopyAndTheCardsKeepTheirOwnActions() = runSceneTest {
         val b = bench(listOf(proxmox(21), ADGUARD, ROUTER))

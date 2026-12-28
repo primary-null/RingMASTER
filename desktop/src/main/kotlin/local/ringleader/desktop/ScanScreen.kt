@@ -7,9 +7,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -28,9 +30,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.*
-import androidx.compose.foundation.relocation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
@@ -72,7 +74,7 @@ internal fun scanStatusLine(p: NetworkProgress, running: Boolean, seconds: Long,
     return "${p.scanned}/${p.total} addresses \u00b7 $answering ${if (answering == 1) "host" else "hosts"} answering \u00b7 $proxmox Proxmox \u00b7 ${seconds}s \u00b7 $state"
 }
 
-private val ScanKind.label get() = when (this) {
+internal val ScanKind.label get() = when (this) {
     ScanKind.PVE -> "Proxmox VE"; ScanKind.PBS -> "Proxmox Backup Server"; ScanKind.PDM -> "Proxmox Datacenter Manager"
     ScanKind.PIHOLE -> "Pi-hole"; ScanKind.ADGUARD -> "AdGuard Home"; ScanKind.HOME_ASSISTANT -> "Home Assistant"; ScanKind.WEB -> "Web page"
 }
@@ -108,7 +110,13 @@ internal val ScanKind.tint get() = when (this) {
 internal fun scanCounts(hits: List<ScanHit>) = listOf(hits.size, hits.count { it.proxmox }, hits.count { !it.proxmox })
 /** The counts on the filter chips: a machine is counted once however many addresses and services answered. */
 internal fun scanDeviceCounts(devices: List<ScanDevice>, hits: List<ScanHit>) = listOf(devices.size + hits.count { !it.proxmox }, devices.size, hits.count { !it.proxmox })
-internal fun sortedServices(hits: List<ScanHit>, address: Boolean) = hits.filter { !it.proxmox }.sortedBy { if(address) it.ip.split('.').joinToString(".") { part -> part.padStart(3,'0') } + ":" + it.port.toString().padStart(5,'0') else scanHostname(it).lowercase() }
+internal fun sortedServices(hits: List<ScanHit>, address: Boolean): List<ScanHit> =
+    hits.filter { !it.proxmox }.map { hit ->
+        val key = if (address) {
+            hit.ip.split('.').joinToString(".") { it.padStart(3, '0') } + ":" + hit.port.toString().padStart(5, '0')
+        } else scanHostname(hit).lowercase()
+        key to hit
+    }.sortedBy { it.first }.map { it.second }
 
 /** The scan's help text. The port list matches [LAN_SCAN_PORTS]. */
 internal val SCAN_HELP = "Manual discovery: Proxmox ports 8006, 8007 and 8443, web ports 80 and 443, AdGuard Home setup on 3000 and Home Assistant on 8123. " +
@@ -169,11 +177,6 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
     var info by remember { mutableStateOf(false) }
     var why by remember { mutableStateOf(false) }
     var networksOpen by remember { mutableStateOf(false) }
-    // A click on the live ticker can ask for the scan's progress line: it is brought into view and lit for a moment.
-    val tickerFocus = LocalPageFocus.current
-    val askedScan = tickerFocus?.take { it is TickerTarget.Scan }
-    var scanLit by remember { mutableStateOf(0L) }
-    LaunchedEffect(askedScan?.token) { askedScan?.let { scanLit = it.token; tickerFocus.consume(it) } }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val web = LocalAppHost.current.web
     // Open and Copy for every address on the page share one note. The opener and clipboard are read at the moment of the
@@ -183,7 +186,13 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
     val scope = rememberCoroutineScope()
     val links = remember(scope) { ScanLinkActions(scope, { currentOpener(it) }, { currentClipboard.setText(androidx.compose.ui.text.AnnotatedString(it)) }) }
     // A new scan starts without the last one's note.
-    LaunchedEffect(session.running) { if (session.running) links.clear() }
+    LaunchedEffect(session.running) {
+        if (session.running) {
+            links.clear()
+            hovered = null
+            picked = null
+        }
+    }
     // What the window knows about servers feeds the plan. The saved origins alone are enough when the window passes nothing more.
     val knownNow = if (known == ScanKnown.NONE) ScanKnown(origins = origins) else known
     SideEffect { session.known = knownNow }
@@ -195,109 +204,128 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
     }
     // The page takes the keyboard when it opens, so F5 and Enter reach it; Tab goes on from there.
     val pageFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { pageFocus.requestFocus() } }
-    Column(Modifier.fillMaxSize().onKeyEvent { if (startsScan(it) && session.canStart) { session.start(origins); true } else false }
-        .focusRequester(pageFocus).focusable().verticalScroll(rememberScrollState(initialScroll)), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text("Discover devices on your private networks", fontSize=12.sp,color=Tech.Muted)
-            HelpTip(SCAN_HELP) { MiniAction(if (info) "Hide trust info" else "Scan & trust info", primary = info) { info = !info } }
-        }
-        if(info) Text(SCAN_HELP,color=Tech.Muted)
-        // The buttons sit level with the field's box, not with its label.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Tech.Space8), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-            TechAction("Start scan", enabled = session.canStart) { session.start(origins) }
-            TechAction("Cancel", enabled = session.running) { session.cancel() }
-            TechField(session.extraSubnet, { session.extraSubnet = it }, "Additional subnet", placeholder = "e.g. 192.168.20.0/24", modifier = Modifier.width(scanFieldWidth()).identity())
-            HelpTip("Type the address of a server you expected to find. The page says which network would have contained it, or why none did. Nothing is sent.") {
-                MiniAction("Why isn't it here?", primary = why) { why = !why }
+    val listState = rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScroll)
+    val progress = session.progress
+    val progressItemIndex = 1 // Controls occupy the first lazy item.
+    val scanLit = scanTickerHighlight(listState, if (progress != null) progressItemIndex else null, LocalPageFocus.current)
+    val hits = progress?.hits.orEmpty()
+    val saved = session.saved
+    val attached = remember(progress?.plan) { progress?.plan?.networks.orEmpty().filter { it.onLink }.mapNotNull { it.cidr } }
+    val devices = remember(hits, saved, attached) { ScanDevices.group(hits, saved, attached) }
+    val services = remember(hits, addressSort) { sortedServices(hits, addressSort) }
+    val counts = remember(devices, hits) { scanDeviceCounts(devices, hits) }
+    val several = remember(progress?.plan) { progress?.plan?.networks.orEmpty().count { it.cidr != null } > 1 }
+    val grid: @Composable () -> Unit = {
+        if (progress != null) ScanGrid(progress, session.running, hovered, onHover = { hovered = it }) { origin ->
+            hits.firstOrNull { it.origin == origin }?.let { hit ->
+                if ((hit.proxmox && filter == 2) || (!hit.proxmox && filter == 1)) filter = 0
+                picked = origin to ((picked?.second ?: 0) + 1)
             }
         }
-        if (session.extraNote.isNotEmpty()) Text(session.extraNote, Modifier.identity(), color = Tech.Caution, fontSize = 12.sp)
-        if (why) ScanWhyPanel(session)
-        // The plan panel shown before a scan already says there is nothing to sweep; the notice would say it twice.
-        if (session.notice != ScanNotice.None && !(session.notice == ScanNotice.NothingTicked && session.progress == null)) ScanNoticePanel(session)
-        if (session.progress == null) ScanPlanPanel(session, editable = !session.running)
-        else {
-            // The plan of the next scan stays one click away, without taking the results' place.
-            MiniAction(if (networksOpen) "Hide networks" else "Change networks") { networksOpen = !networksOpen }
-            if (networksOpen) ScanPlanPanel(session, editable = !session.running)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LaunchedEffect(Unit) { runCatching { pageFocus.requestFocus() } }
+        val columns = if (maxWidth >= 1300.dp) 3 else if (maxWidth >= 1000.dp) 2 else 1
+        val deviceRows = remember(devices, columns, filter == 2) {
+            if (filter == 2) emptyList() else devices.chunked(columns)
         }
-        session.progress?.let { p ->
-            val saved = session.saved
-            val attached = remember(p.plan) { p.plan.networks.filter { it.onLink }.mapNotNull { it.cidr } }
-            val devices = remember(p.hits, saved, attached) { ScanDevices.group(p.hits, saved, attached) }
-            // One network: its grid stays on top. Several: the results come first and the grids follow them, so what was found is not pushed off the screen.
-            val several = p.plan.networks.count { it.cidr != null } > 1
-            val grid = @Composable {
-                ScanGrid(p,session.running,hovered, onHover = { hovered=it }) { origin ->
-                    p.hits.firstOrNull { it.origin == origin }?.let { hit ->
-                        if ((hit.proxmox && filter == 2) || (!hit.proxmox && filter == 1)) filter = 0
-                        picked = origin to ((picked?.second ?: 0) + 1)
+        val visibleServices = if (filter == 1) emptyList() else services
+        LaunchedEffect(picked) {
+            val origin = picked?.first ?: return@LaunchedEffect
+            val deviceRow = deviceRows.indexOfFirst { row -> row.any { it.owns(origin) } }
+            if (deviceRow >= 0) {
+                listState.revealScanItem(progressItemIndex + 1 + deviceRow)
+            } else {
+                val service = visibleServices.indexOfFirst { it.origin == origin }
+                if (service >= 0) listState.revealScanItem(progressItemIndex + 2 + deviceRows.size + service)
+            }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().onKeyEvent {
+                if (startsScan(it) && session.canStart) { session.start(origins); true } else false
+            }.focusRequester(pageFocus).focusable(),
+        ) {
+            item(key = "scan-controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
+                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text("Discover devices on your private networks", fontSize=12.sp,color=Tech.Muted)
+                        HelpTip(SCAN_HELP) { MiniAction(if (info) "Hide trust info" else "Scan & trust info", primary = info) { info = !info } }
                     }
-                }
-            }
-            if (!several) grid()
-            Column(Modifier.focusGlow(scanLit, scanLit != 0L), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
-                Text(scanStatusLine(p, session.running, session.durationSeconds, devices.size), style=MaterialTheme.typography.bodySmall)
-                p.notes.forEach { Text(it, color = Tech.Caution, fontSize = 12.sp) }
-                TechProgress(
-                    fraction = if (p.total == 0) 0f else p.scanned.toFloat() / p.total,
-                    waiting = session.running && p.phase != ScanPhase.Sweeping,
-                )
-            }
-            ScanNetworkChips(p, session.running)
-            Row(horizontalArrangement=Arrangement.spacedBy(Tech.Space8)) { listOf("All","Proxmox","Services").forEachIndexed { i,label -> MiniAction("$label ${scanDeviceCounts(devices, p.hits)[i]}",primary=filter==i) {filter=i} } }
-            if (p.hits.isEmpty()) ScanEmptyPanel(p, session.running, session.durationSeconds, onWhy = { why = true }, onNetworks = { networksOpen = true })
-            if(filter != 2) {
-                BoxWithConstraints {
-                    val columns=if(maxWidth >= 1300.dp) 3 else if(maxWidth >= 1000.dp) 2 else 1
-                    Column(verticalArrangement=Arrangement.spacedBy(Tech.Space12)) {
-                        devices.chunked(columns).forEach { row ->
-                            Row(horizontalArrangement=Arrangement.spacedBy(Tech.Space12)) {
-                                row.forEach { device ->
-                                    val requester=remember(device.primary.origin) { BringIntoViewRequester() }
-                                    LaunchedEffect(picked) { if(picked?.first?.let { device.owns(it) } == true) requester.bringIntoView() }
-                                    ScanDeviceCard(device, hovered?.let { device.owns(it) } == true, Modifier.weight(1f).bringIntoViewRequester(requester)
-                                        .onPointerEvent(PointerEventType.Enter) { hovered=device.primary.origin }.onPointerEvent(PointerEventType.Exit) { hovered=null },
-                                        links, onUse=onUse)
-                                }
-                                repeat(columns-row.size) { Spacer(Modifier.weight(1f)) }
-                            }
+                    if(info) Text(SCAN_HELP,color=Tech.Muted)
+                    // The buttons sit level with the field's box, not with its label.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Tech.Space8), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                        TechAction("Start scan", enabled = session.canStart) { session.start(origins) }
+                        TechAction("Cancel", enabled = session.running) { session.cancel() }
+                        TechField(session.extraSubnet, { session.extraSubnet = it }, "Additional subnet", placeholder = "e.g. 192.168.20.0/24", modifier = Modifier.width(scanFieldWidth()).identity())
+                        HelpTip("Type the address of a server you expected to find. The page says which network would have contained it, or why none did. Nothing is sent.") {
+                            MiniAction("Why isn't it here?", primary = why) { why = !why }
                         }
                     }
+                    if (session.extraNote.isNotEmpty()) Text(session.extraNote, Modifier.identity(), color = Tech.Caution, fontSize = 12.sp)
+                    if (why) ScanWhyPanel(session)
+                    // The plan panel shown before a scan already says there is nothing to sweep; the notice would say it twice.
+                    if (session.notice != ScanNotice.None && !(session.notice == ScanNotice.NothingTicked && session.progress == null)) ScanNoticePanel(session)
+                    if (session.progress == null) ScanPlanPanel(session, editable = !session.running)
+                    else {
+                        // The plan of the next scan stays one click away, without taking the results' place.
+                        MiniAction(if (networksOpen) "Hide networks" else "Change networks") { networksOpen = !networksOpen }
+                        if (networksOpen) ScanPlanPanel(session, editable = !session.running)
+                    }
+                    if (progress != null && !several) grid()
                 }
             }
-            val services = remember(p.hits, addressSort) { sortedServices(p.hits, addressSort) }
-            if(filter != 1 && services.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { SectionLabel("Services"); MiniAction("Sort: ${if(addressSort) "Address" else "Name"}") { addressSort = !addressSort } }
-                TechPanel(Modifier.fillMaxWidth()) {
-                    services.forEachIndexed { i, hit ->
-                        if (i > 0) HorizontalDivider(color=Tech.Edge.copy(alpha=.6f))
-                        val requester=remember(hit.origin) { BringIntoViewRequester() }
-                        LaunchedEffect(picked) { if(picked?.first==hit.origin) requester.bringIntoView() }
-                        FlowRow(Modifier.fillMaxWidth().bringIntoViewRequester(requester).background(if (hovered==hit.origin) Tech.Raised else androidx.compose.ui.graphics.Color.Transparent)
-                            .onPointerEvent(PointerEventType.Enter) { hovered=hit.origin }.onPointerEvent(PointerEventType.Exit) { hovered=null }
-                            .heightIn(min=32.dp).padding(horizontal=4.dp, vertical=4.dp), itemVerticalAlignment=androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(Tech.Space12), verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                            KindGlyph(hit.kind, 28.dp)
-                            // A fixed width, so the status, address and actions line up from one row to the next. 260 keeps the
-                            // actions on the row at the smallest window (about 685 dp of row beside the open rail).
-                            Column(Modifier.width(260.dp)) {
-                                val name = serviceName(hit)
-                                Text(name, Modifier.identity(), fontSize=Tech.Body, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(if (name == hit.kind.label) "No page title" else hit.kind.label, fontSize=Tech.Label, color=Tech.Muted)
-                            }
-                            Text(if (hit.secure) "TLS" else "HTTP", fontFamily=Tech.Mono, fontSize=Tech.Label, color=if (hit.secure) Tech.Green else Tech.Muted, modifier=Modifier.width(40.dp))
-                            ScanAddress(hit, links, web)
-                            // The browser belongs to the computer the window is on, so a window shown in a browser has no Open.
-                            if (!web) HelpTip("Open ${hit.origin} in your browser", identity=true) { MiniAction("Open") { links.open(hit.origin) } }
-                            HelpTip("Copy ${hit.origin}", identity=true) { MiniAction("Copy") { links.copy(hit.origin) } }
-                            ScanLinkNoteText(links.noteFor(hit.origin))
+            if (progress != null) item(key = "scan-progress") {
+                Column(Modifier.padding(top = Tech.Space12), verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
+                    ScanSummary(progress, session.running, session.durationSeconds, devices.size, scanLit)
+                    ScanNetworkChips(progress)
+                    Row(horizontalArrangement = Arrangement.spacedBy(Tech.Space8)) {
+                        listOf("All", "Proxmox", "Services").forEachIndexed { i, label ->
+                            MiniAction("$label ${counts[i]}", primary = filter == i) { filter = i }
                         }
+                    }
+                    if (hits.isEmpty()) ScanEmptyPanel(
+                        progress, session.running, session.durationSeconds, onWhy = { why = true }, onNetworks = { networksOpen = true },
+                    )
+                }
+            }
+            items(deviceRows, key = { "device-row:${it.first().primary.origin}" }) { row ->
+                Row(Modifier.padding(top = Tech.Space12), horizontalArrangement = Arrangement.spacedBy(Tech.Space12)) {
+                    for (device in row) key(device.primary.origin) {
+                        ScanDeviceCard(device, hovered?.let(device::owns) == true, Modifier.weight(1f)
+                            .onPointerEvent(PointerEventType.Enter) { hovered = device.primary.origin }
+                            .onPointerEvent(PointerEventType.Exit) { hovered = null }, links, onUse)
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            if (visibleServices.isNotEmpty()) {
+                item(key = "services-heading") {
+                    Row(Modifier.fillMaxWidth().padding(vertical = Tech.Space12), horizontalArrangement = Arrangement.SpaceBetween) {
+                        SectionLabel("Services")
+                        MiniAction("Sort: ${if (addressSort) "Address" else "Name"}") { addressSort = !addressSort }
+                    }
+                }
+                itemsIndexed(visibleServices, key = { _, hit -> "service:${hit.origin}" }) { index, hit ->
+                    ScanServiceRow(hit, hovered == hit.origin, index == 0, index == visibleServices.lastIndex, links, web) {
+                        hovered = it
                     }
                 }
             }
-            if (several) grid()
+            if (several) item(key = "discovery-grid") { Box(Modifier.padding(top = Tech.Space12)) { grid() } }
         }
+    }
+}
+
+@Composable private fun ScanSummary(progress: NetworkProgress, running: Boolean, seconds: Long, devices: Int, scanLit: Long) {
+    val highlight = if (scanLit != 0L) Modifier.focusGlow(scanLit, lit = true, bringIntoView = false) else Modifier
+    Column(highlight, verticalArrangement = Arrangement.spacedBy(Tech.Space12)) {
+        Text(scanStatusLine(progress, running, seconds, devices), style = MaterialTheme.typography.bodySmall)
+        progress.notes.forEach { Text(it, color = Tech.Caution, fontSize = 12.sp) }
+        TechProgress(
+            fraction = if (progress.total == 0) 0f else progress.scanned.toFloat() / progress.total,
+            waiting = running && progress.phase != ScanPhase.Sweeping,
+        )
     }
 }
 
@@ -337,7 +365,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
 }
 
 /** The networks of the last scan as chips: where each came from, the real network when only part of it was swept, and how far it is. */
-@Composable private fun ScanNetworkChips(p: NetworkProgress, running: Boolean) {
+@Composable private fun ScanNetworkChips(p: NetworkProgress) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(Tech.Space8), verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text("NETWORKS", fontFamily=Tech.Mono, fontSize=Tech.Label, color=Tech.Muted, modifier=Modifier.align(androidx.compose.ui.Alignment.CenterVertically))
         p.plan.networks.forEach { n ->
@@ -382,7 +410,7 @@ internal fun scanNoticeLines(notice: ScanNotice, message: String, p: NetworkProg
     }
 }
 
-@Composable private fun KindGlyph(kind: ScanKind, size: androidx.compose.ui.unit.Dp) {
+@Composable internal fun KindGlyph(kind: ScanKind, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(kind.tint.copy(alpha=.14f), Tech.Control).border(1.dp, kind.tint.copy(alpha=.6f), Tech.Control),
         contentAlignment=androidx.compose.ui.Alignment.Center) {
         Text(kind.short, fontFamily=Tech.Mono, fontSize=if (size < 36.dp) 9.sp else 11.sp,
@@ -401,7 +429,7 @@ private val SCAN_ADDRESS_MIN = 148.dp
  * A scanned address on a service row. On the desktop it is a link: Enter, Space or a click opens the page in the default
  * browser, and it is underlined while the pointer or the keyboard is on it. In a browser-hosted window it is plain text.
  */
-@Composable private fun ScanAddress(hit: ScanHit, links: ScanLinkActions, web: Boolean) {
+@Composable internal fun ScanAddress(hit: ScanHit, links: ScanLinkActions, web: Boolean) {
     val address = "${hit.ip}:${hit.port}"
     val mono = Tech.Mono
     val ellipsis = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -425,7 +453,7 @@ private val SCAN_ADDRESS_MIN = 148.dp
 }
 
 /** What an Open or Copy left behind, as a short line after the actions. Announced politely, and gone with the next action. */
-@Composable private fun ScanLinkNoteText(text: String?) {
+@Composable internal fun ScanLinkNoteText(text: String?) {
     if (text == null) return
     Text(text, fontSize=11.sp, color=Tech.Muted, modifier=Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }
@@ -437,8 +465,8 @@ private val SCAN_ADDRESS_MIN = 148.dp
  */
 @Composable private fun ScanDeviceCard(device: ScanDevice, highlighted: Boolean, modifier: Modifier, links: ScanLinkActions, onUse: (ScanHit) -> Unit) {
     val hit = device.primary
-    var expanded by remember(hit.origin) { mutableStateOf(false) }
-    var choosing by remember(hit.origin) { mutableStateOf(false) }
+    var expanded by rememberSaveable(hit.origin) { mutableStateOf(false) }
+    var choosing by rememberSaveable(hit.origin) { mutableStateOf(false) }
     val web = LocalAppHost.current.web
     TechPanel(modifier, padding=12.dp, rail=hit.kind.tint, selected=highlighted) {
         Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(Tech.Space12)) {
@@ -579,7 +607,9 @@ private class GridPointCache {
     }
 }
 
-private class HitSpot(val hit: ScanHit, val col: Int, val row: Int)
+private class HitSpot(val hit: ScanHit, val col: Int, val row: Int) {
+    val origin = hit.origin
+}
 
 private fun dotFade(
     origin: String,
@@ -603,7 +633,7 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
 
 @Composable private fun ScanGrid(p: NetworkProgress, running: Boolean, hovered: String?, onHover: (String?) -> Unit, onPick: (String) -> Unit) {
     val motion = LocalMotion.current
-    val reduced = LocalReduceMotion.current || motion.reduced
+    val reduced = LocalReduceMotion.current || motion.reduced || !LocalWindowActive.current
     val smoothProgress = rememberSmoothFraction(if (p.total == 0) 0f else p.scanned.toFloat() / p.total)
     // Radar ping: every new hit fades in and sends out one ring (at most 12 alive, 6 on Lite, none under Reduced, one per 30 ms).
     // Hits already listed when this page opens are not announced again, and the frame loop suspends while nothing is animating.
@@ -616,19 +646,21 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
         }
     }
     val pointCache = remember { GridPointCache() }
-    val known = remember { HashSet<String>().also { set -> p.hits.forEach { set.add(it.origin) } } }
+    val known = remember { spots.mapTo(HashSet()) { it.origin } }
     val births = remember { HashMap<String, Long>() }
     var frameNanos by remember { mutableLongStateOf(Long.MIN_VALUE) }
     val hits by rememberUpdatedState(p.hits)
     val grid by rememberUpdatedState(layout)
+    val currentSpots by rememberUpdatedState(spots)
     val currentReduced by rememberUpdatedState(reduced)
+    val pick by rememberUpdatedState(onPick)
     LaunchedEffect(field) {
         val kinds = ScanKind.entries
         val fadeNanos = DOT_FADE_MS * 1_000_000L
         var hasBirth = false
         var lastBirthNs = 0L
 
-        fun ingest(current: List<ScanHit>, nowNs: Long) {
+        fun ingest(current: List<HitSpot>, nowNs: Long) {
             if (current.isEmpty()) {
                 known.clear()
                 births.clear()
@@ -638,12 +670,11 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
             val lay = grid
             val noMotion = currentReduced
             var added = false
-            for (hit in current) {
-                if (!known.add(hit.origin)) continue
+            for (spot in current) {
+                if (!known.add(spot.origin)) continue
                 if (!noMotion) {
-                    births[hit.origin] = nowNs
-                    val (col, row) = lay.cell(hit.ip)
-                    field.enqueue((col + .5f) / 64f, (row + .5f) / lay.rows, kinds.indexOf(hit.kind))
+                    births[spot.origin] = nowNs
+                    field.enqueue((spot.col + .5f) / 64f, (spot.row + .5f) / lay.rows, kinds.indexOf(spot.hit.kind))
                     added = true
                 }
             }
@@ -653,8 +684,9 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
             }
         }
 
+        var ingested: List<HitSpot>? = null
         while (isActive) {
-            snapshotFlow { hits to currentReduced }.first { (current, noMotion) ->
+            snapshotFlow { currentSpots to currentReduced }.first { (current, noMotion) ->
                 if (current.isEmpty()) {
                     known.clear()
                     births.clear()
@@ -669,7 +701,11 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
             }
             var nowNs = withFrameNanos { it }
             while (isActive) {
-                ingest(hits, nowNs)
+                val current = currentSpots
+                if (ingested !== current) {
+                    ingest(current, nowNs)
+                    ingested = current
+                }
                 field.step(Math.floorDiv(nowNs, 1_000_000L))
                 frameNanos = nowNs
                 if (currentReduced || (!field.busy && (!hasBirth || nowNs - lastBirthNs >= fadeNanos))) break
@@ -689,11 +725,16 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
                 maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign=androidx.compose.ui.text.style.TextAlign.End)
         }
         // One 64 x 4 strip per swept network, each as tall as the single grid was.
-        Canvas(Modifier.fillMaxWidth().height(64.dp * layout.strips).onSizeChanged { canvasWidth=it.width.toFloat();canvasHeight=it.height.toFloat() }
+        Canvas(Modifier.fillMaxWidth().height(64.dp * layout.strips).testTag("scan-discovery-grid")
+            .onSizeChanged { canvasWidth = it.width.toFloat(); canvasHeight = it.height.toFloat() }
             .pointerHoverIcon(if (readout != null) PointerIcon.Hand else PointerIcon.Default)
             .onPointerEvent(PointerEventType.Move) { event -> onHover(gridHitAt(hits, event.changes.firstOrNull()?.position, canvasWidth, canvasHeight, 12.dp.toPx(), grid)?.origin) }
             .onPointerEvent(PointerEventType.Exit) { onHover(null) }
-            .pointerInput(Unit) { detectTapGestures(onTap = { pos -> gridHitAt(hits, pos, canvasWidth, canvasHeight, 12.dp.toPx(), grid)?.let { onPick(it.origin) } }) }) {
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { pos ->
+                    gridHitAt(hits, pos, canvasWidth, canvasHeight, 12.dp.toPx(), grid)?.let { pick(it.origin) }
+                })
+            }) {
             val cols = 64
             val rows = layout.rows
             val progress = smoothProgress.value
@@ -715,11 +756,11 @@ internal fun gridHitAt(hits: List<ScanHit>, pos: Offset?, width: Float, height: 
             val clockNs = frameNanos
             spots.forEach { spot ->
                 val hit = spot.hit
-                val fade = dotFade(hit.origin, known, births, clockNs, reduced)
+                val fade = dotFade(spot.origin, known, births, clockNs, reduced)
                 if (fade > 0f) {
                     val color = hit.kind.tint
                     val center = Offset((spot.col + .5f) * size.width / cols, (spot.row + .5f) * size.height / rows)
-                    val isHovered = hovered == hit.origin
+                    val isHovered = hovered == spot.origin
                     // Sizes in dp, so the dots keep their size on high-density displays and at larger interface sizes.
                     drawCircle(color.copy(alpha = fade), if (isHovered) 5.dp.toPx() else 3.dp.toPx(), center)
                     drawCircle(color.copy(alpha = (if (isHovered) .7f else .3f) * fade), 5.5.dp.toPx(), center, style = Stroke(1.dp.toPx()))

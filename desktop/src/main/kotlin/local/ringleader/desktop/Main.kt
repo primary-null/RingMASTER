@@ -620,8 +620,7 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val activeProfile = deskState.profiles.find { it.id == deskState.connectedProfileId }
-                // A picture crossfade (MotionPages.kt): the old page leaves the composition at once and fades out as a picture
-                // while the new one fades in, with a 12dp slide in the navigation direction on Full; an instant cut under Reduce motion.
+                // The new page is visible and interactive from its first frame. Full motion adds a small directional slide.
                 // Hidden in the notification area: the page leaves composition like switching away (an open console is kept
                 // paused for the Keep consoles time, then closed), and nothing on it animates. Sessions and the scheduler stay.
                 if (!hidden) PageTransitionHost(page, Modifier.fillMaxSize(), direction = ::pageDirection) { targetPage ->

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import local.ringleader.core.*
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * What the Scan page reads from this computer. The app uses [Local]; a test passes its own, so that no test starts PowerShell,
@@ -171,6 +172,7 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
         running = true; message = ""; progress = null; durationSeconds = 0
         val started = System.nanoTime()
         job = scope.launch {
+            val partial = AtomicReference<NetworkProgress?>()
             // The elapsed time counts up while the scan runs, not only when it ends.
             val clock = launch { while (true) { delay(1000); durationSeconds = (System.nanoTime() - started) / 1_000_000_000 } }
             try {
@@ -179,12 +181,19 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
                 val view = plan
                 if (!view.hasWork) { message = nothingToSweep(view); return@launch }
                 // The servers the app already knows are looked at first, with the hosts of the saved origins.
-                env.scanner().scan(view.toNetworkPlan(), origins, knownHosts = (known.servers + earlier).map { it.address }.distinct()).collect { progress = it }
+                val knownHosts = (known.servers + earlier).map { it.address }.distinct()
+                env.scanner().scan(view.toNetworkPlan(), origins, knownHosts = knownHosts, onInterrupted = partial::set)
+                    .collect { progress = it }
                 earlier = progress?.hits.orEmpty().filter { it.proxmox }.map { KnownServer(it.ip, scanHostname(it), PlanSource.Earlier) }
             }
             catch (e: CancellationException) { message = SCAN_CANCELLED; throw e }
             catch (e: Exception) { message = scanFailureMessage(e) }
-            finally { clock.cancel(); durationSeconds = (System.nanoTime() - started) / 1_000_000_000; running = false }
+            finally {
+                partial.get()?.let { progress = it }
+                clock.cancel()
+                durationSeconds = (System.nanoTime() - started) / 1_000_000_000
+                running = false
+            }
         }
     }
     fun cancel() { job?.cancel() }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +68,7 @@ internal fun planRowSize(row: PlanNetwork): String = when {
 
 @Composable internal fun ScanPlanPanel(session: ScanSession, modifier: Modifier = Modifier, editable: Boolean = true) {
     val plan = session.plan
-    var showSkipped by remember { mutableStateOf(false) }
+    var showSkipped by rememberSaveable { mutableStateOf(false) }
     val motion = LocalMotion.current
     // Networks arrive in two or three steps while the page is open. The panel grows into them instead of jumping to each new height.
     val growth = if (motion.reduced || LocalReduceMotion.current) Modifier
