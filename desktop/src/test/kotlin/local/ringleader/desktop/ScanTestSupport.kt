@@ -9,11 +9,11 @@ import local.ringleader.core.*
  * given), and no process, no adapter and no network touched. Counts how often the page asked.
  */
 internal class FakeScanEnvironment(
-    private val cards: List<ScanInterface> = emptyList(),
-    private val facts: NetworkFactsRead = NetworkFactsRead(null, null),
+    @Volatile var cards: List<ScanInterface> = emptyList(),
+    @Volatile var facts: NetworkFactsRead = NetworkFactsRead(null, null),
     private val make: () -> NetworkScanner = { NetworkScanner { _, _ -> emptyList() } },
     /** When set, [facts] waits for it: the read is still running until the test completes it. */
-    private val hold: CompletableDeferred<Unit>? = null,
+    @Volatile var hold: CompletableDeferred<Unit>? = null,
 ) : ScanEnvironment {
     @Volatile var cardReads = 0; private set
     @Volatile var factReads = 0; private set

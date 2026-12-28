@@ -317,38 +317,6 @@ class WebModeTest {
         }
     }
 
-    @Test fun tiles() {
-        Surface.makeRasterN32Premul(130,70).use { surface ->
-            surface.canvas.clear(Color.BLACK)
-            val diff=TileDiff()
-            surface.makeImageSnapshot().use { assertEquals(6,diff.frame(it).size); assertEquals(0,diff.frame(it).size) }
-            Paint().use { paint -> paint.color=Color.WHITE; surface.canvas.drawRect(Rect.makeXYWH(1f,1f,2f,2f),paint) }
-            surface.makeImageSnapshot().use { assertEquals(1,diff.frame(it).size) }
-        }
-    }
-    @Test fun onlyChangedTilesAreEncoded() {
-        Surface.makeRasterN32Premul(200,140).use { surface ->
-            surface.canvas.clear(Color.BLACK)
-            val encoded = mutableListOf<Pair<Int, Int>>()
-            // The scene's image is larger than the page: the frame is a part of it.
-            val diff = TileDiff { _, x, y, _, _ -> encoded += x to y; byteArrayOf(1) }
-            fun frame(width: Int = 130, height: Int = 70): List<Pair<Int, Int>> {
-                encoded.clear()
-                val sent = surface.makeImageSnapshot().use { diff.frame(it, width, height) }
-                assertEquals(encoded.size, sent.size)
-                return encoded.toList()
-            }
-            fun dot(x: Float, y: Float) = Paint().use { it.color = Color.WHITE; surface.canvas.drawRect(Rect.makeXYWH(x, y, 1f, 1f), it) }
-            assertEquals(6, frame().size)
-            assertEquals(emptyList(), frame())
-            dot(63f, 63f); assertEquals(listOf(0 to 0), frame(), "the last pixel of a tile")
-            dot(64f, 63f); assertEquals(listOf(64 to 0), frame(), "the first column of the next tile")
-            dot(129f, 69f); assertEquals(listOf(128 to 64), frame(), "the cut-off corner tile")
-            dot(150f, 100f); assertEquals(emptyList(), frame(), "outside the page")
-            assertEquals(6, frame(100, 140).size, "another size starts over")
-            diff.reset(); assertEquals(6, frame(100, 140).size)
-        }
-    }
     @Test fun typing() = runBlocking {
         var text by mutableStateOf("")
         val focus=FocusRequester()
@@ -453,18 +421,24 @@ class WebModeTest {
                 ws.sendText("""{"t":"resize","w":1440,"h":900,"dpr":1}""",true).join()
                 val screen=java.awt.image.BufferedImage(1440,900,java.awt.image.BufferedImage.TYPE_INT_ARGB)
                 val covered=mutableSetOf<Pair<Int,Int>>()
+                fun answer(part: WebMessage) { if(part.last) ws.sendText("""{"t":"drawn","frame":${part.frame}}""",true).join() }
                 val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(30)
                 while(covered.size<345 && System.nanoTime()<deadline) {
                     val frame=frames.poll(5,TimeUnit.SECONDS) ?: continue
-                    val header=ByteBuffer.wrap(frame); val x=header.int; val y=header.int; covered.add(x to y)
-                    val tile=javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(frame,16,frame.size-16)); screen.createGraphics().let { it.drawImage(tile,x,y,null); it.dispose() }
+                    val part=WebMessage(frame); var at=0
+                    for(tile in part.tiles) {
+                        covered.add(tile.x to tile.y)
+                        for(y in 0 until tile.h) for(x in 0 until tile.w) { screen.setRGB(tile.x+x,tile.y+y,part.argb(at)); at+=4 }
+                    }
+                    answer(part)
                 }
                 assertEquals(345,covered.size,"Full 1440x900 frame")
                 javax.imageio.ImageIO.write(screen,"png",java.io.File(System.getProperty("java.io.tmpdir"),"ringmaster-web-test.png"))
                 // A click on the second entry of the rail, inside its icon column: the point is on the row whether the rail
                 // is collapsed to its icons (60 px wide) or open, and font metrics do not move a row out from under it.
                 val cx = 30; val cy = 102
-                frames.clear()
+                // Unanswered frames would hold back the one the click makes.
+                generateSequence { frames.poll() }.forEach { answer(WebMessage(it)) }
                 ws.sendText("""{"t":"pointer","kind":"down","x":$cx,"y":$cy,"button":0,"buttons":1}""",true).join()
                 ws.sendText("""{"t":"pointer","kind":"up","x":$cx,"y":$cy,"button":0,"buttons":0}""",true).join()
                 assertNotNull(frames.poll(10,TimeUnit.SECONDS),"Navigation must invalidate the scene")

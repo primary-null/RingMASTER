@@ -11,58 +11,29 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.swing.Swing
 import kotlinx.serialization.json.*
 import local.ringleader.core.Trace
 import local.ringleader.core.TraceOutcome
 import local.ringleader.core.TraceSource
 import local.ringleader.desktop.*
-import org.jetbrains.skia.*
-import java.nio.ByteBuffer
 
-/** The tiles that changed since the last frame. Pixels are compared first, so only a changed tile is encoded. */
-class TileDiff(private val encode: (Image, Int, Int, Int, Int) -> ByteArray = ::encodeTile) {
-    /** The last frame's pixels, one entry per row of tiles. */
-    private var previous = emptyList<ByteArray?>()
-    private var width = 0
-    private var height = 0
-    fun reset() { previous = emptyList() }
-    fun frame(image: Image, width: Int = image.width, height: Int = image.height): List<ByteArray> {
-        if(width != this.width || height != this.height) { reset(); this.width = width; this.height = height }
-        val current = ArrayList<ByteArray?>()
-        val changed = buildList {
-            for(y in 0 until height step TILE) {
-                val h = minOf(TILE, height-y)
-                val before = previous.getOrNull(y / TILE); val now = rowPixels(image, y, width, h)
-                current += now
-                for(x in 0 until width step TILE) {
-                    val w = minOf(TILE, width-x)
-                    if(before != null && now != null && sameTile(before, now, width, x, w, h)) continue
-                    val png = encode(image, x, y, w, h)
-                    add(ByteBuffer.allocate(16+png.size).putInt(x).putInt(y).putInt(w).putInt(h).put(png).array())
-                }
-            }
-        }
-        previous = current
-        return changed
-    }
-    /** Null when the pixels cannot be read: the row is then sent as changed. */
-    private fun rowPixels(image: Image, y: Int, width: Int, h: Int): ByteArray? = Bitmap().use { row ->
-        if(row.allocN32Pixels(width, h) && image.readPixels(row, 0, y)) row.readPixels(row.imageInfo, width * 4, 0, 0) else null
-    }
-    private fun sameTile(a: ByteArray, b: ByteArray, width: Int, x: Int, w: Int, h: Int): Boolean = (0 until h).all { line ->
-        val from = (line * width + x) * 4
-        java.util.Arrays.equals(a, from, from + w * 4, b, from, from + w * 4)
-    }
-}
-private const val TILE = 64
-private fun encodeTile(image: Image, x: Int, y: Int, w: Int, h: Int): ByteArray =
-    Surface.makeRasterN32Premul(w,h).use { tile -> tile.canvas.drawImage(image, -x.toFloat(), -y.toFloat()); tile.makeImageSnapshot().use { it.encodeToData(EncodedImageFormat.PNG)!!.use { data -> data.bytes } } }
+/** The soonest one frame follows another: right after input, and otherwise (an animation nobody is steering). */
+private const val ANSWER_FRAME_MS = 16L
+private const val IDLE_FRAME_MS = 33L
+/** How long after an input message frames keep the quick pace: the page change a click started runs in that time. */
+private const val ANSWER_FOR_MS = 500L
 
-/** [onInput] runs after an input message is handled; the server counts it as session activity. */
-class WebScene(private val hostActions: Boolean = false, private val onInput: () -> Unit = {}) : AutoCloseable {
-    private val dispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r,"browser-scene").apply { isDaemon=true } }.asCoroutineDispatcher()
-    override fun close() = dispatcher.close()
-    suspend fun run(socket: WebSocketSession) = withContext(dispatcher) {
+/**
+ * One browser's page. [onInput] runs after an input message is handled; the server counts it as session activity.
+ *
+ * Every session runs on the thread the desktop windows use. Compose keeps tables for the whole process that only one thread
+ * may touch, and runs work of its own on that thread. A thread per session corrupts them: pages freeze or the session ends.
+ */
+class WebScene(private val hostActions: Boolean = false, private val onInput: () -> Unit = {}) {
+    suspend fun run(socket: WebSocketSession) = withContext(Dispatchers.Swing) {
         val host = AppHost(true, hostActions)
         val modals = ModalStack()
         var dpr by androidx.compose.runtime.mutableStateOf(1f)
@@ -71,13 +42,24 @@ class WebScene(private val hostActions: Boolean = false, private val onInput: ()
         val scene = ImageComposeScene(3840,2160, density = Density(1f), coroutineContext = coroutineContext) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides Density(dpr)) { RingApp(host, modals = modals) } }
         scene.constraints = Constraints.fixed(width,height)
         val diff = TileDiff()
+        val frames = FrameSender { socket.send(Frame.Binary(true, it)) }
+        val sending = launch { frames.run() }
         var forceRender = true
         var ignored = 0
+        var lastFrame = webElapsedMillis() - IDLE_FRAME_MS
+        var lastInput = lastFrame - ANSWER_FOR_MS
+        fun pace() = if (webElapsedMillis() - lastInput < ANSWER_FOR_MS) ANSWER_FRAME_MS else IDLE_FRAME_MS
+        /** Zero or less when a frame may be made now. */
+        fun untilNextFrame() = lastFrame + pace() - webElapsedMillis()
         try {
             while(isActive) {
-                val started = System.nanoTime()
+                // Input is answered when it arrives; without any, the scene is looked at once per frame.
+                val first = select {
+                    socket.incoming.onReceiveCatching { it.getOrNull() }
+                    onTimeout(untilNextFrame().takeIf { it > 0 } ?: pace()) { null }
+                }
                 for (count in 0 until 128) {
-                    val next = socket.incoming.tryReceive().getOrNull() ?: break
+                    val next = (if (count == 0) first else null) ?: socket.incoming.tryReceive().getOrNull() ?: break
                     if(next is Frame.Text) try {
                         val msg = Json.parseToJsonElement(next.readText()).jsonObject
                         fun number(k: String, default: Float = 0f) =
@@ -111,8 +93,11 @@ class WebScene(private val hostActions: Boolean = false, private val onInput: ()
                                 if(host.shortcuts?.invoke(event) != true && !scene.sendKeyEvent(event)) escapeFallback(event, modals)
                             }
                             "text" -> sendText(scene,str("text"))
+                            // The page drew a frame. That is no input: it must not keep an idle session alive.
+                            "drawn" -> { frames.drawn(msg["frame"]?.jsonPrimitive?.intOrNull ?: 0); continue }
                             else -> continue
                         }
+                        lastInput = webElapsedMillis()
                         onInput()
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         // One bad message is dropped; the socket and the Desk stay. A flood is noted only a few times.
@@ -121,13 +106,15 @@ class WebScene(private val hostActions: Boolean = false, private val onInput: ()
                 }
                 // Idle and absolute session limits are enforced by the server, which closes the socket with a reason.
                 if(socket.incoming.isClosedForReceive) break
-                if(forceRender || scene.hasInvalidations()) {
+                if(frames.ready && untilNextFrame() <= 0 && (forceRender || scene.hasInvalidations())) {
                     forceRender = false
-                    scene.render(System.nanoTime()).use { image -> for(tile in diff.frame(image,width,height)) socket.send(Frame.Binary(true,tile)) }
+                    lastFrame = webElapsedMillis()
+                    scene.render(System.nanoTime()).use { image -> frames.offer(diff.cut(diff.changed(image,width,height))) }
                 }
-                delay(((33333334L-(System.nanoTime()-started))/1000000).coerceAtLeast(1))
+                // The app's own coroutines and other browsers share this thread: a stream of input must not keep them waiting.
+                yield()
             }
-        } finally { scene.close() }
+        } finally { sending.cancel(); scene.close(); diff.close() }
     }
 }
 /** Closes the top Escape-closable overlay for an unused plain Escape key-down. True when one was closed. */

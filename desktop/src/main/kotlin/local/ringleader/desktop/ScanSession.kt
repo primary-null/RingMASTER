@@ -8,8 +8,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import local.ringleader.core.*
@@ -73,7 +75,12 @@ fun scanKnownOf(profiles: List<ConnectionProfile>, open: List<OpenSession> = emp
  * subnet the person typed, each ticked or not ([ScanPlanner]). It is rebuilt whenever anything it is made of changes. Nothing is
  * swept until Start, and then only what the plan ticks.
  */
-class ScanSession internal constructor(private val scope: CoroutineScope, private val env: ScanEnvironment, val choices: ScanChoices) {
+class ScanSession internal constructor(
+    private val scope: CoroutineScope,
+    private val env: ScanEnvironment,
+    val choices: ScanChoices,
+    private val nanoTime: () -> Long = System::nanoTime,
+) {
     constructor(scope: CoroutineScope) : this(scope, ScanEnvironment.Local, ScanChoices.stored())
 
     var progress by mutableStateOf<NetworkProgress?>(null); private set
@@ -87,7 +94,7 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
     /** A private network (or, on the Proxmox ports only, any other unicast one) typed by the person. Blank for none. */
     var extraSubnet: String
         get() = typed.value
-        set(value) { typed.value = value }
+        set(value) { typed.value = value; activePlan = null }
 
     /** This computer's own cards, null until they have been read. */
     var cards by mutableStateOf<List<ScanInterface>?>(null); private set
@@ -106,6 +113,8 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
     private var job: Job? = null
     private var reader: Job? = null
     private var readAt = 0L
+    /** What the running scan sweeps, until it ends or the person changes the plan: their own change is shown at once. */
+    private var activePlan by mutableStateOf<ScanPlanView?>(null)
 
     /** Sources of reachable networks beyond the two the page always has (the routing table and the servers it knows). See [connect]. */
     private var extraSources by mutableStateOf<List<ReachableNetworksSource>>(emptyList())
@@ -125,20 +134,20 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
         ScanPlanner.plan(own, read?.facts, reachable.networks, typed.value, picks, listOfNotNull(read?.problem, reachable.problem).joinToString(" ").ifBlank { null }, reachable.leftOut)
     }
 
-    /** The plan as it stands: what is offered, what is ticked and what a Start would sweep. */
-    val plan: ScanPlanView get() = planned.value
+    /** The plan stays visible while its scan runs, even if a read has prepared the next one. */
+    val plan: ScanPlanView get() = activePlan ?: planned.value
 
     /** Why the typed text is not a network. Blank when it is one, or when nothing is typed. */
     val extraNote: String get() = plan.typedProblem
 
     /** True when Start can do something: not running, the typed text is a network, and something is ticked (or the plan is not read yet). */
-    val canStart: Boolean get() = !running && extraNote.isEmpty() && (cards == null || plan.hasWork)
+    val canStart: Boolean get() = !running && extraNote.isEmpty() && (cards == null || facts == null || plan.hasWork)
 
     /** Tick or untick [id]; the choice is remembered for that network. */
-    fun setChoice(id: String, on: Boolean) { choices.put(id, on); picks = choices.all() }
+    fun setChoice(id: String, on: Boolean) { choices.put(id, on); picks = choices.all(); activePlan = null }
 
     /** Back to the defaults for every network. */
-    fun resetChoices() { choices.reset(); picks = emptyMap() }
+    fun resetChoices() { choices.reset(); picks = emptyMap(); activePlan = null }
 
     /**
      * Reads this computer's cards, adapters and routes. Once per visit to the page, and again on request; while the page is open
@@ -149,37 +158,87 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
     fun refresh(force: Boolean = false, settled: suspend () -> Unit = {}) {
         if (reading) return
         if (!force && cards != null && !readIsOld()) return
+        readNetworks(settled = settled)
+    }
+
+    private fun readNetworks(
+        checkedCards: List<ScanInterface>? = null,
+        background: Boolean = false,
+        settled: suspend () -> Unit = {},
+    ) {
         reading = true
         reader = scope.launch {
             try {
                 val (certificates, own) = withContext(Dispatchers.IO) {
-                    runCatching { env.approvedCertificates() }.getOrDefault(emptyMap()) to runCatching { env.cards() }.getOrDefault(emptyList())
+                    runCatching { env.approvedCertificates() }.getOrDefault(emptyMap()) to
+                        (checkedCards ?: runCatching { env.cards() }.getOrDefault(emptyList()))
                 }
                 withTimeoutOrNull(SETTLE_WAIT_MS) { settled() }
-                approved = certificates; cards = own
+                approved = certificates
+                if (!background) cards = own
                 // Off the window's thread as a whole: what the system answers is also taken apart there.
-                facts = try { withContext(Dispatchers.IO) { env.facts() } } catch (e: CancellationException) { throw e } catch (e: Exception) { NetworkFactsRead(null, "This computer's routes could not be read.") }
-                readAt = System.nanoTime()
+                val read = try { withContext(Dispatchers.IO) { env.facts() } } catch (e: CancellationException) { throw e } catch (e: Exception) { NetworkFactsRead(null, "This computer's routes could not be read.") }
+                val failed = read.facts == null || read.problem != null
+                if (background && failed && facts?.facts != null) return@launch
+                facts = read
+                if (!background || !failed) readAt = nanoTime()
             } finally { reading = false }
         }
     }
+
+    /** A stale plan can start early only after the cards it describes have been checked. */
+    private suspend fun planForStart(): ScanPlanView? {
+        if (reading) return awaitRead()
+        val previousCards = cards
+        if (previousCards == null || facts == null) {
+            refresh(force = true)
+            return awaitRead()
+        }
+        if (!readIsOld()) return plan
+
+        val previousReader = reader
+        // The card call can block in the OS. Start can stop waiting even if the call takes longer to return.
+        val check = scope.async(Dispatchers.IO) { runCatching { runInterruptible { env.cards() } }.getOrNull() }
+        val checked = try {
+            withTimeoutOrNull(CARD_CHECK_MS) { check.await() }
+        } finally {
+            check.cancel()
+        }
+        if (reading || reader !== previousReader) return awaitRead()
+
+        if (checked != null && checked.toSet() == previousCards.toSet()) {
+            val view = plan
+            readNetworks(checked, background = true)
+            return view
+        }
+        readNetworks(checked)
+        return awaitRead()
+    }
+
+    private suspend fun awaitRead(): ScanPlanView? =
+        withTimeoutOrNull(START_WAITS_MS) {
+            val pending = reader ?: return@withTimeoutOrNull null
+            pending.join()
+            if (!pending.isCancelled && cards != null && facts != null) plan else null
+        }
 
     fun start(origins: List<String> = known.origins) {
         if (running) return
         // Nothing starts on a typo: it must not look like a scan that found nothing.
         if (extraNote.isNotEmpty()) return
-        if (cards != null && !plan.hasWork) { message = nothingToSweep(plan); return }
+        if (cards != null && facts != null && !plan.hasWork) { message = nothingToSweep(plan); return }
         running = true; message = ""; progress = null; durationSeconds = 0
-        val started = System.nanoTime()
+        val started = nanoTime()
         job = scope.launch {
             val partial = AtomicReference<NetworkProgress?>()
             // The elapsed time counts up while the scan runs, not only when it ends.
-            val clock = launch { while (true) { delay(1000); durationSeconds = (System.nanoTime() - started) / 1_000_000_000 } }
+            val clock = launch { while (true) { delay(1000); durationSeconds = (nanoTime() - started) / 1_000_000_000 } }
             try {
-                // The first read decides what is swept, so a Start before it ends waits for it (a read never takes longer than its own limits).
-                if (cards == null || readIsOld()) { refresh(force = true); withTimeoutOrNull(START_WAITS_MS) { reader?.join() } }
-                val view = plan
+                val view = planForStart()
+                if (view == null) { message = "${SCAN_STOPPED}this computer's networks could not be read in time."; return@launch }
+                if (view.typedProblem.isNotEmpty()) return@launch
                 if (!view.hasWork) { message = nothingToSweep(view); return@launch }
+                activePlan = view
                 // The servers the app already knows are looked at first, with the hosts of the saved origins.
                 val knownHosts = (known.servers + earlier).map { it.address }.distinct()
                 env.scanner().scan(view.toNetworkPlan(), origins, knownHosts = knownHosts, onInterrupted = partial::set)
@@ -191,18 +250,20 @@ class ScanSession internal constructor(private val scope: CoroutineScope, privat
             finally {
                 partial.get()?.let { progress = it }
                 clock.cancel()
-                durationSeconds = (System.nanoTime() - started) / 1_000_000_000
+                durationSeconds = (nanoTime() - started) / 1_000_000_000
+                activePlan = null
                 running = false
             }
         }
     }
     fun cancel() { job?.cancel() }
 
-    private fun readIsOld() = System.nanoTime() - readAt >= READ_VALID_NANOS
+    private fun readIsOld() = nanoTime() - readAt >= READ_VALID_NANOS
 
     private companion object {
         /** A read of this computer's networks is good for this long. */
         const val READ_VALID_NANOS = 30_000_000_000L
+        const val CARD_CHECK_MS = 1_500L
         const val START_WAITS_MS = 30_000L
         const val SETTLE_WAIT_MS = 1_000L
     }

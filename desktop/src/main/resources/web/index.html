@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>RingMASTER</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#161616}canvas{width:100%;height:100%;display:block}textarea{position:fixed;opacity:0;width:1px;height:1px;left:0;top:0}#status{position:fixed;top:0;right:0;color:#ffd080;background:#222;font:12px monospace;padding:2px 6px}#bar{position:fixed;right:0;bottom:0;display:flex;opacity:.35}#bar:hover,#bar:focus-within{opacity:1}#bar>*{font:11px monospace;color:#aaa;background:#222;border:0;padding:2px 6px;cursor:pointer;text-decoration:none}</style><canvas></canvas><textarea aria-label="Keyboard input" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><div id="status">Connecting&#8230;</div><div id="bar"><a href="https://github.com/primary-null/RingMASTER" target="_blank" rel="noopener noreferrer" title="RingMASTER is free software under the GNU AGPL 3.0. Get its source code.">Source (AGPL-3.0)</a><button id="out" type="button">Sign out</button></div><script>
-const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),input=document.querySelector('textarea'),status=document.querySelector('#status');let ws,backoff=500,tiles=new Map(),painting=false,generation=0,stopped=false;
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),input=document.querySelector('textarea'),status=document.querySelector('#status');let ws,backoff=500,waiting=[],painting=false,generation=0,stopped=false;
 const ended='Session ended. Open a new login link from RingMASTER.';function stop(text){stopped=true;generation++;status.hidden=false;status.textContent=text}function retry(){if(stopped)return;setTimeout(connect,backoff);backoff=Math.min(15000,backoff*2)}
 function send(m){if(ws?.readyState===1)ws.send(JSON.stringify(m))}
 let density=1;
@@ -14,36 +14,53 @@ function point(e){
   const area=canvas.getBoundingClientRect();
   return {x:(e.clientX-area.left)*canvas.width/(area.width*density),y:(e.clientY-area.top)*canvas.height/(area.height*density)};
 }
-// Decodes everything that is waiting at once. A newer tile replaces a waiting one for the same place, so a slow browser
-// skips to the present picture instead of falling behind.
+// One message is part of a frame: its number (4 bytes), how many squares (2), whether it is the frame's last part (2),
+// each square's x, y, width and height (2 each), then the squares' RGBA pixels, raw-deflated.
+async function unpack(message){
+  const head=new DataView(message),count=head.getUint16(4),start=8+count*8;
+  const pixels=new Blob([new Uint8Array(message,start)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return {head,count,pixels:await new Response(pixels).arrayBuffer()};
+}
+function draw({head,count,pixels}){
+  let from=0;
+  for(let i=0;i<count;i++){
+    const at=8+i*8,w=head.getUint16(at+4),h=head.getUint16(at+6);
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels,from,w*h*4),w,h),head.getUint16(at),head.getUint16(at+2));
+    from+=w*h*4;
+  }
+}
+// Unpacks everything that is waiting at once and draws it in order. The server is told of each frame drawn, and waits
+// for that before it makes many more, so a slow browser skips to the present picture instead of falling behind.
 async function paint(){
   if(painting)return;
   painting=true;
-  while(tiles.size){
-    const gen=generation,batch=[...tiles.values()];
-    tiles.clear();
-    const decoded=await Promise.allSettled(batch.map(data=>createImageBitmap(new Blob([data.slice(16)],{type:'image/png'}))));
-    decoded.forEach((result,index)=>{
-      if(result.status!=='fulfilled')return;
-      const v=new DataView(batch[index]);
-      if(gen===generation){ctx.drawImage(result.value,v.getInt32(0),v.getInt32(4));status.hidden=true}
-      result.value.close();
+  while(waiting.length){
+    const gen=generation,batch=waiting;
+    waiting=[];
+    const parts=await Promise.allSettled(batch.map(unpack));
+    if(gen!==generation)continue;
+    let broken=false;
+    parts.forEach((part,index)=>{
+      try{draw(part.value)}catch{broken=true}
+      const head=new DataView(batch[index]);
+      if(head.getUint16(6))send({t:'drawn',frame:head.getUint32(0)});
     });
-    await new Promise(next=>setTimeout(next));
+    status.hidden=true;
+    // A part that could not be read left old squares behind: ask for the whole page.
+    if(broken)resize();
   }
   painting=false;
 }
 function connect(){
   if(stopped)return;
   const gen=++generation;
-  tiles.clear();
+  waiting=[];
   ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/session`);
   ws.binaryType='arraybuffer';
   ws.onopen=()=>{if(gen!==generation)return;backoff=500;status.textContent='Loading…';resize();input.focus()};
   ws.onmessage=e=>{
-    if(gen!==generation||!(e.data instanceof ArrayBuffer)||e.data.byteLength<=16)return;
-    const v=new DataView(e.data);
-    tiles.set(`${v.getInt32(0)},${v.getInt32(4)}`,e.data);
+    if(gen!==generation||!(e.data instanceof ArrayBuffer)||e.data.byteLength<=8)return;
+    waiting.push(e.data);
     paint();
   };
   ws.onclose=e=>{
@@ -82,5 +99,7 @@ canvas.addEventListener('wheel',e=>{
   send({t:'wheel',...point(e),dx:e.deltaX*scale,dy:e.deltaY*scale,mode:0,mods:mods(e)});
   e.preventDefault();
 },{passive:false});
-for(const [dom,kind] of [['keydown','down'],['keyup','up']])input.addEventListener(dom,e=>{if(e.isComposing)return;send({t:'key',kind,key:e.key,code:e.code,mods:mods(e)});if(e.key.length!==1||e.ctrlKey||e.metaKey)e.preventDefault()});let composing=false;input.oncompositionstart=()=>composing=true;input.oncompositionend=e=>{composing=false;send({t:'text',text:e.data});input.value=''};input.oninput=e=>{if(!composing&&input.value){send({t:'text',text:input.value});input.value=''}};addEventListener('resize',resize);connect();
+for(const [dom,kind] of [['keydown','down'],['keyup','up']])input.addEventListener(dom,e=>{if(e.isComposing)return;send({t:'key',kind,key:e.key,code:e.code,mods:mods(e)});if(e.key.length!==1||e.ctrlKey||e.metaKey)e.preventDefault()});let composing=false;input.oncompositionstart=()=>composing=true;input.oncompositionend=e=>{composing=false;send({t:'text',text:e.data});input.value=''};input.oninput=e=>{if(!composing&&input.value){send({t:'text',text:input.value});input.value=''}};addEventListener('resize',resize);
+let current=true;try{new DecompressionStream('deflate-raw')}catch{current=false}
+if(current)connect();else stop('This browser is too old for RingMASTER. Update it, or use another one.');
 </script>

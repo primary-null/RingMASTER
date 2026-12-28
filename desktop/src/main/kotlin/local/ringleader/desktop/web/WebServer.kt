@@ -292,7 +292,7 @@ class WebServer(val options: WebOptions, key: String? = System.getenv("RINGMASTE
                         try {
                             coroutineScope {
                                 // Browser input counts as session activity; the idle and absolute limits still apply.
-                                val scene = launch { WebScene(options.hostActions) { owner.lastSeen = webElapsedMillis() }.use { it.run(this@webSocket) } }
+                                val scene = launch { WebScene(options.hostActions) { owner.lastSeen = webElapsedMillis() }.run(this@webSocket) }
                                 val watcher = launch {
                                     while (true) {
                                         val reason = withTimeoutOrNull(limits.recheckMs) { ended.await() }
