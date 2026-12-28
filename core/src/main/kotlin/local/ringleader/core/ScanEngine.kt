@@ -51,7 +51,7 @@ data class ScanTuning(
     val settleMs: Long = 1200,
     /** A network never gets fewer than this many of the connects (when there are many networks). */
     val perNetworkFloor: Int = 16,
-    /** Progress is sent at most this often while nothing new is found. */
+    /** Minimum interval between ordinary progress snapshots, including new discoveries. */
     val publishEveryMs: Long = 50,
 ) {
     init {
@@ -168,7 +168,10 @@ internal class ScanEngine(
     private val nanoTime: () -> Long = System::nanoTime,
     private val newPacer: (Int) -> Pacer = { Pacer(it) },
 ) {
-    fun run(plan: NetworkPlan, origins: List<String>, knownHosts: List<String>, concurrency: Int, ports: List<Int>): Flow<NetworkProgress> = channelFlow {
+    fun run(
+        plan: NetworkPlan, origins: List<String>, knownHosts: List<String>, concurrency: Int, ports: List<Int>,
+        onInterrupted: ((NetworkProgress) -> Unit)? = null,
+    ): Flow<NetworkProgress> = channelFlow {
         val nets = plan.networks.filter { it.addresses.isNotEmpty() }
         val owner = HashMap<String, Int>()
         nets.forEachIndexed { i, n -> n.addresses.forEach { owner.putIfAbsent(it, i) } }
@@ -193,7 +196,6 @@ internal class ScanEngine(
         // The hosts that proved to be there, in the order learnt, and when each service was first read. Both under [seen]'s monitor.
         val seen = LinkedHashMap<String, HostFinding>()
         val readAt = HashMap<Pair<String, Int>, Long>()
-        val findings = AtomicReference<List<HostFinding>>(emptyList())
         val finished = ConcurrentHashMap.newKeySet<String>()   // addresses whose every port has been tried
         val notes = CopyOnWriteArrayList<String>()
         val lock = Mutex()
@@ -201,6 +203,7 @@ internal class ScanEngine(
         val phase = AtomicReference(ScanPhase.Sweeping)
         val last = AtomicReference("")
         var lastSent = 0L
+        var progressPending = false
 
         val perNetwork = maxOf(tuning.perNetworkFloor, tuning.quickInFlight / maxOf(1, nets.size)).coerceAtMost(tuning.quickInFlight)
         val quickGate = Semaphore(tuning.quickInFlight)
@@ -222,15 +225,24 @@ internal class ScanEngine(
             if (!alive.add(ip)) return
             val i = owner.getValue(ip)
             answeredIn.incrementAndGet(i)
-            synchronized(seen) { seen[ip] = HostFinding(ip, ids[i], by, elapsedMs()); findings.set(seen.values.toList()) }
+            synchronized(seen) { seen[ip] = HostFinding(ip, ids[i], by, elapsedMs()) }
         }
-        suspend fun publish(force: Boolean = false, end: Boolean = false) = lock.withLock {
-            val now = nanoTime()
-            if (!force && !end && now - lastSent < tuning.publishEveryMs * 1_000_000) return@withLock
-            lastSent = now
+        fun snapshot(end: Boolean): NetworkProgress {
             // The list is sorted once, when the scan ends; until then it is in the order the hosts were found.
-            send(NetworkProgress(plan, scannedNow(), last.get(), if (end) ScanRules.merge(hits) else hits, end, phase.get(), alive.size, tallies(end), notes.toList(),
-                steps(), findings.get(), elapsedMs()))
+            val findings = synchronized(seen) { seen.values.toList() }
+            return NetworkProgress(plan, scannedNow(), last.get(), if (end) ScanRules.merge(hits) else hits,
+                end, if (end) ScanPhase.Done else phase.get(), alive.size, tallies(end), notes.toList(), steps(), findings, elapsedMs())
+        }
+        suspend fun publish(force: Boolean = false, end: Boolean = false, onlyPending: Boolean = false) = lock.withLock {
+            if (onlyPending && !progressPending) return@withLock
+            val now = nanoTime()
+            if (!force && !end && now - lastSent < tuning.publishEveryMs * 1_000_000) {
+                progressPending = true
+                return@withLock
+            }
+            lastSent = now
+            progressPending = false
+            send(snapshot(end))
         }
         suspend fun record(found: List<ScanHit>) {
             if (found.isEmpty()) return
@@ -247,10 +259,9 @@ internal class ScanEngine(
                         val shown = hits.filter { it.ip == ip }.map { ServiceFinding(it.port, it.kind, readAt.getOrPut(ip to it.port) { at }) }
                         seen[ip]?.let { seen[ip] = it.copy(services = shown) }
                     }
-                    findings.set(seen.values.toList())
                 }
             }
-            publish(force = true)
+            publish()
         }
         suspend fun finishAddress(ip: String) {
             done.incrementAndGet(owner.getValue(ip)); last.set(ip)
@@ -306,8 +317,15 @@ internal class ScanEngine(
         }
 
         publish(force = true)
-        if (addresses.isEmpty()) { phase.set(ScanPhase.Done); publish(end = true); return@channelFlow }
-        coroutineScope {
+        if (addresses.isEmpty()) { publish(end = true); return@channelFlow }
+        // Flush the last change in a burst even if every remaining probe is still waiting for its reply.
+        val progressPump = if (tuning.publishEveryMs > 0) launch {
+            while (isActive) {
+                delay(tuning.publishEveryMs)
+                publish(onlyPending = true)
+            }
+        } else null
+        suspend fun sweep() = coroutineScope {
             // 1. Known hosts: first in line for every gate.
             val onLink = addresses.filter { netOf(it).onLink }
             val listed = if (onLink.isEmpty() || neighbours === NeighbourSource.NONE) emptySet() else runCatching { neighbours.read() }.getOrNull().orEmpty()
@@ -362,7 +380,16 @@ internal class ScanEngine(
             }
             settled.set(true)
         }
-        phase.set(ScanPhase.Done)
-        publish(end = true)
+        try {
+            sweep()
+            progressPump?.cancelAndJoin()
+            publish(end = true)
+        } catch (error: Throwable) {
+            // The workers have stopped. Return discoveries that were still waiting for the next progress tick.
+            onInterrupted?.invoke(snapshot(end = false))
+            throw error
+        } finally {
+            progressPump?.cancel()
+        }
     }
 }

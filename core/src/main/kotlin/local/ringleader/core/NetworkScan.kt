@@ -160,9 +160,10 @@ class NetworkScanner internal constructor(
     /**
      * Sweeps [plan] (and the networks the typed [extraSubnets] make). [origins] mark what is already saved; [knownHosts] are probed first,
      * with the hosts of [origins]. [concurrency] is the most full probes (a TLS exchange and a request) at once.
+     * [onInterrupted] receives the last partial snapshot on the scan dispatcher if an active sweep stops before it finishes.
      */
     fun scan(plan: NetworkPlan = interfaces(), origins: List<String> = emptyList(), concurrency: Int = 24, ports: List<Int> = LAN_SCAN_PORTS, extraSubnets: List<String> = emptyList(),
-        knownHosts: List<String> = emptyList()): Flow<NetworkProgress> = channelFlow {
+        knownHosts: List<String> = emptyList(), onInterrupted: ((NetworkProgress) -> Unit)? = null): Flow<NetworkProgress> = channelFlow {
         val extraNetworks = extraSubnets.mapNotNull { ScanRules.planSubnet(it) }
         val effectivePlan = if (extraNetworks.isEmpty()) plan else NetworkPlan(plan.networks + extraNetworks)
         val trace = Trace.begin(TraceSource.Scan, "Network discovery", session=true)
@@ -172,7 +173,8 @@ class NetworkScanner internal constructor(
         require(effectivePlan.addresses.size <= MAX_SCAN_ADDRESSES) { "A scan sweeps at most $MAX_SCAN_ADDRESSES addresses." }
         val prober = injected ?: probe?.let { LambdaProber(it) } ?: SocketProber(connectTimeoutMs, scanTlsContext(), Dispatchers.IO.limitedParallelism(tuning.quickInFlight))
         val table = neighbours ?: if (injected == null && probe == null) LocalNeighbours() else NeighbourSource.NONE
-        ScanEngine(prober, table, tuning, connectTimeoutMs).run(effectivePlan, origins, knownHosts, concurrency, ports).collect { send(it) }
+        val engine = ScanEngine(prober, table, tuning, connectTimeoutMs)
+        engine.run(effectivePlan, origins, knownHosts, concurrency, ports, onInterrupted).collect { send(it) }
         } catch (t: Throwable) { trace.end(error=t); throw t } finally { trace.end() }
     }.flowOn(Dispatchers.IO)
     companion object {

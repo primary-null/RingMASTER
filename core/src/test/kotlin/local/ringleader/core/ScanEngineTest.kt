@@ -5,6 +5,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 /** What the engine asks of the network, answered from tables and timed on request. Records what was asked, in order, and how many were open at once. */
 private class FakeProber(
@@ -54,6 +57,44 @@ private fun run(plan: NetworkPlan, prober: ScanProber, neighbours: NeighbourSour
  * here leaves the process.
  */
 class ScanEngineTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun stoppingBeforeTheNextProgressTickKeepsThePendingDiscoveries() = runTest {
+        val scanPlan = plan(net("192.0.2", 1..2, onLink = true, ports = listOf(8006)))
+        val prober = FakeProber(reach = { _, _ -> Reach.Open }, probeMs = { ip, _ -> if (ip.endsWith(".2")) 225 else 0 })
+        val engine = ScanEngine(prober, NeighbourSource.NONE, fast.copy(publishEveryMs = 50), LAN_CONNECT_TIMEOUT_MS,
+            nanoTime = { testScheduler.currentTime * 1_000_000 })
+        val updates = mutableListOf<NetworkProgress>()
+        var partial: NetworkProgress? = null
+        val scan = launch { engine.run(scanPlan, emptyList(), emptyList(), 2, listOf(8006), { partial = it }).toList(updates) }
+
+        runCurrent()
+        assertEquals(listOf(0), updates.map { it.hits.size })
+        scan.cancelAndJoin()
+        val last = assertNotNull(partial)
+        assertEquals(listOf("192.0.2.1"), last.hits.map { it.ip })
+        assertFalse(last.finished)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun discoveriesInABurstArePublishedTogetherEvenWhileAnotherProbeWaits() = runTest {
+        val scanPlan = plan(net("192.0.2", 1..4, onLink = true, ports = listOf(8006)))
+        val prober = FakeProber(reach = { _, _ -> Reach.Open }, probeMs = { ip, _ -> if (ip.endsWith(".4")) 225 else 0 })
+        val engine = ScanEngine(prober, NeighbourSource.NONE, fast.copy(publishEveryMs = 50), LAN_CONNECT_TIMEOUT_MS,
+            nanoTime = { testScheduler.currentTime * 1_000_000 })
+        val updates = mutableListOf<NetworkProgress>()
+        val scan = launch { engine.run(scanPlan, emptyList(), emptyList(), 4, listOf(8006)).toList(updates) }
+
+        runCurrent()
+        assertEquals(listOf(0), updates.map { it.hits.size })
+        advanceTimeBy(50)
+        runCurrent()
+        assertEquals(listOf(0, 3), updates.map { it.hits.size })
+        assertFalse(updates.last().finished)
+        scan.join()
+        assertEquals(listOf(0, 3, 4, 4), updates.map { it.hits.size })
+        assertTrue(updates.last().finished)
+    }
+
     // ---- what is asked ------------------------------------------------------------------------------------------------------
 
     @Test fun theCheapPassAsksTheProxmoxPortsOfEveryAddressAndNothingMoreOfASilentOne() {

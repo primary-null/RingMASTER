@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -44,32 +45,34 @@ class ScanMotionProbeTest {
         }
     }
 
-    private fun page(body: suspend Run.(ScanSession, PageFade, (String) -> Unit) -> Unit) = runSceneTest {
+    private fun page(body: suspend Run.(ScanSession, () -> Boolean, (String) -> Unit) -> Unit) = runSceneTest {
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
-        val session = quietSession(scope, FakeScanEnvironment(cards)); val fade = PageFade(); val target = mutableStateOf("Desk")
+        val session = quietSession(scope, FakeScanEnvironment(cards))
+        val target = mutableStateOf("Desk")
+        var settled = { true }
         val scene = ImageComposeScene(1600, 900, Density(1f), coroutineContext = coroutineContext) {
             MaterialTheme(colorScheme = ringColors) { CompositionLocalProvider(LocalReduceMotion provides false) {
                 ProvideMotionSystem(tierOverride = MotionTier.Full) { Surface(Modifier.fillMaxSize(), color = Tech.Canvas, contentColor = Tech.Ink) {
-                    PageTransitionHost(target.value, Modifier.fillMaxSize().padding(16.dp), direction = ::pageDirection, fade = fade) { name ->
+                    PageTransitionHost(target.value, Modifier.fillMaxSize().padding(16.dp), direction = ::pageDirection) { name ->
+                        val pageSettled = LocalPageSettled.current
+                        SideEffect { settled = pageSettled }
                         if (name == "Scan") ScanScreen(session, emptyList()) {} else Box(Modifier.fillMaxSize())
                     }
                 } }
             } }
         }
-        try { Run(scene).apply { repeat(5) { frame() } }.body(session, fade) { target.value = it } } finally { scene.close(); scope.cancel() }
+        try {
+            Run(scene).apply { repeat(5) { frame() } }.body(session, { settled() }) { target.value = it }
+        } finally { scene.close(); scope.cancel() }
     }
 
     @Test fun measure() {
         if (System.getenv("RINGMASTER_MOTION_PROBE") != "1") return
-        repeat(4) { run -> page { _, fade, open ->
+        repeat(4) { run -> page { _, settled, open ->
             open("Scan")
-            val seen = ArrayList<Float>(); val cost = ArrayList<Double>()
-            var i = 0
-            while (i++ < 120 && !(seen.size > 4 && fade.progress >= 1f)) { frame(); seen += fade.progress; cost += lastMs }
-            val moving = seen.count { it > 0f && it < 1f }
-            println("PROBE open run $run: fade frames $moving, largest step %.3f, first progress %.3f, worst frame %.1f ms".format(
-                (listOf(0f) + seen.dropWhile { it >= 1f }).zipWithNext { a, b -> b - a }.max(),
-                seen.firstOrNull { it > 0f && it < 1f } ?: 1f, cost.max()))
+            val cost = ArrayList<Double>()
+            do { frame(); cost += lastMs } while (cost.size < 120 && (!settled() || cost.size < 5))
+            println("PROBE open run $run: ${cost.size} frames, first frame %.1f ms, worst frame %.1f ms".format(cost.first(), cost.max()))
         } }
         val plan = NetworkPlan(listOf(ScanNetwork(cards[0], "192.0.2.0/24", null, (1..254).map { "192.0.2.$it" }, onLink = true)))
         repeat(3) { run -> page { session, _, open ->
