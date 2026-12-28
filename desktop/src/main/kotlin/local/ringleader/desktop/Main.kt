@@ -594,7 +594,8 @@ private var desktopShortcuts: ((KeyEvent) -> Boolean)? = null
     val routeContext = when { host.web -> RouteContext.Browser
         state.connected && state.address.isNotBlank() -> RouteContext.Server(session.id, state.connectionEpoch, state.address); else -> RouteContext.None }
     LaunchedEffect(routeContext, page, minimized, consoleImmersive) { routeObserver.update(routeContext, page in sessionPages && !minimized && !consoleImmersive) }
-    CompositionLocalProvider(LocalAlerts provides alerts, LocalPageFocus provides pageFocus, LocalTickerActivity provides tickerActivity, LocalRadios provides radiosHub, LocalEngineHub provides radiosHub.engine, LocalLinkHub provides linkHub) {
+    CompositionLocalProvider(LocalAlerts provides alerts, LocalPageFocus provides pageFocus, LocalTickerActivity provides tickerActivity, LocalRadios provides radiosHub, LocalEngineHub provides radiosHub.engine, LocalLinkHub provides linkHub,
+        LocalPasswordInstead provides { form -> preparePasswordForm(desk, form); page = "Desk" }) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val updateState by DesktopUpdates.checker.state.collectAsState()
         if (!consoleImmersive) NavigationRail(state,page,platform,workspace,railToggle, updateAvailable = !host.web && updateState is UpdateState.Available, onSettings = { settingsOpen = true }, onAbout = { settingsSection = SettingsSection.About; settingsOpen = true }, pins = pins, connectionKey = connectionKey, onPin = ::openPin,

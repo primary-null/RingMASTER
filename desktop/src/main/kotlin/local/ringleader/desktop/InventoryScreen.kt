@@ -276,7 +276,7 @@ internal fun guestHasPage(state: WorkspaceState, guest: Guest): Boolean = state.
                     }
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TechAction("Return to Desk", active = true, onClick = onConnect)
+                        FailedConnectionWays(state, onConnect, onDisconnect)
                         // The session is still there after a failed first read (it holds the typed secret): one more try without retyping.
                         if (state.connected) TechAction("Try again", onClick = { workspace.refresh(force = true) })
                         // Still there and still trying: the person can also end it here, not only by connecting to something else.

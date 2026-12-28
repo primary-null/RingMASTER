@@ -206,5 +206,7 @@ fun connectionFailureAdvice(state: WorkspaceState): String? = when {
             "Try the same user and password in the server’s own web page."
     state.error == SESSION_REFUSED && '!' in state.account && !state.connected ->
         "For a new connection this means the server does not accept the API token ID or its secret. Every server has its own tokens."
+    state.error == PDM_TOKEN_NO_ACCESS ->
+        "Your token ID and secret are correct. The quicker way is to sign in with a password: root@pam needs no permissions in PDM."
     else -> null
 }

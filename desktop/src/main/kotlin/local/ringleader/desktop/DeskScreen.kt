@@ -750,6 +750,7 @@ private fun rememberHelp(vaultName: String): String = when {
             } else {
                 CompactDeskField(tokenId, { tokenId = it }, "API token ID · user@realm!token", identity = true)
                 SecretField(deskState.secretGeneration, "API token secret", onSubmit = submit) { desk.setManualSecret(it) }
+                PdmTokenHint(kind)
             }
             CompactDeskField(fingerprint, { fingerprint = it }, "Trusted certificate SHA-256 · optional")
             if (probingCert) Text("Checking server certificate…", color = Tech.Muted, fontSize = 12.sp)
@@ -822,8 +823,7 @@ private fun rememberHelp(vaultName: String): String = when {
         Box(Modifier.width(1.dp).fillMaxHeight().background(Tech.Edge))
         KindSegment("PDM", kind == PDM_KIND, Modifier.weight(1f)) { onKind(PDM_KIND) }
     }
-    HelpTip("Include the port explicitly. The server address is used exactly; port 8443 is not added.") {
-            }
+    HelpTip("Include the port explicitly. The server address is used exactly; port 8443 is not added.") {}
 }
 
 @Composable private fun KindSegment(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {

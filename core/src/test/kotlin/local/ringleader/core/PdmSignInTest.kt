@@ -118,6 +118,19 @@ class PdmSignInTest {
         }
     }
 
+    @Test fun aTokenThatSeesNothingOffersThePasswordOfItsUser() {
+        val at = "https://pdm.example.test:8443"
+        val failed = WorkspaceState(connected = true, address = at, account = "root@pam!app", error = PDM_TOKEN_NO_ACCESS)
+        val form = ManualForm(at, "root@pam!app", "root@pam", PDM_KIND)
+        assertEquals(form, pdmPasswordInstead(failed))
+        assertTrue("password" in connectionFailureAdvice(failed).orEmpty())
+        // A refused token closes its session, which keeps only the server and the account.
+        val closed = WorkspaceState(failedAddress = at, account = "ann@pdm!app", error = PDM_TOKEN_REFUSED)
+        assertEquals(form.copy(tokenId = "ann@pdm!app", user = "ann@pdm"), pdmPasswordInstead(closed))
+        assertEquals(null, pdmPasswordInstead(failed.copy(error = PDM_LOGIN_REFUSED)))
+        assertEquals(null, pdmPasswordInstead(WorkspaceState()))
+    }
+
     /** remotes/mod.rs filters the list and answers 200, so an empty one is checked against the account's own permissions. */
     @Test fun anEmptyFleetIsOnlyBelievedWithPermission() {
         fun read(permissions: Answer): Result<PdmFleetDocument> {
